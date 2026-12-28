@@ -38,7 +38,32 @@ namespace Ltl
                 if (Runs(o, "test") != 1) throw new Exception("a label in another case was counted as a second run");
                 Fake(s + "-b", 33.1); Fake("ref-" + s + "-b", 30.1);
                 o = Sum(s + "-a", "ref-" + s + "-a", s + "-b", "ref-" + s + "-b");
-                if (Runs(o, "test") != 2 || Runs(o, "reference") != 2 || Call(o) != "real") throw new Exception("four different runs: " + Call(o));
+                if (Runs(o, "test") != 2 || Runs(o, "reference") != 2 || Call(o) != "not enough runs" || Json.At(Json.At(Json.At(o, "means"), "difference_test_minus_reference"), "low_1pct_real_or_noise") != null) throw new Exception("two runs a side: " + Call(o));
+                Fake(s + "-c", 33.2); Fake("ref-" + s + "-c", 30.2);
+                o = Sum(s + "-a", "ref-" + s + "-a", s + "-b", "ref-" + s + "-b", s + "-c", "ref-" + s + "-c");
+                if (Runs(o, "test") != 3 || Call(o) != "real") throw new Exception("three runs a side: " + Call(o));
+            });
+            step("a run timed while the PC was short of RAM is marked", () =>
+            {
+                string l = s + "-ram"; Fake(l, 33);
+                U.Write(Lab.R(l + "-timed.txt"), "start_utc=2026-12-23T10:00:00Z\nseconds=30\nfrom_s=100");
+                Func<string, int> marks = rows => { U.Write(Lab.R(l + "-memory.csv"), "time_s,windows_committed_mb,windows_commit_limit_mb,ram_free_mb\n" + rows); return ((List<string>)Sum(l)["flags"]).Count(f => f.Contains("of RAM free while timed")); };
+                if (marks("50,100,1000,300\n110,100,1000,5000\n120,100,1000,4000") != 0) throw new Exception("RAM that ran short before the timed part was marked");
+                if (marks("50,100,1000,9000\n110,100,1000,5000\n120,100,1000,300") != 1) throw new Exception("300 MB of free RAM while timed was not marked");
+                if (marks("110,100,1000,\n120,100,1000,") != 0) throw new Exception("a memory log without free RAM was marked");
+            });
+            step("camera flights are compared like deck spins, never with another route", () =>
+            {
+                void Flight(string label, double fps, string route)
+                {
+                    Fake(label, fps, work: "v2/route/0/" + route + "//1"); U.Write(Lab.R(label + "-status.txt"), "done: bench route: finished");
+                    var file = Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "run.json");
+                    var run = (D)Json.Parse(U.Read(file)); run["route"] = route; ((D)run["measurement"])["trigger"] = "route"; U.Write(file, Json.Write(run));
+                }
+                var all = new[] { s + "-fa", s + "-fb", s + "-fc", "ref-" + s + "-fa", "ref-" + s + "-fb", "ref-" + s + "-fc" }; double fps = 40;
+                foreach (var l in all) Flight(l, l.StartsWith("ref-") ? fps - 5 : fps += 0.1, "one");
+                var o = Sum(all); if (Runs(o, "test") != 3 || Runs(o, "reference") != 3 || Call(o) != "real") throw new Exception($"flights: {Runs(o, "test")} test, {Runs(o, "reference")} reference, {Call(o)}; {string.Join(" / ", (List<string>)o["flags"])}");
+                Flight(all[1], 40, "another"); o = Sum(all); if (Call(o) != "not comparable") throw new Exception("flights over two routes got a verdict: " + Call(o));
             });
             step("report #5: a test and a reference at once is left out", () =>
             {

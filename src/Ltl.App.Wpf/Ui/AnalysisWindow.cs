@@ -16,6 +16,20 @@ namespace Ltl
 {
     public partial class MainUi
     {
+        // A part's tables, each with the lines that stand above it: one part can hold several (a hitch autopsy has one per hitch).
+        // With one table alone, other lines are not its heading (they are shown under it).
+        internal static List<(List<string> above, List<string> lines)> TableBlocks(IList<string> table)
+        {
+            var o = new List<(List<string> above, List<string> lines)>(); if (!table.Any(l => l.StartsWith("|"))) return o;
+            if (table.Count(l => l.StartsWith("|---")) < 2) { o.Add((new List<string>(), table.Where(l => l.StartsWith("|")).ToList())); return o; }
+            var above = new List<string>(); bool inside = false;
+            foreach (var l in table.Where(l => !l.StartsWith("- ") && l != "```"))
+                if (l.StartsWith("|")) { if (!inside) { o.Add((above, new List<string>())); above = new List<string>(); inside = true; } o[o.Count - 1].lines.Add(l); }
+                else { inside = false; if (l.Trim() != "") above.Add(l); }
+            return o;
+        }
+        // A table as a spreadsheet takes it: a tab between the cells, a line a row (all of them, also those not shown yet).
+        internal static string TableText(IEnumerable<string[]> rows) => string.Join("\r\n", rows.Select(r => string.Join("\t", r.Select(c => c.Replace("**", "")))));
         public static bool AdvancedMode => Lab.Get("Advanced", "0") == "1";
         class RunItem { public string Name { get; set; } public string Title => Name; public override string ToString() => Name; }
 
@@ -52,7 +66,7 @@ namespace Ltl
                 + "<Button x:Name=\"BLog\" Content=\"Open the game's log\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BFolder\" Content=\"Open the run's folder\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/><Button x:Name=\"BText\" Content=\"Open as text\" Style=\"{StaticResource Btn}\" Margin=\"0,4\"/></StackPanel>"
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
-            try { analysisWin?.Close(); } catch { }
+            try { analysisWin?.Close(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             var w = Framed("Analysis", 1372, 920, body, extra); analysisWin = w; var display = DisplayF;
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
             var bRgp = (Button)w.FindName("BRgp"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
@@ -80,13 +94,16 @@ namespace Ltl
                             var bi = Paint.Picture(Path.Combine(dir, p.Chart));
                             chartEl = new Border { CornerRadius = new CornerRadius(8), Background = Brush("#120F18"), Padding = new Thickness(4), Margin = new Thickness(0, 2, 0, 8), Child = new Image { Source = bi, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left } }; sp.Children.Add(chartEl);
                         }
-                        catch { }
+                        catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     }
                     foreach (var bl in p.Table.Where(l => l.StartsWith("- "))) sp.Children.Add(new TextBlock { Text = "•  " + bl.Substring(2), Foreground = Brush("#EEE8F2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 5), FontSize = 15.5, LineHeight = 23, MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left });
-                    var rows = p.Table.Where(l => l.StartsWith("|") && !l.StartsWith("|---")).Select(l => l.Trim('|').Split('|').Select(c => c.Trim()).ToArray()).ToList();
+                    foreach (var (above, lines) in TableBlocks(p.Table))
+                    {
+                    foreach (var h in above) sp.Children.Add(new TextBlock { Text = h.Replace("**", ""), Foreground = Brush("#EEE8F2"), FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 4) });
+                    var rows = lines.Where(l => !l.StartsWith("|---")).Select(l => l.Trim('|').Split('|').Select(c => c.Trim()).ToArray()).ToList();
                     if (rows.Count > 0)
                     {
-                        bool header = p.Table[0].Trim() != "| | |"; if (!header) rows.RemoveAt(0);
+                        bool header = lines[0].Trim() != "| | |"; if (!header) rows.RemoveAt(0);
                         var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) }; int cols = rows.Count > 0 ? rows.Max(r => r.Length) : 0;
                         for (int c = 0; c < cols; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                         int limit = rows.Count > 16 ? 12 + (header ? 1 : 0) : rows.Count; var hidden = new List<UIElement>();
@@ -97,8 +114,8 @@ namespace Ltl
                             for (int c = 0; c < rows[r].Length; c++)
                             {
                                 bool head = header && r == 0; bool num = !head && c > 0 && System.Text.RegularExpressions.Regex.IsMatch(rows[r][c], @"^[+-]?\d[\d.,]*( ?(fps|ms|MB|GB|%|W|MHz|s))?( \(.*\))?$");
-                                var cell = rows[r][c]; if ((head || (!header && c == 0)) && cell.Length > 0 && char.IsLower(cell[0])) cell = char.ToUpper(cell[0]) + cell.Substring(1);
-                                var tb = new TextBlock { Text = cell, Foreground = Brush(head ? "#877D98" : c == 0 ? "#C4BBD1" : "#EEE8F2"), FontWeight = head || num ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
+                                var cell = rows[r][c]; bool strong = cell.Length > 4 && cell.StartsWith("**") && cell.EndsWith("**"); cell = cell.Replace("**", ""); if ((head || (!header && c == 0)) && cell.Length > 0 && char.IsLower(cell[0])) cell = char.ToUpper(cell[0]) + cell.Substring(1);
+                                var tb = new TextBlock { Text = cell, Foreground = Brush(head ? "#877D98" : c == 0 ? "#C4BBD1" : "#EEE8F2"), FontWeight = head || num || strong ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
                                 Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb); if (r >= limit) { tb.Visibility = Visibility.Collapsed; hidden.Add(tb); }
                             }
                         }
@@ -111,14 +128,22 @@ namespace Ltl
                             sp.Children.Insert(Math.Max(0, at), side);
                         }
                         else sp.Children.Add(g);
+                        var under = new StackPanel { Orientation = Orientation.Horizontal };
+                        if (rows.Count > 1)
+                        {
+                            var copy = new TextBlock { Text = "Copy table", ToolTip = "Copies every row, to paste into a spreadsheet", Foreground = Brush("#877D98"), FontSize = 13, Cursor = Cursors.Hand, Background = Brushes.Transparent, Margin = new Thickness(10, 6, 0, 2) };
+                            copy.MouseLeftButtonUp += (s3, e3) => { if (Copied(TableText(rows))) copy.Text = "Copied"; }; under.Children.Add(copy);
+                        }
+                        sp.Children.Add(under);
                         if (hidden.Count > 0)
                         {
                             var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#FFA45C"), FontSize = 13, Cursor = Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
                             more.MouseLeftButtonUp += (s3, e3) => { foreach (var h in hidden) h.Visibility = Visibility.Visible; more.Visibility = Visibility.Collapsed; };
-                            sp.Children.Add(more);
+                            under.Children.Insert(0, more);
                         }
                     }
-                    var code = p.Table.Where(l => !l.StartsWith("|") && !l.StartsWith("- ") && l != "```").ToList();
+                    }
+                    var code = TableBlocks(p.Table).Count(b => b.above.Count > 0) > 0 ? new List<string>() : p.Table.Where(l => !l.StartsWith("|") && !l.StartsWith("- ") && l != "```").ToList();
                     if (code.Count > 0) sp.Children.Add(new Border { Background = Brush("#120F18"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = new TextBlock { Text = string.Join("\n", code), Foreground = Brush("#C4BBD1"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5, LineHeight = 19, TextWrapping = TextWrapping.Wrap } });
                 }
                 if (!parts.Any(x => x.Category == cat)) bodyP.Children.Add(new TextBlock { Text = "This run has nothing in this category.", Foreground = Brush("#ADA4BC"), Margin = new Thickness(0, 12, 0, 0) });
@@ -153,7 +178,7 @@ namespace Ltl
                 {
                     bool has = caps.TryGetValue(bc.Item2, out var cf) && File.Exists(cf);
                     bc.Item1.Visibility = has ? Visibility.Visible : Visibility.Collapsed; bc.Item1.Tag = bc.Item2;
-                    bc.Item1.ToolTip = bc.Item3 + (Captures.Viewer(bc.Item2) == null ? " Its viewer is not on this PC: Settings > All tools > Get it." : "");
+                    bc.Item1.ToolTip = bc.Item3 + (Captures.Viewer(bc.Item2) == null ? " Its viewer is not on this PC: Settings > Advanced > All tools > Get it." : "");
                 }
                 show();
             };

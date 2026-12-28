@@ -20,6 +20,7 @@ namespace Ltl
         // (the taskbar groups and names a Linux window by its class, which Program.cs gives every window)
         // Once at the start. (an open menu takes the keyboard, as on Windows: the arrows, Enter and Escape are its own)
         public static void AppId() { InputElement.FocusableProperty.OverrideDefaultValue<ContextMenu>(true); Avalonia.Controls.Primitives.Popup.IsOpenProperty.Changed.AddClassHandler<Avalonia.Controls.Primitives.Popup>((p, e) => { if (e.GetNewValue<bool>()) popups.Add(p); else popups.Remove(p); }); }
+        public static void TellWork(Dispatcher window) { }   // (Avalonia doesn't tell)
         public static Point OnScreen(FrameworkElement e, Point at) { var p = e.PointToScreen(at); return new Point(p.X, p.Y); }   // (in the screen's pixels)
         // The menus and drop-downs that are open: each is a window of its own, and none of the application's.
         static readonly HashSet<Avalonia.Controls.Primitives.Popup> popups = new();
@@ -30,8 +31,12 @@ namespace Ltl
         public static void Tag(Window w)
         {
             var program = Environment.ProcessPath; if (tagged) return;
-            tagged = true; LinuxDesktop.InMenu(program, Environment.GetEnvironmentVariable("LTL_PREVIEW") != null || System.IO.Path.GetDirectoryName(program) != Lab.Root.TrimEnd('/'));
+            tagged = true; LinuxDesktop.InMenu(program, Report.TestCopy || Environment.GetEnvironmentVariable("LTL_PREVIEW") != null || System.IO.Path.GetDirectoryName(program) != Lab.Root.TrimEnd('/'));
         }
+        // (the desktop decides which window is in front, and gives it to none that asks by itself)
+        public static bool StaysBehind => Environment.GetEnvironmentVariable("LTL_BEHIND") == "1";
+        public static void StayBehind(int ms) { }
+        public static void Untag() { if (tagged) LinuxDesktop.OutOfMenu(Environment.ProcessPath); }
         public static string FlashWords => CosmicShortcut.Here ? "Show a notification" : "Blink the taskbar button";
         public static void Flash(Window w)
         {
@@ -55,7 +60,7 @@ namespace Ltl
             return null;
         }
         public static void TipsCloseAfter(int ms) { }   // (WPF's tooltip timer has a fault this works round; Avalonia has no such timer)
-        public static double PastScreen(Window w) => 0;   // (Windows puts a maximized window a little past the screen's edges; here it fits)
+        public static void FitWhenMaximized(Window w) { }   // (Windows makes such a window larger than the screen; here it fits)
 
         // ---------------- files and folders, picked in the desktop's own window ----------------
         static IStorageProvider Picker(Visual owner) => (TopLevel.GetTopLevel(owner) ?? Application.Current.Windows.FirstOrDefault(w => w.IsActive) ?? Application.Current.Windows.FirstOrDefault() ?? Application.Hidden).StorageProvider;
@@ -92,6 +97,12 @@ namespace Ltl
         // ---------------- a click made inside the app ----------------
         // A button, tick or choice pressed as a person's click presses it.
         public static void Press(Button b) => typeof(Button).GetMethod("OnClick", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(b, null);
+        // A menu's line picked: its menu closes; one with lines of its own opens them.
+        public static void Pick(MenuItem line)
+        {
+            if (line.HasSubMenu) { line.IsSubMenuOpen = true; return; }
+            Avalonia.LogicalTree.LogicalExtensions.FindLogicalAncestorOfType<ContextMenu>(line)?.Close(); if (line.ToggleType != Avalonia.Controls.MenuItemToggleType.None) line.IsChecked = !line.IsChecked; line.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
         public static string Click(FrameworkElement root, Point at)
         {
             if (root.InputHitTest(at) is not Visual hit) return null;
@@ -110,6 +121,7 @@ namespace Ltl
         // (a window, and a menu's or drop-down's own window, is drawn in a frame that has that window above it: from there only what it belongs to, or it goes round for ever)
         public static DependencyObject Above(DependencyObject d) => d is TopLevel t ? t.Parent : d is Visual v ? v.GetVisualParent() ?? (d as StyledElement)?.Parent : (d as StyledElement)?.Parent;
 
+#if CHECKS
         // The self-checks of this system's own parts.
         public static void Regression(Action<string, Action> step) => LinuxChecks.Run(step);
         public static void Checks(Action<string, Action> step, List<string> log) { LinuxChecks.Run(step); WholePixels.Check(step); CheckAbove(step); }
@@ -125,6 +137,7 @@ namespace Ltl
             }
             finally { menu.Close(); w.Close(); }
         });
+#endif
     }
 
     static class FolderPick { public static string Ask(Window owner, string title, string from = null) => Shell.PickFolder(owner, title, from); }

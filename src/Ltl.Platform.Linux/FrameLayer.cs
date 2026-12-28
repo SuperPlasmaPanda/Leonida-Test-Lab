@@ -40,6 +40,19 @@ namespace Ltl
         }
         public static string UnpackedCardTimer() => Path.Combine(Path.GetDirectoryName(Unpacked()), CardLibrary);
         public static string UnpackedFlight() => Path.Combine(Path.GetDirectoryName(Unpacked()), FlightLibrary);
+        // LD_PRELOAD parts its list at spaces too and knows no way to write one inside a path: a library in a folder like "GTA 6" is
+        // never loaded, with no more than a line in the game's log. LD_LIBRARY_PATH keeps spaces, so such a library is given by its
+        // name alone and its folder there.
+        public static string LoadableWithSpaces(string env)
+        {
+            const string preload = "LD_PRELOAD=", path = "LD_LIBRARY_PATH="; if (env == null) return null;
+            var all = env.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList(); int at = all.FindIndex(v => v.StartsWith(preload)); if (at < 0) return env;
+            var libraries = all[at].Substring(preload.Length).Split(':'); var spaced = libraries.Where(l => l.Contains(' ') && File.Exists(l)).ToList(); if (spaced.Count == 0) return env;
+            all[at] = preload + string.Join(":", libraries.Select(l => spaced.Contains(l) ? Path.GetFileName(l) : l));
+            int had = all.FindIndex(v => v.StartsWith(path)); var folders = spaced.Select(Path.GetDirectoryName).Distinct().ToList();
+            if (had >= 0) { if (all[had].Length > path.Length) folders.Add(all[had].Substring(path.Length)); all.RemoveAt(had); }
+            all.Add(path + string.Join(":", folders)); return string.Join("\0", all) + "\0\0";
+        }
         // (XDG_DATA_DIRS: every Vulkan loader looks there for layers; the newer VK_ADD_LAYER_PATH is not known to older ones)
         public static void Add(IDictionary<string, string> env, bool cardTimer = false)
         {
@@ -84,7 +97,7 @@ namespace Ltl
             string outcome;
             try
             {
-                using (ring) using (var person = ring.OnX11 ? InputTimes.Start(() => Os.Windows.FrontProcess() == (uint)pid) : null) using (var w = new StreamWriter(new FileStream(csv, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
+                using (ring) using (var person = ring.OnX11 ? InputTimes.Start(() => Os.Windows.FrontProcess() == (uint)pid) : null) using (var w = new StreamWriter(r.Label == LiveLabel ? new LiveFile(csv) : new FileStream(csv, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
                 {
                     long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
                     // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
@@ -155,10 +168,20 @@ namespace Ltl
         public Counts Counted() => new Counts { MemoryAt = v.ReadInt64(Second), BusyAt = v.ReadInt64(Second + 8), OnCard = v.ReadInt64(Second + 16), InRam = v.ReadInt64(Second + 24), Busy = [v.ReadInt64(Second + 32), v.ReadInt64(Second + 40), v.ReadInt64(Second + 48)], Missed = v.ReadInt64(Second + 56) };
         // The share of the time that drawing, compute and copying took between two readings, in percent; null: some work between them was not timed.
         public static double[] Shares(Counts a, Counts b) => a.Busy == null || b.Busy == null || b.BusyAt <= a.BusyAt || a.BusyAt == 0 || a.Missed != b.Missed ? null : a.Busy.Zip(b.Busy, (x, y) => Math.Min(100, Math.Max(0, 100.0 * (y - x) / (b.BusyAt - a.BusyAt)))).ToArray();
+        // The programs of one start that the frame timer is in, or the program alone. Asked twice a second for as long as a game runs: only the
+        // few programs that have a block of the timer's are looked at, not every one of the PC, so a game that hands over to another is seen at once.
+        internal static List<int> Of(int pid)
+        {
+            var start = LinuxStart.Of(pid); if (start == null) return new List<int> { pid };
+            string[] blocks; try { blocks = Directory.GetFiles("/dev/shm", "LTL-frames-*"); } catch (IOException) { return new List<int>(); } catch (UnauthorizedAccessException) { return new List<int>(); }
+            return blocks.Select(f => int.TryParse(Path.GetFileName(f).Substring("LTL-frames-".Length), out var p) ? p : 0).Where(p => p > 0 && start.Has(p)).OrderBy(p => p).ToList();
+        }
+        // The program that hands over frames: this one, else one of the same start; itself when none does yet.
+        public static int Drawing(int pid) => Of(pid).OrderBy(p => p != pid).FirstOrDefault(p => { using (var r = Open(p)) return r != null && r.Written > 0; }) is int d and > 0 ? d : pid;
         // The one of a game's programs that hands over frames.
         public static FrameRing OfGame(int pid)
         {
-            var start = LinuxStart.Of(pid); foreach (var p in start == null ? new List<int> { pid } : start.Programs()) { var r = Open(p); if (r != null && r.Written > 0) return r; r?.Dispose(); } return null;
+            foreach (var p in Of(pid)) { var r = Open(p); if (r != null && r.Written > 0) return r; r?.Dispose(); } return null;
         }
         // CLOCK_MONOTONIC in ns: what .NET's Stopwatch counts on Linux.
         public static long Now() => (long)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency));
@@ -167,16 +190,15 @@ namespace Ltl
         public sealed class Place { public int Kind, Width, Height; }
         public static Place SurfaceOf(int pid)
         {
-            var start = LinuxStart.Of(pid);
-            foreach (var p in start == null ? new System.Collections.Generic.List<int> { pid } : start.Programs()) using (var r = Open(p)) if (r != null && r.v.ReadInt32(40) != 0) return new Place { Kind = r.v.ReadInt32(40), Width = r.v.ReadInt32(44), Height = r.v.ReadInt32(48) };
+            foreach (var p in Of(pid)) using (var r = Open(p)) if (r != null && r.v.ReadInt32(40) != 0) return new Place { Kind = r.v.ReadInt32(40), Width = r.v.ReadInt32(44), Height = r.v.ReadInt32(48) };
             return null;
         }
         // A picture of the game out of its own next frame: copied by the card, so the game waits for nothing. null with the reason: there is none
         // (no frame came within the time, or this window's images cannot be copied or are HDR ones).
         public static SkiaSharp.SKBitmap TakePicture(int pid, int waitMs, out string why)
         {
-            var start = LinuxStart.Of(pid); why = "the frame timer is not in the game";
-            foreach (var p in start == null ? new List<int> { pid } : start.Programs())
+            why = "the frame timer is not in the game";
+            foreach (var p in Of(pid))
                 using (var r = Open(p))
                 {
                     if (r == null || r.Written == 0) continue;

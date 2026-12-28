@@ -3,6 +3,7 @@
 // of the benchmark's spot).
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -12,19 +13,20 @@ namespace Ltl
     static class GameCrop
     {
         // the game's part of a picture, as fractions of its width and height (so any decode size can use it)
-        static readonly Dictionary<string, Rect> found = new Dictionary<string, Rect>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, (long at, Rect part)> found = new Dictionary<string, (long at, Rect part)>(StringComparer.OrdinalIgnoreCase);
 
         public static Rect Area(string path, BitmapSource have = null)
         {
-            lock (found) if (found.TryGetValue(path, out var r)) return r;
+            long at = 0; try { at = File.GetLastWriteTimeUtc(path).Ticks; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            lock (found) if (found.TryGetValue(path, out var r) && r.at == at) return r.part;   // (a card's picture is written anew at the same path)
             var full = new Rect(0, 0, 1, 1);
             try
             {
                 var src = have != null && have.PixelWidth >= 400 ? have : Paint.Picture(path, 640);
                 full = Find(src);
             }
-            catch { }
-            lock (found) found[path] = full;
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            lock (found) found[path] = (at, full);
             return full;
         }
         static Rect Find(BitmapSource src)

@@ -17,11 +17,11 @@ namespace Ltl
     {
         // exe: the game's program; tree: the build's folder; since: when the game was started; logs: the game's own
         // output files; last: the last reading of the game (card use, video memory); commitPct: Windows' committed
-        // memory as a share of its limit at the end. Never throws: a crash record must not break the run.
+        // memory as a share of its limit at the end; before: what the Lab saw in the minutes before. Never throws: a crash record must not break the run.
         internal const string LastLines = "last lines of the game's own output:";   // (the record's last part starts here)
         public const long DumpLimit = 300L << 20;   // bytes
         public static string SmallDumps => Path.Combine(Lab.Results, "small-dumps");   // (Linux: the Lab's own dumps, waiting for their record)
-        public static void Collect(string outFile, string label, string exe, string tree, DateTime since, string[] logs, GameSample last, double commitPct, int? exitCode = null)
+        public static void Collect(string outFile, string label, string exe, string tree, DateTime since, string[] logs, GameSample last, double commitPct, int? exitCode = null, IEnumerable<string> before = null)
         {
             double vramTotalMb = 0; try { vramTotalMb = Os.Pc.CardMemoryMb(); } catch (NotOnThisSystem) { }   // (0: not known, and left out below)
             var o = new List<string> { "crash record of " + label, "game started: " + since.ToString("s"), "noticed: " + DateTime.Now.ToString("s") };
@@ -29,12 +29,13 @@ namespace Ltl
             {
                 if (exitCode != null) o.Add(ExitLine(exitCode.Value));
                 // (Vram -1: Windows gave no reading of the game's video memory, which is not 0 MB)
-                if (last != null) o.Add($"card at the end: {last.Gpu:0}% busy, " + (last.Vram < 0 ? "the game's video memory not known" : $"the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : "")));
+                if (last != null) o.Add("card at the end: " + (last.Gpu < 0 ? "" : $"{last.Gpu:0}% busy, ") + (last.Vram < 0 ? "the game's video memory not known" : $"the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : "")));
                 if (commitPct > 0) o.Add($"{Os.Name.ToLowerInvariant()} memory at the end: {commitPct:0}% of the commit limit");
                 string name = Path.GetFileName(exe ?? "");
                 try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (Exception e) when (e is NotOnThisSystem || e is InvalidOperationException) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
                 // (a Vulkan game whose card is lost ends in its own way, with no exit code that says so: the Lab's card timer was told)
                 if (CardCrash(label, since) is string card) o.Add(card);
+                else if (CardFile(label, since) is string steps) foreach (var line in U.Lines(steps).Where(x => x.Trim() != "").Take(12)) o.Add("the Lab's card timer: " + line.Trim());
                 // A game that catches its own crash says itself what happened (nativ64: "fatal SIGSEGV (11) at address ..."); the system then keeps no dump.
                 foreach (var line in OwnReport(logs)) o.Add("the game's own crash report: " + line);
                 // A crash dump Windows or the build wrote (kept beside the record when it is under 300 MB).
@@ -44,12 +45,13 @@ namespace Ltl
                     else if (d.Length <= DumpLimit && Captures.MakeRoom(d.Length >> 20, label, null) == null) { var to = Path.ChangeExtension(outFile, d.Extension == ".dmp" ? ".dmp" : ".core" + (d.Extension == ".zst" || d.Extension == ".lz4" ? d.Extension : "")); CopyDump(d.FullName, to); o.Add($"dump: {to} ({d.Length >> 20} MB, copied from {d.FullName})"); }
                     else o.Add($"dump: {d.FullName} ({d.Length >> 20} MB, left where it is)");
                 }
+                if (before != null) o.AddRange(before);
                 o.Add(LastLines);
                 foreach (var lf in logs.Where(File.Exists)) foreach (var l in Tail(lf, 20)) o.Add("  " + (l.Length > 300 ? l.Substring(0, 300) + " …" : l));
             }
             catch (Exception ex) { o.Add("the record is incomplete: " + ex.Message); }
             o.Insert(1, "likely cause: " + (Cause(string.Join("\n", o)) ?? NoSign));
-            try { File.WriteAllLines(outFile, o); } catch { }
+            try { File.WriteAllLines(outFile, o); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
 
         // (a dump is written read-only on Linux: its copy is this person's to replace and delete, as every file here)
@@ -59,11 +61,13 @@ namespace Ltl
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(to, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
+        // The card timer's file of a card that was lost since then, of a run or of Play; null: it was not lost.
+        static string CardFile(string label, DateTime since) => new[] { Lab.R(label + "-gpu-crash.txt"), Lab.R(Path.Combine("play", label + "-gpu-crash.txt")) }.FirstOrDefault(f => File.Exists(f) && File.GetLastWriteTime(f) >= since);
         // What the Lab's card timer wrote when the card was lost (<run>-gpu-crash.txt), as one line; null: it was not lost.
         static string CardCrash(string label, DateTime since)
         {
             if (Os.Name != "Linux") return null;   // (Windows tells it by itself: its event log and the game's exit code)
-            var file = new[] { Lab.R(label + "-gpu-crash.txt"), Lab.R(Path.Combine("play", label + "-gpu-crash.txt")) }.FirstOrDefault(f => File.Exists(f) && File.GetLastWriteTime(f) >= since); if (file == null) return null;
+            var file = CardFile(label, since); if (file == null) return null;
             var l = U.Lines(file); var step = l.Select(x => Regex.Match(x, @"The step it was on: (.+)\.$")).FirstOrDefault(m => m.Success); var address = l.FirstOrDefault(x => x.StartsWith("The card ") && x.Contains("memory it should not have"));
             return "graphics card lost: " + l.FirstOrDefault() + (step != null ? " It was on: " + step.Groups[1].Value + "." : "") + (address != null ? " " + address : "");
         }
@@ -105,7 +109,7 @@ namespace Ltl
             if (code == "0x887a0005" || Regex.IsMatch(tail, "DEVICE_REMOVED|DEVICE_HUNG|DEVICE_LOST|DeviceLost|(?i)device removed|device lost"))
                 return (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 ? "video memory ran out and the card dropped the game (device removed with the card's memory full)" : "the graphics card dropped the game (device removed): the build sent the card something it refused, or the driver was reset");
             if (head.Contains("out of resources") || (commit.Success && int.Parse(commit.Groups[1].Value) >= 95) || code == "0xc0000017" || code == "0xc000012d")
-                return Regex.IsMatch(head, @"out of resources \((kernel|systemd)") ? "Linux ran out of memory and ended a program: more swap space gives more room" : "Windows ran out of memory (its commit limit was reached): a bigger page file gives more room";
+                return Regex.IsMatch(head, @"out of resources \((kernel|systemd)") || head.Contains("linux memory at the end") ? "Linux ran out of memory and ended a program: more swap space gives more room" : "Windows ran out of memory (its commit limit was reached): a bigger page file gives more room";
             if (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 && Regex.IsMatch(tail, "(?i)out of memory|OUTOFMEMORY|allocation failed"))
                 return "video memory ran out";
             if (head.Contains("hang:")) return "the game stopped answering (a hang), with no crash";

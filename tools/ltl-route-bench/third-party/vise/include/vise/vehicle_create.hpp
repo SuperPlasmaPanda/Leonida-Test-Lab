@@ -32,7 +32,8 @@ namespace vise::core {
 
 inline constexpr uint64_t vehicle_create_native_hash = 0x5649534543525631ull; // "VISECRV1"
 inline constexpr const char* vehicle_create_native_name = "VISE::_CREATE_VEHICLE";
-// Cells: the model, the position (two cells: x | y << 32, then z), the heading.
+// Cells: the model, the position (two cells: x | y << 32, then z), the heading,
+// and, where the caller wants the same one every time, the look (Test Lab's).
 inline constexpr uint32_t vehicle_create_native_args = 4u;
 
 // What the game's submit writes to its status (seen in game 1.0.2.1).
@@ -59,7 +60,7 @@ struct alignas(16) VehicleCreateRequest {
     uint32_t reserved0 = 0u;          // +0x0C
     void* variation = nullptr;        // +0x10 none
     uint32_t variation_hash = 0u;     // +0x18
-    int32_t region = 0;               // +0x1C -1: the default
+    int32_t region = 0;               // +0x1C which look; -1: the next one, counted by the game
     VehicleCreatePosition position{}; // +0x20
     float heading = 0.0f;             // +0x30 radians
     float ground_offset = 0.0f;       // +0x34

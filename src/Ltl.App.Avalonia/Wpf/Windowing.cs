@@ -107,7 +107,7 @@ namespace Ltl
             base.OnOpened(e); if (shown) return; shown = true;
             RequestAnimationFrame(_ => ContentRendered?.Invoke(this, EventArgs.Empty));
             // (a desktop may open it on the screen in use, wherever it was asked to be)
-            if (before is { } p && ShowInTaskbar && TryGetPlatformHandle()?.Handle is { } own) System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.BackTo(own, p.X, p.Y); } catch { } });
+            if (before is { } p && ShowInTaskbar && TryGetPlatformHandle()?.Handle is { } own) System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.BackTo(own, p.X, p.Y); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } });
         }
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs c) { base.OnPropertyChanged(c); if (c.Property == WindowStateProperty) StateChanged?.Invoke(this, EventArgs.Empty); if (c.Property == BoundsProperty) Placed(); }
         // Where it was, and how big, before it was maximized.
@@ -127,7 +127,7 @@ namespace Ltl
         public static Window GetWindow(Visual v) => TopLevel.GetTopLevel(v) as Window;
     }
 
-    enum ShutdownMode { OnLastWindowClose, OnMainWindowClose }
+    enum ShutdownMode { OnLastWindowClose, OnMainWindowClose, OnExplicitShutdown }
 
     // WPF's Application: the open windows, the resources every window may use, and the loop that runs until the main window closes.
     sealed class Application

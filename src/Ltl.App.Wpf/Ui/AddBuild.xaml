@@ -1,14 +1,20 @@
-      <TextBlock Text="LINK, FOLDER OR GAME PROGRAM" Style="{StaticResource Lbl}"/>
+      <TextBlock Text="LINK, DOWNLOADED FILE OR FOLDER" Style="{StaticResource Lbl}"/>
       <DockPanel Margin="0,5,0,4">
-        <Button x:Name="BrowseExe" DockPanel.Dock="Right" Content="{PROGRAM}..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
+        <Button x:Name="BrowseFile" DockPanel.Dock="Right" Content="File..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
         <Button x:Name="Browse" DockPanel.Dock="Right" Content="Folder..." Style="{StaticResource Btn}" Margin="6,0,0,0"/>
         <TextBox x:Name="Path"/>
       </DockPanel>
-      <TextBlock Text="A release or .zip link, a folder, or a ready {PROGRAM}: a build that is ready to play. How its launcher starts the game is read once. Source code (a GitHub page or branch) needs &quot;Compile&quot; ticked below." Foreground="#A39AB3" TextWrapping="Wrap"/>
+      <TextBlock x:Name="Says" Foreground="#EEE8F2" TextWrapping="Wrap" Margin="0,2,0,6" Visibility="Collapsed"/>
+      <TextBlock Text="A link to a release or a .zip, the .zip you downloaded, or the folder or program of a build that is ready to play. How its launcher starts the game is read once. Source code (a GitHub page or branch) needs the tick below." Foreground="#A39AB3" TextWrapping="Wrap"/>
+      <StackPanel x:Name="KeptRow" Visibility="Collapsed" Margin="0,14,0,0">
+        <TextBlock Text="OR PUT A BUILD BACK" Style="{StaticResource Lbl}"/>
+        <ComboBox x:Name="Kept" Margin="0,5,0,4" HorizontalAlignment="Stretch"/>
+        <TextBlock Text="The Lab kept these downloads when the builds were added." Foreground="#A39AB3" TextWrapping="Wrap"/>
+      </StackPanel>
       <TextBlock Text="NAME" Style="{StaticResource Lbl}" Margin="0,14,0,0"/>
       <TextBox x:Name="Name" Margin="0,5,0,0"/>
       <CheckBox x:Name="Compile" Margin="0,16,0,0">
-        <TextBlock TextWrapping="Wrap"><Run Text="Compile it from source code" FontWeight="SemiBold"/><Run Text=": for builds that come as code, not as a ready game. What compiling needs is downloaded into the Tools folder once ({COMPILER_SIZE}, nothing is installed), and the first build takes a few minutes." Foreground="#A39AB3"/></TextBlock>
+        <TextBlock TextWrapping="Wrap"><Run Text="It is source code" FontWeight="SemiBold"/><Run Text=": the Lab makes the game from it. What that needs is downloaded into the Tools folder once ({COMPILER_SIZE}, nothing is installed), and the first time takes a few minutes." Foreground="#A39AB3"/></TextBlock>
       </CheckBox>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
         <Button x:Name="Cancel" Content="Cancel" Style="{StaticResource Btn}" Margin="0,0,8,0"/>

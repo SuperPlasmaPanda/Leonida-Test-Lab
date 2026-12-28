@@ -15,6 +15,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
 
 mod bench;
+mod memory;
+mod scene;
 
 const MAX_ARGS: usize = 32;
 const MAX_RETURNS: usize = 4;
@@ -41,6 +43,8 @@ struct Handle {
     id: u32,
     generation: u32,
 }
+
+use visecore as _;   // (VISE's core: linked, called by its C names)
 
 type TickFn = unsafe extern "C" fn(user: *mut c_void, dt: f64);
 
@@ -113,26 +117,53 @@ pub extern "C" fn ltl_phase_now() -> u32 {
     unsafe { ltlhost_phase_now() }
 }
 
-// Linux: started as the library is loaded, in a game the Test Lab starts for a camera flight (LD_PRELOAD reaches every
-// program the game's start script runs: in any other, and when no flight is asked for, nothing happens).
+// Linux: started with the program's own first thread, in a game the Test Lab starts for a camera flight (LD_PRELOAD reaches every
+// program the game's start script runs: in any other, and when no flight is asked for, nothing happens). Not as the library is
+// loaded: a program may have to be alone in its process for what it does first (PengVIn leaves the network, which Linux allows only
+// a process with one thread, and closes when it can't), and one that never starts a thread is no game.
 #[cfg(target_os = "linux")]
-#[used]
-#[unsafe(link_section = ".init_array")]
-static LINUX_START: extern "C" fn() = {
-    extern "C" fn start() {
-        let asked = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
-        // (LTL_FLIGHT=1: the Lab asks this add-on to fly. Without it the route may be the build's own console's to fly.)
-        if asked("LTL_FLIGHT") && (asked("LARP_BENCH_ROUTE") || asked("LARP_TELEPORT_TO")) {
-            ltl_route_start_from_thread();
-        } else if asked("LTL_PHASES") {
-            // The Lab hook's Linux half alone: the game's render phases, for the card timer (linux_host.cpp).
-            let root = std::env::var_os("LARP_ROUTE_HOST_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("script-host"));
-            let path = CString::new(root.as_os_str().as_encoded_bytes()).unwrap_or_default();
-            unsafe { ltl_phases_bootstrap(path.as_ptr()) };
-        }
+fn start_as_asked() {
+    let asked = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    // (LTL_FLIGHT=1: the Lab asks this add-on to fly. Without it the route may be the build's own console's to fly.)
+    if asked("LTL_FLIGHT") && (bench::route_file().is_some() || asked("LARP_TELEPORT_TO")) {
+        ltl_route_start_from_thread();
+    } else if asked("LTL_PHASES") {
+        // The Lab hook's Linux half alone: the game's render phases, for the card timer (linux_host.cpp).
+        let root = std::env::var_os("LARP_ROUTE_HOST_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("script-host"));
+        let path = CString::new(root.as_os_str().as_encoded_bytes()).unwrap_or_default();
+        unsafe { ltl_phases_bootstrap(path.as_ptr()) };
     }
-    start
-};
+}
+
+#[cfg(target_os = "linux")]
+type ThreadCreate = unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void, *mut c_void) -> i32;
+
+// The system's pthread_create, which this library stands in front of in the whole program.
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pthread_create(thread: *mut c_void, how: *const c_void, run: *const c_void, with: *mut c_void) -> i32 {
+    unsafe extern "C" {
+        fn dlsym(library: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void;
+    }
+    const NEXT: *mut c_void = -1_isize as *mut c_void;
+    const EAGAIN: i32 = 11;
+    static REAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    static FIRST: AtomicBool = AtomicBool::new(true);
+    let mut real = REAL.load(std::sync::atomic::Ordering::Relaxed);
+    if real.is_null() {
+        real = unsafe { dlsym(NEXT, c"pthread_create".as_ptr()) };
+        if real.is_null() {
+            return EAGAIN;
+        }
+        REAL.store(real, std::sync::atomic::Ordering::Relaxed);
+    }
+    let made = unsafe { std::mem::transmute::<*mut c_void, ThreadCreate>(real)(thread, how, run, with) };
+    // (the add-on's own threads come through here too)
+    if FIRST.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        start_as_asked();
+    }
+    made
+}
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 static HALTED: AtomicBool = AtomicBool::new(false);
@@ -194,7 +225,26 @@ fn teleport_tick() {
     }
 }
 
+/// The lines of a place that is being timed: a file opened for each of them made the frame after every full second a slow one.
+static HELD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// On: what is logged is kept, and written once it is off again.
+fn hold_lines(on: bool) {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        held.get_or_insert_default();
+    } else if let Some(text) = held.take().filter(|text| !text.is_empty()) {
+        drop(held);
+        log(text.trim_end());
+    }
+}
+
 fn log(text: &str) {
+    if let Some(held) = &mut *HELD.lock().unwrap_or_else(|e| e.into_inner()) {
+        held.push_str(text);
+        held.push('\n');
+        return;
+    }
     // Always emit to stderr so LTL (ztrx.err / Report.cs / AbSummary.cs) captures every zone line!
     let _ = writeln!(std::io::stderr(), "{text}");
     let _ = std::io::stderr().flush();
@@ -229,6 +279,8 @@ fn call(hash: u64, args: &[u64]) -> Option<[u64; MAX_RETURNS]> {
     let status = unsafe { ((*host).invoke_native)((*host).ctx, hash, &mut ctx) };
     if status == 8 {
         HALTED.store(true, Relaxed);
+        // (in the middle of a timed place too: LTL ends the run by these lines)
+        hold_lines(false);
         log(&format!("bench route: STOPPED: native {hash:#018x} faulted inside the game"));
     }
     (status == 0).then_some(ctx.returns)
@@ -315,7 +367,7 @@ pub extern "C" fn ltl_route_start_from_thread() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::sync::{Mutex, atomic::AtomicU64};
 
     static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
     static BLACK: AtomicBool = AtomicBool::new(false);
@@ -331,14 +383,117 @@ mod tests {
         SAID.lock().unwrap().push(text);
     }
     unsafe extern "C" fn native(_: *mut c_void, hash: u64, ctx: *mut NativeCtx) -> i32 {
-        unsafe { (*ctx).returns[0] = if hash == IS_SCREEN_FADED_IN { u64::from(!BLACK.load(Relaxed)) } else { u64::from(50.0_f32.to_bits()) } };
+        static FRAME: AtomicU64 = AtomicU64::new(0); // (its clock goes on with every tick: each is a frame)
+        unsafe { (*ctx).returns[0] = if hash == IS_SCREEN_FADED_IN { u64::from(!BLACK.load(Relaxed)) } else if hash == scene::GET_GAME_TIMER { FRAME.fetch_add(5, Relaxed) } else { u64::from(50.0_f32.to_bits()) } };
         0
     }
     unsafe extern "C" fn add(_: *mut c_void, _: TickFn, _: *mut c_void, _: *mut Handle) -> i32 { 0 }
     unsafe extern "C" fn drop_it(_: *mut c_void, _: Handle) -> i32 { 0 }
 
+    // A made-up script's program: its table of ranges, the second of which has the task that makes people as its 70th record.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_task_that_makes_people_is_found_in_a_scripts_program() {
+        #[link(name = "ltlhost", kind = "static")]
+        unsafe extern "C" {
+            fn ltlhost_ped_task(program: usize) -> u32;
+        }
+        let word = |b: &mut [u8], at: usize, v: u64| b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        let mut records = vec![0u8; 100 * 136];
+        let mut module = vec![0u8; 0x40];
+        word(&mut module, 0x30, records.as_ptr() as u64);
+        let mut table = vec![0u8; 48];
+        for (at, v) in [(0, 0x10_0000), (16, 1 << 32), (24, module.as_ptr() as u64), (40, 1000 | 1100 << 32)] {
+            word(&mut table, at, v); // (the first range's records are nowhere)
+        }
+        let mut program = vec![0u8; 0x150];
+        word(&mut program, 0x148, table.as_ptr() as u64);
+        program[0x144] = 2;
+        assert_eq!(unsafe { ltlhost_ped_task(program.as_ptr() as usize) }, 0, "a program without that task");
+        word(&mut records, 70 * 136 + 0x10, 0x50C4_00F3_3D4A_0D55);
+        assert_eq!(unsafe { ltlhost_ped_task(program.as_ptr() as usize) }, 1070);
+        assert_eq!(unsafe { ltlhost_ped_task(8) }, 0, "a program that is not there");
+    }
+
+    static BEFORE: AtomicU64 = AtomicU64::new(0);
+    extern "win64" fn in_front() -> u32 {
+        let before: extern "win64" fn() -> u32 = unsafe { std::mem::transmute(BEFORE.load(Relaxed) as usize) };
+        before() + 100
+    }
+
+    /// In a game function that a build's own script host has hooked, in every form a hook is written in, both have their turn, and
+    /// the other's bytes are left as they are.
+    #[test]
+    fn it_goes_in_front_of_another_programs_hook_and_hands_on_to_it() {
+        unsafe extern "C" {
+            fn ltl_in_front(target: *mut u8, detour: *const c_void, before: *mut u64) -> i32;
+        }
+        #[cfg(windows)]
+        unsafe extern "system" {
+            fn VirtualAlloc(at: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut u8;
+        }
+        #[cfg(target_os = "linux")]
+        unsafe extern "C" {
+            fn mmap(at: *mut c_void, size: usize, protect: i32, flags: i32, file: i32, offset: i64) -> *mut u8;
+        }
+        let page = |at: u64| -> *mut u8 {
+            #[cfg(windows)]
+            return unsafe { VirtualAlloc(at as *mut c_void, 4096, 0x3000, 0x40) };
+            #[cfg(target_os = "linux")]
+            return unsafe { mmap(at as *mut c_void, 4096, 7, 0x22, -1, 0) };
+        };
+        // (the other program's code, which says 11: in the game's page for a jump that reaches only near places, and far away)
+        let theirs = [0xB8, 11, 0, 0, 0, 0xC3];
+        let far = page(0);
+        unsafe { std::ptr::copy_nonoverlapping(theirs.as_ptr(), far, theirs.len()) };
+        let address = (far as u64).to_le_bytes();
+        let with = |before: &[u8], after: &[u8]| [before, &address, after].concat();
+        let game = page(0x2_0000_0000);
+        assert!(!game.is_null() && game as isize != -1);
+        unsafe {
+            std::ptr::copy_nonoverlapping(theirs.as_ptr(), game.add(0x800), theirs.len());
+            std::ptr::copy_nonoverlapping(address.as_ptr(), game.add(0x900), 8);
+        }
+        let forms = [
+            vec![0xE9, 0xFB, 0x07, 0, 0],                     // to 0x800
+            with(&[0xFF, 0x25, 0, 0, 0, 0], &[]),             // the address behind it
+            vec![0xFF, 0x25, 0xFA, 0x08, 0, 0],               // the address at 0x900
+            with(&[0x48, 0xB8], &[0xFF, 0xE0]),               // by rax
+            with(&[0x49, 0xBB], &[0x41, 0xFF, 0xE3]),         // by r11
+        ];
+        let mut before = 0u64;
+        for form in &forms {
+            unsafe {
+                std::ptr::write_bytes(game, 0x90, 64);
+                std::ptr::copy_nonoverlapping(form.as_ptr(), game, form.len());
+                let was = std::slice::from_raw_parts(game, 64).to_vec();
+                assert_eq!(ltl_in_front(game, in_front as *const c_void, &mut before), 1, "{form:x?}");
+                BEFORE.store(before, Relaxed);
+                assert_eq!(std::slice::from_raw_parts(game.add(5), 59), &was[5..], "{form:x?}");
+                assert_eq!(std::mem::transmute::<*mut u8, extern "win64" fn() -> u32>(game)(), 111, "{form:x?}");
+            }
+            // (Linux gives the page back as it was, readable and runnable: written again for the next form)
+            #[cfg(target_os = "linux")]
+            unsafe {
+                unsafe extern "C" {
+                    fn mprotect(at: *mut u8, size: usize, protect: i32) -> i32;
+                }
+                mprotect(game, 4096, 7);
+            }
+        }
+        // the function as the game has it, and a jump that leads nowhere: nothing is written
+        for bytes in [&[0x41u8, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0xD8][..], &[0xFF, 0x25, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0x90, 0x90][..]] {
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), game, 16);
+                assert_eq!(ltl_in_front(game, in_front as *const c_void, &mut before), 0, "{bytes:x?}");
+                assert_eq!(std::slice::from_raw_parts(game, 16), bytes);
+            }
+        }
+    }
+
     #[test]
     fn a_picture_that_keeps_going_black_is_never_timed() {
+        let _turn = scene::tests::ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
         let none = std::ptr::null();
         let mut host = HostApi {
             size: std::mem::size_of::<HostApi>() as u32, abi_major: 1, abi_minor: 1, ctx: std::ptr::null_mut(), log: said, register_tick: add, unregister_tick: drop_it,
@@ -358,5 +513,64 @@ mod tests {
         let said = SAID.lock().unwrap();
         assert_eq!(said.iter().filter(|l| l.contains("begins again")).count(), 3, "{said:#?}");
         assert!(said.last().unwrap().contains("FAILED: the game's picture went black") && !said.iter().any(|l| l.contains("result-v1")), "{said:#?}");
+    }
+
+    /// Memory that a made-up game's code runs in.
+    pub(super) fn may_run(at: *mut u8, size: usize) {
+        #[cfg(target_os = "linux")]
+        unsafe {
+            unsafe extern "C" {
+                fn mprotect(at: *mut u8, size: usize, protect: i32) -> i32;
+            }
+            assert_eq!(mprotect(at, size, 7), 0);
+        }
+        #[cfg(windows)]
+        unsafe {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn VirtualProtect(at: *mut u8, size: usize, protect: u32, was: *mut u32) -> i32;
+            }
+            let mut was = 0;
+            assert_ne!(VirtualProtect(at, size, 0x40, &mut was), 0);
+        }
+    }
+
+    // Who is silenced in the stand-in game, and by which of its three orders.
+    static OFF: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+    unsafe extern "C" fn voices(_: *mut c_void, hash: u64, ctx: *mut NativeCtx) -> i32 {
+        const ORDERS: [(u64, u64); 3] = [(0xAADF1C2C629B28BF, 0x95D3C0006CD3D2F6), (0x1CEEAF1D4D21C514, 0xD7F9C3F341479E19), (0x6BF04F17565BE3E1, 0xC02AB9DC172DC0E7)];
+        let ctx = unsafe { &mut *ctx };
+        let mut off = OFF.lock().unwrap();
+        let Some(&(set, _)) = ORDERS.iter().find(|o| hash == o.0 || hash == o.1) else { return 1 };
+        let one = (ctx.args[0], set);
+        if hash != set {
+            ctx.returns[0] = u64::from(off.contains(&one));
+            return 0;
+        }
+        off.retain(|o| *o != one);
+        if ctx.args[2] != 0 { off.push(one); }
+        0
+    }
+
+    #[test]
+    fn only_the_player_says_nothing_and_speaks_again_after_it() {
+        let _turn = scene::tests::ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+        let none = std::ptr::null();
+        let mut host = HostApi {
+            size: std::mem::size_of::<HostApi>() as u32, abi_major: 1, abi_minor: 1, ctx: std::ptr::null_mut(), log: said, register_tick: add, unregister_tick: drop_it,
+            query_capability: none, register_ui: none, unregister_ui: none, invoke_native: voices, invoke_interface: none, resolve_native_name: none,
+        };
+        assert!(!scene::hush([5, 5]), "a game that does not take it");
+        HOST.store(&mut host, Relaxed);
+        for _ in 0..2 {
+            assert!(scene::hush([5, 5]));
+            assert_eq!(OFF.lock().unwrap().iter().map(|o| o.0).collect::<Vec<_>>(), [5, 5, 5]);
+        }
+        OFF.lock().unwrap().remove(1); // (a script gives the player their voice back)
+        assert!(scene::hush([5, 5]));
+        assert_eq!(OFF.lock().unwrap().len(), 3);
+        scene::speak_again([5, 5]);
+        HOST.store(std::ptr::null_mut(), Relaxed);
+        assert!(OFF.lock().unwrap().is_empty());
     }
 }

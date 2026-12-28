@@ -150,3 +150,22 @@ uncapped=SABRE_VKX_VSYNC=off
 detect=exe:sabre-linux-run
 needs=
 note=Sabre runs the Xbox Series files natively on Linux, built on nativ64 with its own Vulkan renderer (vkx). It needs NVIDIA's driver and full Resizable BAR. Add its unpacked .tar.zst folder: the Test Lab starts its program with the settings chosen in its launcher.
+
+---
+name=pengvin
+shown=PengVIn
+system=linux
+platform=xbox
+exe=pengvin-run,pengvin
+package=
+env=PENGVIN_
+console=0
+victory_kin=0
+run=--game "{game}"
+prepare=--prepare --game "{game}"
+save=PENGVIN_SAVE_DIR
+uncapped=PENGVIN_FRAME_INTERVAL=0
+uncapped=PENGVIN_VSYNC=off
+detect=exe:pengvin-run
+needs=
+note=PengVIn runs the Xbox Series files natively on Linux, with its own Vulkan renderer. On NVIDIA cards it is an experiment of its makers. The Test Lab starts it with pengvin-run, a small script beside the program that hands it the Lab's settings.

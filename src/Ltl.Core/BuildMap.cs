@@ -27,7 +27,7 @@ namespace Ltl
                 foreach (var k in new[] { new[] { "frametime_median_ms", "A whole frame (usual)" }, new[] { "frametime_p99_ms", "A whole frame (slowest 1%)" }, new[] { "cpu_busy_ms_median", "CPU work for a frame" }, new[] { "gpu_busy_ms_median", "Card work for a frame" }, new[] { "cpu_wait_ms_median", "CPU waiting in a frame" }, new[] { "gpu_wait_ms_median", "Card waiting in a frame" } })
                     if (U.TryD(Json.S(fr, k[0]), out var v) && v > 0) m[k[1]] = v;
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             foreach (var r in U.Csv(Path.Combine(runDir, "log-metrics.csv")))
             {
                 string line = r.Get("line") ?? ""; if (!int.TryParse(r.Get("number"), out var n) || !U.TryD(r.Get("median"), out var med) || !int.TryParse(r.Get("occurrences"), out var occ) || occ < 5) continue;
@@ -85,7 +85,7 @@ namespace Ltl
             {
                 string ext = Path.GetExtension(f).ToLowerInvariant(); if (Paths.Has(f, @"\target\") || !(Regex.IsMatch(ext, @"^\.(exe|dll|rs|c|cc|cpp|h|hpp|ini|toml|cmd|sh|ps1|txt|md)$") || LinuxLibrary.IsMatch(Path.GetFileName(f)) || Os.Processes.IsProgram(f))) continue;
                 try { var fi = new FileInfo(f); if (fi.Length > 400L * 1048576 || ((ext == ".txt" || ext == ".md") && fi.Length > 2 * 1048576)) continue; // (in a program, names lie end to end: a match is cut where the next name starts)
-                    found.UnionWith(SwitchesIn(f, prefix, rx)); } catch { }
+                    found.UnionWith(SwitchesIn(f, prefix, rx)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             return found;
         }
@@ -129,7 +129,7 @@ namespace Ltl
                 foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
                 {
                     if (!Regex.IsMatch(Path.GetExtension(f).ToLowerInvariant(), @"^\.(rs|c|cc|cpp|h|hpp|hlsl|glsl|toml)$") || Regex.IsMatch(Paths.Inside(root, f), @"(?i)[\\/](target|\.git|node_modules)[\\/]")) continue;
-                    try { res[f.Substring(root.Length + 1)] = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", File.ReadAllLines(f).Select(l => l.TrimEnd()))))); } catch { }
+                    try { res[f.Substring(root.Length + 1)] = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", File.ReadAllLines(f).Select(l => l.TrimEnd()))))); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
             return res;
         }
@@ -144,7 +144,7 @@ namespace Ltl
             foreach (var f in Directory.EnumerateFiles(tree, "*.dll", SearchOption.AllDirectories))
             {
                 if (Regex.IsMatch(Paths.Inside(tree, f), @"(?i)[\\/](target|\.git|linux|tools)[\\/]")) continue;
-                try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(f); string ver = v.FileVersion ?? v.ProductVersion; string n = Path.GetFileName(f); if (!string.IsNullOrWhiteSpace(ver) && !res.ContainsKey(n)) res[n] = ver.Trim().Replace(", ", "."); } catch { }
+                try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(f); string ver = v.FileVersion ?? v.ProductVersion; string n = Path.GetFileName(f); if (!string.IsNullOrWhiteSpace(ver) && !res.ContainsKey(n)) res[n] = ver.Trim().Replace(", ", "."); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             // (a Linux library states its version in its file's name; the longest is the whole one, the shorter ones are links to it)
             foreach (var f in Directory.EnumerateFiles(tree, "*.so*", SearchOption.AllDirectories))
@@ -173,7 +173,7 @@ namespace Ltl
                     var lines = File.ReadAllLines(f); bool inRel = false;
                     foreach (var l in lines) { var t = l.Trim(); if (t.StartsWith("[")) inRel = Regex.IsMatch(t, @"^\[(profile\.release|build|target\.)"); else if (inRel && Regex.IsMatch(t, @"^(opt-level|lto|codegen-units|panic|debug|rustflags|target-cpu|strip)\s*=")) { string k = t.Substring(0, t.IndexOf('=')).Trim(); if (!d.ContainsKey(k)) d[k] = t.Substring(t.IndexOf('=') + 1).Trim(); } }
                 }
-            } catch { }
+            } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return d;
         }
 

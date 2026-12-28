@@ -28,7 +28,7 @@ namespace Ltl
                     d = Path.GetDirectoryName(d);
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return null;
         }
 
@@ -98,7 +98,7 @@ namespace Ltl
                     if (d != null) o.Add(new KeyValuePair<string, string>(prefix + name, d));
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return o;
         }
 
@@ -137,11 +137,11 @@ namespace Ltl
                 {
                     var tOut = p.StandardOutput.ReadToEndAsync();
                     var tErr = p.StandardError.ReadToEndAsync();
-                    if (!p.WaitForExit(300000)) { try { p.Kill(true); } catch { } return "runtime download timed out after 5 min"; }
+                    if (!p.WaitForExit(300000)) { try { p.Kill(true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "runtime download timed out after 5 min"; }
                     var o = tOut.Wait(5000) ? tOut.Result : "";
                     var e = tErr.Wait(5000) ? tErr.Result : "";
                     sb.AppendLine(o); if (e != "") { sb.AppendLine("--- stderr ---"); sb.AppendLine(e); }
-                    if (!string.IsNullOrEmpty(logPath)) try { Directory.CreateDirectory(Path.GetDirectoryName(logPath)); File.WriteAllText(logPath, sb.ToString()); } catch { }
+                    if (!string.IsNullOrEmpty(logPath)) try { Directory.CreateDirectory(Path.GetDirectoryName(logPath)); File.WriteAllText(logPath, sb.ToString()); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     if (p.ExitCode != 0)
                     {
                         var last = (e + "\n" + o).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);

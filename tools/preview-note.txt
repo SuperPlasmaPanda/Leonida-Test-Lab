@@ -1,0 +1,13 @@
+A preview of Leonida Test Lab {version}. It is for testing, and not finished.
+
+- Unpack it to a folder of its own, not over a Test Lab you already use.
+- You need your own copy of the game. The first start asks for its folder.
+- Your results stay on your PC. At the first start it asks if it may send bug reports by itself: without your yes it does not.
+- Its numbers can't be compared with the finished version, because the tests can still change.
+- When {version} is out, this preview offers it: press Update. Your builds, settings and results stay.
+- Something went wrong, or a test failed? Press the bug button at the top right of the window, write what happened and
+  press Send. If the Test Lab or the game crashed, open the Test Lab again and do the same: the logs are still there.
+  The report is public, on the Test Lab's GitHub page: it holds what you write, the logs, what your graphics card and its
+  driver can do and refused, the build, processor, memory and system version. Your name, PC name and folders are taken out.
+  Can it not be sent? Then a copy is put in "Bug reports not sent", in this folder, for you to send yourself.
+- Never tried yet: newer AMD cards and Intel cards. A report helps most there, also when only a number is missing.

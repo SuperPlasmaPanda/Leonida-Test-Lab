@@ -75,18 +75,25 @@ namespace Ltl
         static string StubList => lifetime?.Files ?? Lab.R("input-stubs-placed.txt");
 
         public static bool Running => thread != null && thread.IsAlive;
-        public static void Start()
+        // One runner for each Lab folder, the window's or `ltl run`'s: a second one would take the first one's game for a left-over, close it
+        // and run its test again. Held while the runner's thread lives. False: another program runs the tests here (tried again at the window's next look).
+        static bool toldOther;
+        public static bool Start()
         {
-            if (Running) return;
-            stop = false;
+            if (Running) return true;
+            FileStream one;
+            try { Directory.CreateDirectory(Lab.Results); one = new FileStream(Lab.R("runner.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) { if (!toldOther) Event("another Test Lab program is already running this folder's tests: this one waits until it is done"); toldOther = true; return false; }
+            toldOther = false; stop = false;
             Os.OwnGames.Keep(Lab.R("runner-games.txt"));   // (games of an earlier window's run that still run are the runner's)
-            thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; } }) { IsBackground = true, Name = "runner", CurrentCulture = System.Globalization.CultureInfo.InvariantCulture };   // (numbers and times as the Lab reads them back, whatever Windows' language: "3.4 GB", "14:05", not "3,4 GB", "14.05")
+            thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; one.Dispose(); } }) { IsBackground = true, Name = "runner", CurrentCulture = System.Globalization.CultureInfo.InvariantCulture };   // (numbers and times as the Lab reads them back, whatever Windows' language: "3.4 GB", "14:05", not "3,4 GB", "14.05")
             thread.Start();
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
             new Thread(() => { try { Packs.Refresh(Event); } catch (Exception e) { Event("build packs: not checked for a newer copy: " + e.Message); } }) { IsBackground = true, Name = "packs" }.Start();   // (the packs agreed to: GitHub's newer copy)
+            return true;
         }
         static string CutNote => Lab.R("cut-off.txt");
-        public static void Stop() { stop = true; var going = Current; if (going != null) { RunRecovery.Closed(CutNote, going); U.KillGame(); } try { File.Delete(Lab.R("runner-waiting.txt")); } catch { } }
+        public static void Stop() { stop = true; var going = Current; if (going != null) { RunRecovery.Closed(CutNote, going); U.KillGame(); } try { File.Delete(Lab.R("runner-waiting.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
 
         // ---- the person's game comes first ----
         // While a game started with the window's Play runs (its process id and start time), or any game the Test Lab did
@@ -97,14 +104,14 @@ namespace Ltl
         public static void PlayStarted(int pid, string name)
         {
             Interlocked.Exchange(ref playTicks, Os.Processes.StartTicks(pid)); playName = name; playPid = pid;
-            try { U.Write(Lab.R("play-open.txt"), $"{name}\r\n{pid}\r\n{DateTime.Now:s}\r\n"); } catch { }
+            try { U.Write(Lab.R("play-open.txt"), $"{name}\r\n{pid}\r\n{DateTime.Now:s}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
         public static int PlayPid => playPid;
-        public static void PlayEnded() { playPid = 0; try { File.Delete(Lab.R("play-open.txt")); } catch { } }
+        public static void PlayEnded() { playPid = 0; try { File.Delete(Lab.R("play-open.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         // Why no test may start now, or null.
         public static string GameHold()
         {
-            if (Cleaning) return "Free up space is running";
+            if (Cleaning) return CleaningFor + " is running";
             int pp = playPid; long t = Interlocked.Read(ref playTicks);
             if (pp != 0 && (t == 0 ? Os.Processes.Alive(pp) : Os.Processes.StartTicks(pp) == t)) return $"{playName} is being played (started with Play)";
             // (a desktop shortcut's Play, from the moment the Test Lab was started with it until the game starts)
@@ -116,19 +123,20 @@ namespace Ltl
         public static volatile string Warming, PlayAsked;
         static string held;
         // why: what holds the tests, or null when nothing does (quiet: no "go on" line, as when the queue is empty).
+        internal const string UntilClosed = ". They start when it is closed; the Test Lab never closes it", UntilAway = " (they run while you're away)";
         static void Hold(string why, bool quiet = false)
         {
             if (why == held) return;
             var was = held; held = why;
             if (why != null)
             {
-                try { U.Write(Lab.R("runner-waiting.txt"), why); } catch { }
-                if (was == null) Event($"queued tests wait: {why}. They start when it is closed; the Test Lab never closes it");
+                try { U.Write(Lab.R("runner-waiting.txt"), why); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                if (was == null || was.EndsWith(UntilAway) && why.EndsWith(UntilAway)) Event($"queued tests wait: {why}" + (why.EndsWith(UntilAway) ? "" : UntilClosed));
             }
             else
             {
-                try { File.Delete(Lab.R("runner-waiting.txt")); } catch { }
-                if (was != null && !quiet) Event("queued tests go on: the game is closed");
+                try { File.Delete(Lab.R("runner-waiting.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                if (was != null && !quiet) Event(was.EndsWith(UntilAway) ? "queued tests go on: nobody is at the PC" : "queued tests go on: the game is closed");
             }
         }
         // Before the runner starts a game (or a program that starts one): it waits while the person's game runs, or until the test is skipped.
@@ -145,17 +153,17 @@ namespace Ltl
         // being written is left alone) is checked; the runner checks a file again when it takes it. A refused file
         // goes to queue-refused\ with an event line and "not run: queue file refused: ..." as its status.
         static readonly object admitLock = new object();
-        internal static volatile bool Cleaning;
+        internal static volatile bool Cleaning; internal static volatile string CleaningFor = "Free up space";   // (or "the update": while it puts its files in place)
 
         // Reserve the runner between queue claims. The current file covers the short
         // interval between moving a queue item and publishing Current.
-        internal static bool BeginCleanup()
+        internal static bool BeginCleanup(string what = "Free up space")
         {
             if (!Monitor.TryEnter(admitLock)) return false;
             try
             {
                 if (Cleaning || Current != null || Warming != null || File.Exists(Lab.R("current-run.txt"))) return false;
-                Cleaning = true;
+                CleaningFor = what; Cleaning = true;
                 return true;
             }
             finally { Monitor.Exit(admitLock); }
@@ -210,7 +218,7 @@ namespace Ltl
         // True: the file may run (its notes, once, as event lines). False: refused and moved aside.
         static bool Admit(string file, List<string> lines)
         {
-            DateTime w = DateTime.MinValue; try { w = File.GetLastWriteTimeUtc(file); } catch { }
+            DateTime w = DateTime.MinValue; try { w = File.GetLastWriteTimeUtc(file); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // (only the file's own check is kept for an unchanged file: whether its name is free is looked at every time,
             // since a run of the same name can finish between the scan and the runner taking the file)
             bool known = admitted.TryGetValue(file, out var was) && was == w;
@@ -242,7 +250,7 @@ namespace Ltl
                     var st = Lab.R(label + "-status.txt");
                     if (label != Current && (!File.Exists(st) || U.Read(st).StartsWith("not run: queue file refused"))) U.Write(st, "not run: queue file refused: " + why);
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             return false;
         }
@@ -261,7 +269,18 @@ namespace Ltl
         }
         // 02:22; a run of over an hour in minutes too, 75:12 (it was told as 15:12).
         internal static string Minutes(TimeSpan t) => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
-        static void Check() { if (stop) throw new StopRunner(); }
+        static double awakeAt;
+        // (asked in every wait of the runner. While it works on a test the PC does not go to sleep: shaders and builds are made for hours with nobody there)
+        static void Check()
+        {
+            if (stop) throw new StopRunner();
+            if (Current != null && Thread.CurrentThread == thread && Clock - awakeAt > 30) { awakeAt = Clock; try { Os.Windows.KeepAwake(false); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+            if (ForAway && Thread.CurrentThread == thread && (Away.LastTouch() != touchedAt || TurnedOff())) throw new PersonBack();
+        }
+        // (the settings file is read every 3 s only: this is asked many times a second while a test is timed)
+        static long askedOff; static bool TurnedOff() { if (Environment.TickCount64 - askedOff < 3000) return false; askedOff = Environment.TickCount64; return !Away.On; }
+        // A test that runs only while the person is away (Away.cs), until its game is over; touchedAt: when the PC was last used before it began.
+        internal static volatile bool ForAway; static uint touchedAt;
         // Seconds on a clock that only goes forward: whatever is waited for or measured here is told by it, never by the PC's time of
         // day (set back or forward by an hour twice a year, or to the right time by the internet: a wait of a second then lasted an hour).
         internal static double Clock => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -285,6 +304,7 @@ namespace Ltl
         // still holds is tried for a few seconds, and stays on the list if it could not be removed).
         static void RemoveInputStubs()
         {
+            Hustler.TakeBack();
             var journal = StubList;
             var left = U.Lines(journal).Where(f => f != "").Distinct().ToList();
             for (int i = 0; i < 16 && left.Count > 0; i++)
@@ -300,7 +320,7 @@ namespace Ltl
                 }).ToList();
                 if (left.Count > 0) Thread.Sleep(250);
             }
-            try { if (left.Count > 0) File.WriteAllLines(journal, left); else File.Delete(journal); } catch { }
+            try { if (left.Count > 0) File.WriteAllLines(journal, left); else File.Delete(journal); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
 
         static void CleanRun(RunLifetime run)
@@ -324,7 +344,7 @@ namespace Ltl
         static void RecoverLifetimes()
         {
             if (!Directory.Exists(RunLifetime.Root)) return;
-            CleanupPlan.CheckPath(RunLifetime.Root);
+            try { CleanupPlan.CheckPath(RunLifetime.Root); } catch (IOException e) { Diagnostics.Log("recover runs", e); return; }
             foreach (var dir in Directory.GetDirectories(RunLifetime.Root))
             {
                 try
@@ -348,7 +368,7 @@ namespace Ltl
 
         class Run
         {
-            public string Label, Status, Tree; public List<string> Lines; public DateTime Start = DateTime.Now;
+            public string Label, Status, Tree; public List<string> Lines; public DateTime Start = DateTime.Now; public CompileProgress.View Shaders;   // (Shaders: what its preparation made, as last seen; null: it had none)
             readonly double begun = Clock; public TimeSpan Took => TimeSpan.FromSeconds(Clock - begun);
             readonly long skips = Interlocked.Read(ref skipAsked); public bool Skipped => Interlocked.Read(ref skipAsked) != skips;   // (Skip pressed since the test was taken)
             public bool Has(string l) => Lines.Contains(l);
@@ -356,18 +376,18 @@ namespace Ltl
             public void Progress(string phase, double pct)
             {
                 int p = (int)Math.Max(0, Math.Min(100, pct));
-                try { U.Write(Status, $"{phase} ({p}%, {Minutes(Took)})"); } catch { }
+                try { U.Write(Status, $"{phase} ({p}%, {Minutes(Took)})"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 Check();
             }
             // (a test that never started is written to the events too, so nothing waits for a "done" that will not come)
             // (said: how the events tell it, when not as the status does)
-            public void Done(string s, string said = null) { try { U.Write(Status, s); } catch (Exception e) { Diagnostics.Log("write status", e, Label); } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({said ?? s})"); } catch { } } }
+            public void Done(string s, string said = null) { try { U.Write(Status, s); } catch (Exception e) { Diagnostics.Log("write status", e, Label); } if (s != null && s.StartsWith("not run")) { try { Event($"done: {Label} ({said ?? s})"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } }
         }
 
         // current-run.txt removed (read-only too); false when it is still there.
         static bool DropCur(string cur)
         {
-            try { if (File.Exists(cur)) { File.SetAttributes(cur, FileAttributes.Normal); File.Delete(cur); } } catch { }
+            try { if (File.Exists(cur)) { File.SetAttributes(cur, FileAttributes.Normal); File.Delete(cur); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return !File.Exists(cur);
         }
 
@@ -400,7 +420,7 @@ namespace Ltl
                 Event($"done: {facts.Label} (failed: " + (kept ? "its report is tried again every 5 minutes: " : "its result could not be written: ") + e.Message + ")");
                 BugReport.FromLabError(e.ToString());
             }
-            BugReport.FromRun(facts);
+            if (!Trial.Is(facts.Lines)) BugReport.FromRun(facts);
             if (!gone && !DropCur(cur)) throw new IOException("Cannot release completed run " + facts.Label);
         }
 
@@ -427,17 +447,19 @@ namespace Ltl
             {
                 U.KillGame(); // OwnGames restores only matching process IDs and creation times.
                 var label = File.ReadLines(cur).FirstOrDefault();
-                if ((label != null && label == over || RunRecovery.Completed(label, sum) || !IsWarmUp(label) && RunRecovery.QueuedAgain(label, Lab.Queue, Lab.Paused)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
+                if ((label != null && label == over || RunRecovery.Completed(label, sum, U.Lines(cur)) || !IsWarmUp(label) && RunRecovery.QueuedAgain(label, Lab.Queue, Lab.Paused)) && !DropCur(cur)) throw new IOException("Cannot release completed run " + label);
             }
             RemoveInputStubs();
+            PutBack(Lab.Builds);
             RunRecovery.Retry(); retryAt = Clock + 300;
             try { var cut = U.First(cur); int n = RunRecovery.HoldWarmUp(cur, Lab.Queue, Lab.Paused); if (n > 0) Event($"{cut}: this shader warm-up was cut off when the Test Lab closed. It does not start by itself: {RunRecovery.Resume}. {n} waiting."); } catch (Exception e) { Diagnostics.Log("hold a warm-up", e); throw; }
             // A run cut off (the window closed in the middle) goes back in the queue.
-            held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch { }   // (an earlier window's)
+            held = null; try { File.Delete(Lab.R("runner-waiting.txt")); if (playPid == 0) File.Delete(Lab.R("play-open.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (an earlier window's)
+            try { File.Delete(Lab.R("person-here.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (File.Exists(cur))
                 try
                 {
-                    var again = U.First(cur); bool wait = RunRecovery.CutOff(CutNote, again) > 1; var to = wait ? Lab.Paused : Lab.Queue; Directory.CreateDirectory(to);
+                    var again = U.First(cur); bool wait = RunRecovery.CutOff(CutNote, again) > 1; var to = wait ? Lab.Paused : QueuePause.FolderFor(again); Directory.CreateDirectory(to);
                     File.Move(cur, Data.FreePath(to, $"0-again-{DateTime.Now:HHmmss}.txt"));
                     if (!wait) Event($"{again}: run again from the start: the Test Lab was closed or stopped before this test had finished");
                     else
@@ -450,13 +472,16 @@ namespace Ltl
             while (true)
             {
                 Check(); RetryReports();
-                var item = NeedsAdmin ? null : Lab.QueueFiles(Lab.Queue).Where(f => !PassedOver(f)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
-                if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Hold(null, true); Sleep(1000); continue; }
+                bool alone = PcTurns.Look().Now.Any(t => t.Holds);   // (somebody has the PC for themselves: the tests agents queued wait, the person's go on)
+                bool on = Away.On; string here = on ? Away.Here() : null; Away.Tell(on, here); bool kept = false;
+                bool Kept(string f) { bool k = here != null && Away.Waits(ReadQueue(f)); kept |= k; return k; }
+                var item = NeedsAdmin ? null : Lab.QueueFiles(Lab.Queue).Where(f => !PassedOver(f) && !(alone && ReadQueue(f)?.Contains("FROM=agent") == true)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault(f => !Kept(f));
+                if (item == null || !(Lab.GameOk(Lab.GameDir) || Lab.Ps5Ok(Lab.Ps5Dir))) { Hold(item == null && kept ? here + UntilAway : null, true); Sleep(1000); continue; }
                 // (the person is playing: nothing starts, nothing of theirs is closed)
                 var hold = GameHold(); if (hold != null) { Hold(hold); Sleep(2000); continue; }
                 Hold(null);
                 // (a file written straight into queue\ by hand may still be being written: it is taken 2 s after its last change)
-                try { if (JustWritten(File.GetLastWriteTimeUtc(item))) { Sleep(1000); continue; } } catch { }
+                try { if (JustWritten(File.GetLastWriteTimeUtc(item))) { Sleep(1000); continue; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 List<string> lines; bool wait = false;
                 lock (admitLock)
                 {
@@ -483,7 +508,7 @@ namespace Ltl
                             {
                                 if (!DropCur(cur)) throw new IOException("current-run.txt (a stale copy) could not be removed");
                                 File.Move(item, cur);
-                                try { File.SetAttributes(cur, FileAttributes.Normal); } catch { }   // (read-only: it must not stay behind after its run)
+                                try { File.SetAttributes(cur, FileAttributes.Normal); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (read-only: it must not stay behind after its run)
                                 lock (passOver) told.Remove(item);
                             }
                             catch (Exception e)
@@ -497,26 +522,34 @@ namespace Ltl
                 if (lines == null) { if (wait) Sleep(2000); continue; }
                 if (lines.Count == 0) { DropCur(cur); continue; }
                 var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
-                CurrentBuild = U.BuildName(r.Key("REPO") ?? "") ?? ""; CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; Current = r.Label;
+                CurrentBuild = U.BuildName(r.Key("REPO") ?? "") ?? ""; CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; touchedAt = Away.LastTouch(); ForAway = Away.Waits(lines); Current = r.Label;
                 RunFacts facts = null; RunLifetime run = null; over = null;
                 try
                 {
                     lifetime = run = RunLifetime.Open(r.Label);
                     run.Advance(RunLifetime.Phase.Prepare);
                     Os.OwnGames.Keep(run.Games);
+                    if (r.Lines.LastOrDefault(l => l.StartsWith("RETRY=") || l.StartsWith("REDO=")) == "RETRY=1") FirstTry.Keep(r.Label);   // (the newest reason stands last, RunAgain.Of: a third go for another reason must not put the second over the crash that was kept)
                     facts = OneTest(r);
                 }
                 catch (SkipTest) { r.Done("not run: skipped before its game started", "skipped before its game started"); }
+                catch (PersonBack)
+                {
+                    // (its game is closed and its things put away in CleanRun; back in line under its own file's name, so before what waited behind it)
+                    ForAway = false; var to = Away.On ? QueuePause.FolderFor(r.Label) : Lab.Paused; Directory.CreateDirectory(to); File.Move(cur, Data.FreePath(to, Path.GetFileName(item)));
+                    r.Done("waiting: stopped because somebody came back to the PC; it runs again from its start"); Event($"{r.Label}: stopped, somebody came back to the PC. It does not count and runs again from its start when they are away");
+                }
                 catch (StopRunner) { throw; }   // the run stays in current-run.txt: queued again next time
                 catch (NeedAdmin)
                 {
                     // (back in the queue under its own name; if the file cannot be moved, its lines are queued again instead)
                     try { File.Move(cur, Data.FreePath(Lab.Queue, Path.GetFileName(item))); } catch { try { Data.Enqueue(Path.GetFileName(item), lines); } catch (Exception e) { Err($"{r.Label} could not be queued again: {e.Message}"); } }
-                    r.Done("waiting: fps timing needs Windows' permission (press Start tests)"); NeedsAdmin = true;
+                    r.Done($"waiting: {Os.Helper.Problem ?? "fps timing needs Windows' permission"} (press Start tests)"); NeedsAdmin = true;
                 }
                 catch (Exception e) { Err($"{r.Label}: {e}"); r.Done("not run: " + e.Message); }
                 finally
                 {
+                    ForAway = false;
                     try { CleanRun(run); }
                     catch (Exception ex) { Diagnostics.Log("clean benchmark resources", ex, r.Label); }
                     finally { lifetime = null; }

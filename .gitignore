@@ -15,3 +15,8 @@ Data/
 *.zip
 
 __pycache__/
+
+# built when it is needed (timer/linux/flight.sh)
+app/linux/libltl-flight.so*
+# the benchmark's save, taken from the Windows download by build-linux.sh
+app/linux/benchmark-save.zip

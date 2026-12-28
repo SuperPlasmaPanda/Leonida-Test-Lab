@@ -46,12 +46,12 @@ namespace Ltl
                 const string pre = "2026-01-01T00:00:01Z  INFO larp_gpu::cardzones: the card's time by what ran (LARP_CARD_TIMES), per frame over 60 frames: ";
                 var whole = pre + "graphics queue 20.00 ms in 50 kinds, compute queue 4.00 ms in 9 kinds, 0.0 marks not taken (list full); the heaviest as ms a frame (stretches a frame, the longest stretch in ms): rt shadows 6.000 (1.0, 7.500)";
                 var cut = pre + "graphics queue 50.00 ms in 50 kinds, compute queue 8.00 ms in 9 kinds, 0.0 marks not taken (list full); the heavi";
-                var r = CardTimes.Read(new[] { whole, cut }, null, null);
+                var r = CardTimes.Read(new[] { whole, cut }, null);
                 if (r.Lines != 1 || Math.Abs(r.Graphics - 20) > 1e-9 || Math.Abs(r.Compute - 4) > 1e-9) throw new Exception($"card times: {r.Lines} reports, graphics {r.Graphics}, compute {r.Compute}");
                 var noQueues = pre + "the heaviest as ms a frame (stretches a frame, the longest stretch in ms): rt shadows 2.000 (1.0, 2.500)";
-                r = CardTimes.Read(new[] { whole, noQueues }, null, null);
+                r = CardTimes.Read(new[] { whole, noQueues }, null);
                 if (r.Lines != 2 || Math.Abs(r.Graphics - 20) > 1e-9 || !r.QueuesKnown) throw new Exception($"a report without queue times counted as 0: graphics {r.Graphics}");
-                r = CardTimes.Read(new[] { noQueues }, null, null);
+                r = CardTimes.Read(new[] { noQueues }, null);
                 if (r.Lines != 1 || r.QueuesKnown) throw new Exception("queue times said known with none given");
             });
         }

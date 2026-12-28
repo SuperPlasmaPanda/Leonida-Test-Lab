@@ -6,7 +6,8 @@
 // administrator: the build's code never gets those rights.
 //
 // The builds read the value two ways, found from the build's program file (read, never run):
-//   size  Darner, Popstar, Frontier: the value is the heap in bytes ("Larp (shader heap)" profile; 2048 MiB = 0x80000000)
+//   size  Darner, Popstar, Frontier, Beer: the value is the heap in bytes ("Larp (shader heap)" or "Beer (shader heap)" profile; 2048 MiB = 0x80000000)
+//         Hustler's family (Fidelity, Nerr, skodar, Darner's newer ones) reads a size too, from the library beside its program
 //   bit   VODKA: bit 0x40000000 of the value ("larp" profile; the bit is added to the value already there)
 // A program already in a profile keeps it and the value is set there, as both builds do. Nothing is saved when the
 // value is already what the build wants.
@@ -24,8 +25,8 @@ namespace Ltl
         // it or a PC without NVIDIA's driver; "error ..." otherwise.
         public static string Ensure(string exePath)
         {
-            Kind kind;
-            try { kind = KindOf(File.ReadAllBytes(exePath)); } catch (Exception ex) { return "error: reading the program: " + ex.Message; }
+            Kind kind; string own;
+            try { (kind, own) = Of(exePath); } catch (Exception ex) { return "error: reading the program: " + ex.Message; }
             if (kind == Kind.None) return "skip: this build has no NVIDIA shader-heap setting of its own";
             var exe = Path.GetFileName(exePath);
             Drs drs;
@@ -39,7 +40,7 @@ namespace Ltl
                     if (found != null) { profile = found.Item1; name = found.Item2; }
                     else
                     {
-                        name = kind == Kind.Size ? "Larp (shader heap)" : "larp";
+                        name = own;
                         profile = drs.FindProfile(name) ?? drs.CreateProfile(name);
                         drs.AddApp(profile, exe);
                         added = true;
@@ -57,7 +58,7 @@ namespace Ltl
             }
         }
 
-        // Undo: the program taken out of the profile a build makes ("Larp (shader heap)" or "larp"), so the driver's own
+        // Undo: the program taken out of the profile a build makes ("Larp (shader heap)", another build's "... (shader heap)", or "larp"), so the driver's own
         // 512 MiB applies again from its next start. A profile the person made (Profile Inspector) is left as it is.
         public static string Remove(string exePath)
         {
@@ -70,7 +71,7 @@ namespace Ltl
                 {
                     var found = drs.ProfileOf(exe);
                     if (found == null) return $"ok already: {exe} is in no profile (the driver's 512 MiB)";
-                    if (found.Item2 != "Larp (shader heap)" && found.Item2 != "larp") return $"skip: {exe} is in the profile \"{found.Item2}\", which no build made: left as it is";
+                    if (!BuildsOwn(found.Item2)) return $"skip: {exe} is in the profile \"{found.Item2}\", which no build made: left as it is";
                     drs.DeleteApp(found.Item1, exe);
                     drs.Save();
                     return $"ok removed: {exe} taken out of the profile \"{found.Item2}\" (the driver's 512 MiB from the game's next start)";

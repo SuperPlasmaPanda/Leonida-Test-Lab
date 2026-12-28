@@ -21,15 +21,16 @@ namespace Ltl
             U.OneLanguage();
             if (!OperatingSystem.IsLinux()) { Console.Error.WriteLine("ltl is the Linux program. On Windows, use \"Leonida Test Lab.exe\" agent."); return 1; }
             Os.Use(new LinuxPlatform()); NotOnThisSystem.Told = Diagnostics.Missing;
+            NativeParts.Load(typeof(Cli).Assembly);
             string folder = null;
             if (args.Length > 0 && args[0] == "--lab")
             {
                 if (args.Length < 2 || !Directory.Exists(args[1])) { Console.Error.WriteLine("--lab needs a folder that exists" + (args.Length < 2 ? "." : ": " + args[1])); return 1; }
                 folder = Path.GetFullPath(args[1]); args = args.Skip(2).ToArray();
             }
-            if (args.Length > 0 && args[0] == "selftest") return SelfTest(folder);
+            if (args.Length > 0 && args[0] == "selftest") return SelfTest(folder, new ChecksAsked(args.Skip(1)));
             if (args.Length == 4 && args[0] == "windowcheck" && Os.Name == "Linux") return LinuxChecks.Windows(args[1], args[2], args[3]);
-            try { Lab.Init(folder); ShippedFiles.Unpack(); }
+            try { Lab.Init(folder); OwnTemp.Use(); ShippedFiles.Unpack(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
             if (args.Length > 0 && args[0] == "run") return RunQueue(args.Contains("stay"));
             return Agent.Main(args);
@@ -40,20 +41,16 @@ namespace Ltl
         static int RunQueue(bool stay)
         {
             Directory.CreateDirectory(Lab.Results);
-            FileStream one;
-            try { one = new FileStream(Lab.R("runner.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) { Console.Error.WriteLine("Tests are already being run in this Lab folder."); return 1; }
-            using (one)
             {
                 if (!Lab.GameOk(Lab.GameDir) && !Lab.Ps5Ok(Lab.Ps5Dir)) { Console.Error.WriteLine("The game folder is not set: ltl set_game_folder '{\"folder\":\"<the folder with game_scarlett_master.exe>\"}'"); return 1; }
                 var events = Lab.R("runner-events.txt"); long seen = File.Exists(events) ? new FileInfo(events).Length : 0; bool asked = false; int idle = 0;
                 Console.CancelKeyPress += (s, e) => { e.Cancel = true; asked = true; };
                 using (AppDomainExit(() => asked = true))
                 {
-                    Runner.Start();
+                    if (!Runner.Start()) { Console.Error.WriteLine("Tests are already being run in this Lab folder."); return 1; }
                     while (!asked && Runner.Running)
                     {
-                        U.Write(Lab.R("window-heartbeat.txt"), DateTime.Now.ToString("s"));
+                        U.Write(Lab.R("window-heartbeat.txt"), DateTime.Now.ToString("s") + " run"); Agent.AnswerWithoutWindow();
                         System.Threading.Thread.Sleep(500); seen = Show(events, seen);
                         idle = Runner.Current == null && Lab.QueueFiles(Lab.Queue).Length == 0 && !File.Exists(Lab.R("current-run.txt")) ? idle + 1 : 0;
                         if (!stay && idle >= 6) break;   // (3 s with nothing left: a redo is queued before its run ends)
@@ -80,7 +77,7 @@ namespace Ltl
         }
 
         // In a new, empty Lab folder unless one was given, so that no real result is near the checks.
-        static int SelfTest(string folder)
+        static int SelfTest(string folder, ChecksAsked asked)
         {
             var own = folder == null ? Directory.CreateTempSubdirectory("ltl-selftest-").FullName : null;
             try
@@ -90,15 +87,18 @@ namespace Ltl
                 var notes = new List<string>();
                 Action<string, Action> step = (name, check) =>
                 {
+                    if (!asked.Wants(name)) return;
                     var time = Stopwatch.StartNew();
                     try { check(); good++; Console.WriteLine($"ok    {name} ({time.ElapsedMilliseconds} ms)"); }
                     catch (Exception e) { bad++; Console.WriteLine($"FAIL  {name}: {e}"); }
+                    asked.Took(name, time.ElapsedMilliseconds);
                     foreach (var n in notes) Console.WriteLine(n);
                     notes.Clear();
                 };
-                CoreChecks.Run(step, notes); if (Os.Name == "Linux") LinuxChecks.Run(step);
-                Console.WriteLine(bad == 0 ? $"ALL OK ({good} checks)" : $"{bad} FAILED, {good} ok");
-                return bad == 0 ? 0 : 1;
+                CoreChecks.Run(step, notes); if (Os.Name == "Linux") LinuxChecks.Run(step, notes);
+                foreach (var line in asked.Slowest()) Console.WriteLine(line);
+                Console.WriteLine(asked.End(good, bad) ?? (bad == 0 ? $"ALL OK ({good} checks)" : $"{bad} FAILED, {good} ok"));
+                return bad == 0 && (good > 0 || !asked.Some) ? 0 : 1;
             }
             finally { if (own != null) Directory.Delete(own, true); }
         }

@@ -65,6 +65,8 @@ struct PedSpawnNative {
     // still uses it and the next heap scan crashes. Optional: tests leave it
     // null and skip pinning.
     void (*pin_task)(void* holder, void* task) = nullptr;
+    // Gives back what `pin_task` wrote into `holder` and empties it (Test Lab).
+    void (*unpin_task)(void* holder) = nullptr;
     // Told about a fault in one call ("request_model", "create_ped", "pin_task").
     // Optional.
     void (*on_fault)(const char* step, const void* target,

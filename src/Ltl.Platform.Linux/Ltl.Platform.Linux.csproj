@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Description>The Test Lab's work with Linux</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Flight>..\..\app\linux\libltl-flight.so</Flight>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Ltl.Core\Ltl.Core.csproj" />
@@ -12,12 +13,30 @@
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
     <!-- the Lab's frame timer for Linux (timer/linux/build.sh makes it), carried inside the Lab's program -->
-    <EmbeddedResource Include="..\..\app\linux\*" LogicalName="Ltl.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\app\linux\*" Exclude="$(Flight)*;..\..\app\linux\benchmark-save.zip" LogicalName="Ltl.%(Filename)%(Extension)" />
     <!-- what a Windows download has as files (ShippedFiles.cs) -->
-    <EmbeddedResource Include="..\..\app\Deck\*.jpg;..\..\app\world-spin.txt;..\..\app\Names\passes.txt;..\..\tools\ltl-route-bench\routes\*.txt;..\..\tools\ltl-route-bench\third-party\vise\profiles\*.json;..\..\tools\ltl-route-bench\phases\*.txt" LogicalName="Ltl.shipped.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\app\Deck\*.jpg;..\..\app\world-spin.txt;..\..\app\Names\passes.txt;..\..\tools\ltl-route-bench\third-party\vise\profiles\*.json;..\..\tools\ltl-route-bench\phases\*.txt" LogicalName="Ltl.shipped.%(Filename)%(Extension)" />
+    <!-- (made by build-linux.sh from the Windows download; the repository has no copy) -->
+    <EmbeddedResource Include="..\..\app\linux\benchmark-save.zip" Condition="Exists('..\..\app\linux\benchmark-save.zip')" LogicalName="Ltl.shipped.benchmark-save.zip" />
+    <EmbeddedResource Include="..\..\tools\ltl-route-bench\routes\*.txt" LogicalName="Ltl.shipped.route.%(Filename)%(Extension)" />
     <!-- the letters of saved charts: the same as in the Lab's window -->
     <EmbeddedResource Include="..\Ltl.App.Avalonia\Fonts\LtlSans-Regular.ttf;..\Ltl.App.Avalonia\Fonts\LtlSans-Bold.ttf" LogicalName="Ltl.%(Filename)%(Extension)" />
+    <!-- (for the check of LinuxVideo.cs) -->
+    <EmbeddedResource Condition="'$(Checks)' != 'false'" Include="..\..\tests\recordings\numbered.mp4" LogicalName="Ltl.numbered.mp4" />
+    <Compile Condition="'$(Checks)' == 'false'" Remove="LinuxChecks.cs" />
     <InternalsVisibleTo Include="ltl" />
     <InternalsVisibleTo Include="leonida-test-lab" />
   </ItemGroup>
+  <!-- the camera flight: not kept built in the repository, but built here when it is missing or older than its source -->
+  <ItemGroup>
+    <FlightSource Include="..\..\tools\ltl-route-bench\src\**;..\..\tools\ltl-route-bench\*.cpp;..\..\tools\ltl-route-bench\*.hpp;..\..\tools\ltl-route-bench\build.rs;..\..\tools\ltl-route-bench\Cargo.*;..\..\timer\linux\flight.sh" />
+  </ItemGroup>
+  <Target Name="BuildFlight" BeforeTargets="AssignTargetPaths" Inputs="@(FlightSource)" Outputs="$(Flight)" Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <Exec Command="sh ../../timer/linux/flight.sh" IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+  <Target Name="EmbedFlight" BeforeTargets="AssignTargetPaths" AfterTargets="BuildFlight">
+    <!-- (only Linux can build it. Elsewhere the Lab still builds, to see that its code is right) -->
+    <Warning Condition="!Exists('$(Flight)')" Text="This Linux Lab has no camera flight: it can only be built on Linux (timer/linux/flight.sh)" />
+    <ItemGroup><EmbeddedResource Condition="Exists('$(Flight)')" Include="$(Flight)" LogicalName="Ltl.libltl-flight.so" /></ItemGroup>
+  </Target>
 </Project>

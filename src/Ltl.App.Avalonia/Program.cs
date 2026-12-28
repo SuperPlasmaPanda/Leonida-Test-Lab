@@ -54,18 +54,26 @@ namespace Ltl
 #if TESTCOPY
             Report.TestCopy = true;
 #endif
+#if PREVIEW
+            Report.Preview = true;
+#endif
             U.OneLanguage();
             Os.Use(new LinuxPlatform()); LabScreen.Now = new WindowScreen(); NotOnThisSystem.Told = Diagnostics.Missing;
             string folder = null;
             if (args.Length > 1 && args[0] == "--lab") { folder = Path.GetFullPath(args[1]); args = args.Skip(2).ToArray(); if (!Directory.Exists(folder)) { Console.Error.WriteLine("There is no folder " + folder); return 1; } }
             bool agent = args.Length > 0 && args[0] == "agent";
-            if (!agent) { LabApp.Builder().SetupWithoutStarting(); LabApp.Defaults(); }
-            try { Lab.Init(folder); ShippedFiles.Unpack(); }
+            NativeParts.Load(typeof(Program).Assembly);
+            if (!agent) { try { Lab.Init(folder); NativeParts.OwnDriverCache(); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } LabApp.Builder().SetupWithoutStarting(); LabApp.Defaults(); }
+            try { Lab.Init(folder); OwnTemp.Use(); ShippedFiles.Unpack(); }
             catch (Exception e) when (agent) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
             catch (Exception e) { Tell("The Test Lab cannot use its folder: " + e.Message + "\n\nPut it somewhere you can write to, such as a folder in your home folder or on your games drive."); return 1; }
             if (agent) return Agent.Main(args.Skip(1).ToArray());
+#if CHECKS
             if (args.Length > 0 && args[0] == "--regression") return MainUi.RegressionTest();
-            if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
+            if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest(new ChecksAsked(args.Skip(1)));
+#else
+            if (args.Length > 0 && (args[0] == "--regression" || args[0] == "--selftest")) return TryVersion.NoChecks();
+#endif
             int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) Runner.PlayAsked = MainUi.PlayArg = args[pi + 1];
             // (LTL_PREVIEW=<name>: a preview copy that may open beside the Test Lab in use)
             // (one per person: a "session" on Linux is one terminal or one start from the menu, not the desktop)
@@ -74,7 +82,8 @@ namespace Ltl
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); BringToFront(); return 0; }
-                Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld(); MainUi.FinishUpdate();
+                CosmicShortcut.LeftOver();   // (only the one window: an agent's process took the open window's key out of a game being played)
+                Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
                 new MainUi().Run();
             }
             return 0;

@@ -20,7 +20,7 @@ namespace Ltl
         // A crashed program's memory is written to a file only as far as its own limit allows, and that is 0 on most systems: a
         // game may keep as much as the Lab keeps of it (Crash.DumpLimit). A bigger one the system cuts or throws away; the Lab's
         // own small dump is made meanwhile, whatever the size.
-        static void KeepDump(int pid) { MayKeepDump(pid); SmallDump.Watch(pid, MayKeepDump); }
+        static void KeepDump(int pid, string mark) { MayKeepDump(pid); SmallDump.Watch(pid, MayKeepDump, () => Marked(mark)); }
         static void MayKeepDump(int pid)
         {
             const int core = 4; if (prlimit(pid, core, IntPtr.Zero, out var l) != 0 || l.soft >= (ulong)Crash.DumpLimit || l.hard < (ulong)Crash.DumpLimit) return;
@@ -53,6 +53,8 @@ namespace Ltl
             var env = LinuxProcesses.Variables(pid); if (env == null) return null; lock (all) return all.LastOrDefault(x => env.Contains(Mark + "=" + x.Id16));
         }
 
+        // (without the desktop's answer the game starts all the same: only its window is then not known for sure)
+        static void Listen() { try { WaylandWindows.Desktop(); } catch (Exception e) when (e is IOException || e is TimeoutException || e is System.Net.Sockets.SocketException) { Diagnostics.Skipped(e); } }
         // game: it, or what it starts, draws: it then gets the card, the frame timer and the shader folder (GameSettings).
         public LinuxStart(string exe, string args, string dir, string outFile, string errFile, string envBlock, bool game, string load)
         {
@@ -60,28 +62,31 @@ namespace Ltl
             // (a tool ends by itself when nobody reads it any more; a game plays on when the Lab is closed)
             if (!game) Sys.EndsWithItsReader(psi);
             if (envBlock != null) { psi.Environment.Clear(); foreach (var e in envBlock.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) { int i = e.IndexOf('=', 1); if (i > 0) psi.Environment[e.Substring(0, i)] = e.Substring(i + 1); } }
-            Own = game; psi.Environment[Mark] = Id16; if (game) { WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
+            Own = game; psi.Environment[Mark] = Id16; if (game) { Listen(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             read = new CountdownEvent(2); p.OutputDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(to, e.Data); }; p.ErrorDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(errTo, e.Data); };
             try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
-            Id = p.Id; if (game) { KeepDump(Id); MayOpenFiles(Id); } p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
+            Id = p.Id; if (game) { KeepDump(Id, Id16); MayOpenFiles(Id); } p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
         }
         // A game started for playing: its output is its caller's.
         LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
         public static Process Play(ProcessStartInfo psi, string load, Action<string> line = null)
         {
-            var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; WaylandWindows.Desktop(); GameSettings.Add(psi.Environment, psi.FileName, load);
+            var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; Listen(); GameSettings.Add(psi.Environment, psi.FileName, load);
             var p = new Process { StartInfo = psi }; bool read = line != null && psi.RedirectStandardOutput;
             if (read) { DataReceivedEventHandler got = (s, e) => { if (e.Data != null) line(e.Data); }; p.OutputDataReceived += got; p.ErrorDataReceived += got; }
             p.Start(); if (read) { p.BeginOutputReadLine(); if (psi.RedirectStandardError) p.BeginErrorReadLine(); }
-            KeepDump(p.Id); MayOpenFiles(p.Id); new LinuxStart(p, mark); return p;
+            KeepDump(p.Id, mark); MayOpenFiles(p.Id); new LinuxStart(p, mark); return p;
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         static void Line(StreamWriter w, string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
 
         public List<int> Programs() => Marked();
-        List<int> Marked() => Running(env => env.Contains(Mark + "=" + Id16));
+        // (one of them: told without looking at every program of the PC)
+        public bool Has(int pid) => LinuxProcesses.Variables(pid) is { } env && env.Contains(Mark + "=" + Id16) && Os.Processes.Alive(pid);
+        List<int> Marked() => Marked(Id16);
+        static List<int> Marked(string mark) => Running(env => env.Contains(Mark + "=" + mark));
         static List<int> Running(Func<string[], bool> so)
         {
             var l = new List<int>(); foreach (var d in Sys.Folders("/proc")) if (int.TryParse(Path.GetFileName(d), out var pid)) { var env = LinuxProcesses.Variables(pid); if (env != null && so(env) && Os.Processes.Alive(pid)) l.Add(pid); }

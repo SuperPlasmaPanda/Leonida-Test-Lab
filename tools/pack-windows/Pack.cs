@@ -1,6 +1,7 @@
 // Builds and packs the Windows download of a release, the same way every time, on Windows or Linux (.NET 10 SDK):
 //
 //   dotnet run --project tools/pack-windows -- <the release zip before> <a folder with RouteBench and Capture>
+//   dotnet run --project tools/pack-windows -- preview <the release zip before> <the folder>
 //   dotnet run --project tools/pack-windows -- check <zip>
 //   dotnet run --project tools/pack-windows -- published        (right after publishing: is GitHub's "Latest" mark where it must be?)
 //
@@ -8,6 +9,9 @@
 // (the benchmark save, PresentMon). The folder is what the two stage.ps1 (tools/ltl-route-bench, tools/ltl-capture) write with
 // -Into, on Windows, with a built-from.txt beside the two: which source they were built from (.github/workflows/build.yml writes
 // it: download the "leonida-test-lab" files of the GitHub build of this commit). All else is built or copied from here.
+//
+// `preview` packs the next version for somebody to look at, never for a release: Leonida-Test-Lab-<version>-preview.zip, built with
+// -p:Preview=true (it says PREVIEW and shares nothing), in a folder of its own name, so that it is never unzipped over a Lab in use.
 //
 // There is no Settings.txt in it: the Lab writes its own, and an empty one replaced the person's when they unzipped a new
 // version over the old folder.
@@ -24,7 +28,7 @@ using System.Text.RegularExpressions;
 
 static class Pack
 {
-    const string Name = "Leonida Test Lab", Top = Name + "/", Exe = Name + ".exe";
+    const string Name = "Leonida Test Lab", Exe = Name + ".exe";
     // The one release that keeps GitHub's "Latest" mark: a Lab before 2.0.13 asks GitHub for that one alone, and can install no 3.x.
     const string Bridge = "v2.0.13", Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
 
@@ -34,13 +38,14 @@ static class Pack
         {
             if (args.Length == 2 && args[0] == "check") { Check(args[1]); return 0; }
             if (args.Length == 1 && args[0] == "published") { Published(); return 0; }
+            if (args.Length == 3 && args[0] == "preview") { Make(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), true); return 0; }
             if (args.Length != 2) throw new Exception("give the release zip before and the folder with RouteBench and Capture, or: check <zip>, or: published");
-            Make(Path.GetFullPath(args[0]), Path.GetFullPath(args[1])); return 0;
+            Make(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), false); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine((args.Length == 2 && args[0] != "check" ? "NOT PACKED: " : "NOT RIGHT: ") + e.Message); return 1; }
     }
 
-    static void Make(string before, string parts)
+    static void Make(string before, string parts, bool preview)
     {
         var root = Directory.GetCurrentDirectory(); while (root != null && !File.Exists(Path.Combine(root, "src", "Directory.Build.props"))) root = Path.GetDirectoryName(root);
         if (root == null) throw new Exception("start it inside the repository");
@@ -60,13 +65,14 @@ static class Pack
             if (Git("status", "--porcelain", "--", from) != "") throw new Exception(from + " has changes that are not committed: the parts were not built from it");
             if (!File.ReadAllLines(note).Contains(from + " " + Git("rev-parse", "HEAD:" + from))) throw new Exception($"{parts} was built from another version of {from} than the one here. Take it from the GitHub build of this commit");
         }
-        const string timer = "app/ltl-cardtimer.dll", timerFrom = "timer/cardtimer.cpp";
-        if (Git("status", "--porcelain", "--", timer) == "" && (Git("status", "--porcelain", "--", timerFrom) != "" || Git("log", "--format=%H", Git("log", "-1", "--format=%H", "--", timer) + "..HEAD", "--", timerFrom) != ""))
-            throw new Exception($"{timer} is older than its source, {timerFrom}: build it again with timer/build.cmd");
+        // (timer/build.cmd notes what it built from; the GitHub build asks the same)
+        if (Git("hash-object", "timer/cardtimer.cpp", "timer/crumbs.h", "timer/hook.h", "timer/vtable.h", "timer/details.rc", "app/ltl-cardtimer.dll").ReplaceLineEndings("\n") != File.ReadAllText(R("timer", "built-from.txt")).ReplaceLineEndings("\n").Trim())
+            throw new Exception("app/ltl-cardtimer.dll was not built from timer/cardtimer.cpp as it is now: build it again with timer/build.cmd");
 
         // (never a test copy, whatever was built here last)
         foreach (var d in new[] { "obj", "bin" }) if (Directory.Exists(R("src", "Ltl.App.Wpf", d))) Directory.Delete(R("src", "Ltl.App.Wpf", d), true);
-        Dotnet(root, "publish", R("src", "Ltl.App.Wpf"), "-c", "Release", "-p:TestCopy=false");
+        Dotnet(root, "publish", R("src", "Ltl.App.Wpf"), "-c", "Release", "-p:TestCopy=false", "-p:Checks=false", "-p:Preview=" + (preview ? "true" : "false"), "-p:EnableWindowsTargeting=true");
+        if (System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(R("src", "Ltl.Core", "bin", "Release", "net10.0", "Ltl.Core.dll"))).Contains("CoreChecks")) throw new Exception("the self-checks are in the program: a download has none (-p:Checks=false)");
 
         // place in the zip -> where it comes from; the later of two wins
         var files = new SortedDictionary<string, Func<Stream>>(StringComparer.Ordinal);
@@ -75,25 +81,27 @@ static class Pack
         using var old = ZipFile.OpenRead(before);
         foreach (var e in old.Entries.Where(e => !e.FullName.EndsWith('/')))
         {
-            var at = e.FullName.StartsWith(Top) ? e.FullName.Substring(Top.Length) : throw new Exception("not a Test Lab download: " + before);
+            var at = e.FullName.StartsWith(Name + "/") ? e.FullName.Substring(Name.Length + 1) : throw new Exception("not a Test Lab download: " + before);
             if (at.StartsWith("Data/Benchmark save/") || at.StartsWith("Data/App/PresentMon/")) files[at] = e.Open;
         }
         All("Data/App/", R("app"), f => f.StartsWith("linux/"));
         All("Data/App/RouteBench/", Path.Combine(parts, "RouteBench")); All("Data/App/Capture/", Path.Combine(parts, "Capture"));
         All("Data/App/font-licenses/", R("src", "bin", "Lab", "font-licenses"));   // (in Data/App, which an update copies)
-        One("AGENTS.md", R("AGENTS.md")); One("CHANGELOG.md", R("CHANGELOG.md")); One("LICENSE.txt", R("LICENSE")); One("README.txt", R("docs", "README.txt"));
+        One("AGENTS.md", R("AGENTS.md")); One("CHANGELOG.md", R("CHANGELOG.md")); One("LICENSE.txt", R("LICENSE")); One("README.txt", R("docs", "USER-GUIDE.md"));
         One(Exe, R("src", "bin", "Lab", Exe));
+        if (preview) files["PREVIEW, READ THIS FIRST.txt"] = () => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(File.ReadAllText(R("tools", "preview-note.txt")).Replace("{version}", version).ReplaceLineEndings("\r\n")));
 
-        var zip = R("src", "bin", $"Leonida-Test-Lab-{version}.zip"); File.Delete(zip);
+        var zip = R("src", "bin", $"Leonida-Test-Lab-{version}{(preview ? "-preview" : "")}.zip"); File.Delete(zip);
+        var top = Name + (preview ? $" {version} preview" : "") + "/";
         using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
-            foreach (var f in files) { using var from = f.Value(); using var to = z.CreateEntry(Top + f.Key, CompressionLevel.Optimal).Open(); from.CopyTo(to); }   // (files only, no folder entries)
+            foreach (var f in files) { using var from = f.Value(); using var to = z.CreateEntry(top + f.Key, CompressionLevel.Optimal).Open(); from.CopyTo(to); }   // (files only, no folder entries)
         Check(zip);
     }
 
     // What the Update button (2.0.13 and later) asks of a download, and that nothing is missing.
     static void Check(string zip)
     {
-        var m = Regex.Match(Path.GetFileName(zip), @"^Leonida-Test-Lab-(\d+\.\d+\.\d+)\.zip$"); if (!m.Success) throw new Exception("the Update button knows the Windows download by its name: Leonida-Test-Lab-<version>.zip");
+        var m = Regex.Match(Path.GetFileName(zip), @"^Leonida-Test-Lab-(\d+\.\d+\.\d+)(-preview)?\.zip$"); if (!m.Success) throw new Exception("the Update button knows the Windows download by its name: Leonida-Test-Lab-<version>.zip");
         var release = m.Groups[1].Value;
         var to = Path.Combine(Path.GetTempPath(), "ltl-pack-check-" + Guid.NewGuid().ToString("N"));
         try
@@ -107,6 +115,11 @@ static class Pack
                 "Data/App/PresentMon/LICENSE.txt", "Data/App/Capture/capture-window.exe", "Data/App/RouteBench/ltl-route-bench.dll", "Data/App/RouteBench/VISE-LICENSE.txt", "Data/App/font-licenses/Selawik-LICENSE.txt", "Data/Benchmark save" })
                 if (!File.Exists(Path.Combine(root, f)) && !Directory.Exists(Path.Combine(root, f))) throw new Exception("missing in the zip: " + f);
             if (File.Exists(Path.Combine(root, "Settings.txt"))) throw new Exception("there is a Settings.txt in the zip: unzipped over a Lab in use, it replaces the person's settings");
+            if (Directory.GetFiles(Path.Combine(root, "Data/App/PresentMon"), "PresentMon*.exe").Length == 0) throw new Exception("missing in the zip: PresentMon itself, which times the frames");
+            if (Directory.GetFiles(Path.Combine(root, "Data/Benchmark save"), "*", SearchOption.AllDirectories).Length < 10) throw new Exception("the benchmark save in the zip is not whole");
+            // (a PC without Microsoft's "Visual C++" download can't load what asks for this; the Lab brings it only for the camera flight)
+            foreach (var f in new[] { "Data/App/Capture/capture-window.exe", "Data/App/ltl-cardtimer.dll" })
+                if (System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(root, f))).Contains("VCRUNTIME140", StringComparison.OrdinalIgnoreCase)) throw new Exception($"{f} asks for VCRUNTIME140.dll, which many PCs do not have: it has to be built with that inside (its stage.ps1 or build.cmd does)");
             // (Windows alone reads a program's version block)
             if (OperatingSystem.IsWindows())
             {
@@ -114,6 +127,7 @@ static class Pack
                 if (v.ProductName != Name || v.OriginalFilename != Name + ".dll" || $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}" != release) throw new Exception($"the Update button refuses it: the program says it is {v.ProductName} {v.FileVersion}");
             }
             if (!Regex.IsMatch(File.ReadAllText(Path.Combine(root, "CHANGELOG.md")), @"(?m)^## " + Regex.Escape(release))) throw new Exception($"CHANGELOG.md has no section for {release}");
+            if (m.Groups[2].Success) { Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\n\nA preview: hand it over yourself, never publish it."); return; }
             Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\n\nPublish it with \"Set as the latest release\" OFF (API: \"make_latest\": \"false\"): {Bridge} keeps that mark.\nThen run: pack-windows published");
         }
         finally { try { Directory.Delete(to, true); } catch { } }

@@ -2,6 +2,7 @@
 // name with
 //   settings.txt          exactly what was handed to the game
 //   settings-check.json   what the game's log shows of it (SettingsCheck)
+//   timeline.csv          one line a second while it was played: fps, memory, the card (PlayTimeline)
 //   crash.txt             when it did not close normally: what Windows knows (Crash.Collect, as for a benchmark)
 //   session.json          when, how long, how it ended, the shader cache before and after, the PC's state (PcState)
 // Only the newest 5 sessions of each build are kept. Called when the game closes, off the window's thread. Never throws.
@@ -35,6 +36,14 @@ namespace Ltl
             if (words != null && !words.StartsWith("crashed (")) return "the game " + words;
             return "not a normal close";
         }
+        // Crashes against the time played, as a player would say it; null: no crash, or nothing played. The rate needs two hours:
+        // one crash in the first ten minutes is not "60 per 10 hours".
+        public static string CrashRate(int crashes, long seconds)
+        {
+            if (crashes == 0 || seconds <= 0) return null;
+            double h = seconds / 3600.0; var said = $"{crashes} crash{(crashes == 1 ? "" : "es")} in {(h < 1 ? $"{Math.Max(1, seconds / 60)} min" : U.F(h, h < 10 ? "0.0" : "0") + " h")}";
+            return h < 2 ? said : said + $" ({U.F(10 * crashes / h, "0.0")} per 10 h)";
+        }
         public static long SizeOf(string dir) { try { return Directory.Exists(dir) ? new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0; } catch { return -1; } }
 
         public static SettingsCheck.Result Save(string build, string logFile, IList<string> settings, DateTime started, int secs, int code, string end, string exe, string tree, string cacheDir, long cacheBefore)
@@ -44,13 +53,14 @@ namespace Ltl
                 var dir = DirOf(logFile); Directory.CreateDirectory(dir);
                 File.WriteAllLines(Path.Combine(dir, "settings.txt"), settings);
                 var check = SettingsCheck.Save(dir, settings, logFile, build, 3);   // (the log's first three lines are the Lab's own)
-                if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, null, 0, code);
+                var played = PlayTimeline.Rows(dir);
+                if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, PlayTimeline.Sample(played), PlayTimeline.CommitPct(played), code, PlayTimeline.Lines(played));
                 BugReport.FromCheck(check, build, exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe, settings, logFile);   // (only when the person turned bug reports on)
                 Stats.FromPlay(dir, build, settings, secs, code, check);   // (only when the person turned anonymous stats on)
                 long after = SizeOf(cacheDir);
                 U.Write(Path.Combine(dir, "session.json"), Json.Write(new Dictionary<string, object>
                 {
-                    ["build"] = build, ["started"] = started.ToString("s"), ["seconds"] = secs, ["exit_code"] = code, ["end"] = end, ["normal_end"] = NormalEnd(code),
+                    ["build"] = build, ["started"] = started.ToString("s"), ["seconds"] = secs, ["exit_code"] = code, ["end"] = end, ["normal_end"] = NormalEnd(code), ["played"] = PlayTimeline.Said(played), ["last_two_minutes"] = PlayTimeline.Said(PlayTimeline.Last(played)),
                     ["build_fingerprint"] = BuildPrint.Of(exe), ["settings_ok"] = check?.Ok, ["settings_why"] = check?.Why,
                     ["shader_cache"] = cacheDir == null ? null : new Dictionary<string, object> { ["mb_before"] = cacheBefore < 0 ? (object)null : Math.Round(cacheBefore / 1048576.0, 1), ["mb_after"] = after < 0 ? (object)null : Math.Round(after / 1048576.0, 1) },
                     ["pc"] = PcState.Take("play " + build),
@@ -68,13 +78,13 @@ namespace Ltl
                 var rx = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(build) + @"-\d{8}-\d{6}\.log$");
                 foreach (var old in new DirectoryInfo(playDir).GetFiles("*.log").Where(f => rx.IsMatch(f.Name)).OrderByDescending(f => f.Name).Skip(Keep))
                 {
-                    try { old.Delete(); } catch { }
-                    try { var d = DirOf(old.FullName); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
+                    try { old.Delete(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                    try { var d = DirOf(old.FullName); if (Directory.Exists(d)) Directory.Delete(d, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 // (other logs there, the runtimes' and preloads', the newest 12)
-                foreach (var old in new DirectoryInfo(playDir).GetFiles("*.log").Where(f => !System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"-\d{8}-\d{6}\.log$")).OrderByDescending(f => f.LastWriteTimeUtc).Skip(12)) { try { old.Delete(); } catch { } }
+                foreach (var old in new DirectoryInfo(playDir).GetFiles("*.log").Where(f => !System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"-\d{8}-\d{6}\.log$")).OrderByDescending(f => f.LastWriteTimeUtc).Skip(12)) { try { old.Delete(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
     }
 }

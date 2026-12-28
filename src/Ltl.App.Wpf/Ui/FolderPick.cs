@@ -54,7 +54,7 @@ namespace Ltl
                 d.SetTitle(title); d.SetOkButtonLabel("Pick this folder");
                 if (!string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start))
                 {
-                    try { var iid = typeof(IShellItem).GUID; IShellItem si; SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out si); d.SetFolder(si); } catch { }
+                    try { var iid = typeof(IShellItem).GUID; IShellItem si; SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out si); d.SetFolder(si); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 var h = owner != null && owner.IsVisible ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
                 if (d.Show(h) != 0) return null;

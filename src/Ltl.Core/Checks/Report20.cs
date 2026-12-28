@@ -38,6 +38,13 @@ namespace Ltl
                 var full = cls(i => i % 2 == 0 ? "Application" : "Intel XeSS-FG");
                 if (FrameGen.RealFps(full, 300, 6) != 25) throw new Exception("fully typed 50/50: " + FrameGen.RealFps(full, 300, 6));
             });
+            step("the drivers' share of the CPU is not 0 where nothing told it", () =>
+            {
+                Dictionary<string, string> At(string dpc, string irq) => new Dictionary<string, string> { ["cpu_dpc_pct"] = dpc, ["cpu_interrupt_pct"] = irq };
+                double? Of(params Dictionary<string, string>[] rows) => DeepView.DriverPct(rows.ToList());
+                if (Of() != null || Of(At("", ""), new Dictionary<string, string>()) != null) throw new Exception("0% where no second told");
+                if (Of(At("1", "2"), At("", ""), At("3", "")) != 3 || Of(At("0", "0")) != 0) throw new Exception("the average of the seconds that told");
+            });
             step("report #20: log events near a spike, by time", () =>
             {
                 var rnd = new Random(20);

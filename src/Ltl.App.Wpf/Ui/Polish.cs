@@ -91,7 +91,7 @@ namespace Ltl
         // ---- toasts: "Test finished", "Test failed", "Build added"; 5 s each, newest at the bottom, a click opens it ----
         HashSet<string> toastRuns, toastBuilds; string toastCur; readonly Dictionary<string, DateTime> toastWait = new Dictionary<string, DateTime>();
 
-        void Toast(string title, string meta, string color, Action click)
+        void Toast(string title, string meta, string color, Action click, int seconds = 5)
         {
             var host = E<StackPanel>("ToastHost"); if (host == null) return;
             while (host.Children.Count >= 4) host.Children.RemoveAt(0);
@@ -110,7 +110,7 @@ namespace Ltl
             close = () => { if (gone) return; gone = true; Animate(b, UIElement.OpacityProperty, b.Opacity, 0, 160, () => host.Children.Remove(b)); };
             x.MouseLeftButtonUp += (s, e) => { e.Handled = true; close(); };
             b.MouseLeftButtonUp += (s, e) => { if (click != null) { click(); close(); } };
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; timer.Tick += (s, e) => { if (b.IsMouseOver) return; timer.Stop(); close(); };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) }; timer.Tick += (s, e) => StandstillWatch.While("a message going", () => { if (b.IsMouseOver) return; timer.Stop(); close(); });
             host.Children.Add(b); timer.Start();
             Animate(b, UIElement.OpacityProperty, 0, 1, 180); Animate(t, TranslateTransform.YProperty, 10, 0, 180);
         }
@@ -122,34 +122,31 @@ namespace Ltl
         void ToastTick()
         {
             var builds = ((E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>()).Select(k => k.Name).ToList();
-            var cur = Runner.Current;
+            var cur = Runner.Current; TellNotAdded(cur);
             if (toastRuns == null && (!runsRead || E<ComboBox>("BuildBox").ItemsSource == null)) return;
             if (toastRuns == null) { toastRuns = new HashSet<string>(runInfo.Keys); toastBuilds = new HashSet<string>(builds); toastCur = cur; return; }
             foreach (var l in runInfo.Keys.Where(l => !toastRuns.Contains(l)).ToList())
             {
-                toastRuns.Add(l); toastWait.Remove(l); if (l.EndsWith("-warm")) continue;
+                toastRuns.Add(l); toastWait.Remove(l); if (l.EndsWith("-warm") || l == Following.Name + "-r1") continue;   // (the first test has a page of its own)
                 var r = runInfo[l];
-                var others = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Label != l && o.Method == r.Method && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList();
+                var others = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Spin == r.Spin && o.Label != l && o.Method == r.Method && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList();
                 double best = others.Count > 0 ? others.Max() : 0;
                 string vs = best <= 0 ? "" : r.Fps > best ? "  ·  new best" : "  ·  " + ((r.Fps / best - 1) * 100).ToString("+0.0;-0.0;0.0", U.Inv) + "% vs the best";
                 var label = l;
                 Toast($"Test finished: {Shown(l)}", r.Fps.ToString("0.0", U.Inv) + " fps on Series " + r.Mode + vs, GoodC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
-                // a regression: this build's own earlier best (same leaderboard, series and method) was clearly better (beyond 3% and its spread)
-                var mine = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Label != l && o.Method == r.Method && o.Build == r.Build && !o.Label.EndsWith("-warm") && o.Fps > 0).ToList();
-                if (mine.Count > 0)
-                {
-                    double prev = mine.Max(o => o.Fps), spread = mine.Count > 1 ? (mine.Max(o => o.Fps) - mine.Min(o => o.Fps)) / 2 : prev * 0.02;
-                    if (r.Fps < prev * 0.97 && prev - r.Fps > spread)
-                        Toast($"Slower than before: {U.Pretty(r.Build)[0]}", $"{r.Fps:0.0} fps vs its best {prev:0.0} ({(r.Fps / prev - 1) * 100:+0.0;-0.0}%). Open to see what changed", BadC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
-                }
+                // a regression: slower than this build was before, in the same test at the same settings
+                if (SlowerThan(runs, r) is double prev)
+                    Toast($"Slower than before: {U.Pretty(r.Build)[0]}", $"{r.Fps:0.0} fps vs its best {prev:0.0} ({(r.Fps / prev - 1) * 100:+0.0;-0.0}%). Open to see what changed", BadC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
             }
             // a run that stopped without a timed result (given 30 s for its results to be written)
-            if (toastCur != null && toastCur != cur && !runInfo.ContainsKey(toastCur) && !toastCur.EndsWith("-warm")) toastWait[toastCur] = DateTime.UtcNow;
+            if (toastCur != null && toastCur != cur && !runInfo.ContainsKey(toastCur) && !toastCur.EndsWith("-warm") && !toastCur.StartsWith("add-")) toastWait[toastCur] = DateTime.UtcNow;
             toastCur = cur;
             foreach (var w in toastWait.Where(w => (DateTime.UtcNow - w.Value).TotalSeconds > 30).ToList())
             {
-                toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key) || TimedInIndex(w.Key)) continue; toastRuns.Add(w.Key);
-                Toast($"Test failed: {Shown(w.Key)}", "No timed result. Events has why.", BadC, EventsWindow);
+                toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key) || TimedInIndex(w.Key) || w.Key == cur || ComesAgainOrSkipped(w.Key)) continue;
+                if (Setups.CrashedWithoutTrail(w.Key)) Toast($"The build crashed: {Shown(w.Key)}", "Click to run it once more and record what the graphics card was doing. That test is not shared.", BadC, () => RunWithTrail(w.Key), 60);
+                else if (Report.Preview) Toast($"Test failed: {Shown(w.Key)}", "Click to send a bug report. The logs go with it.", BadC, BugForm);
+                else Toast($"Test failed: {Shown(w.Key)}", "No timed result. Events has why.", BadC, EventsWindow);
             }
             foreach (var n in builds.Where(n => !toastBuilds.Contains(n)).ToList())
             {
@@ -157,6 +154,27 @@ namespace Ltl
                 Toast($"Build added: {U.Pretty(n)[0]}", U.Pretty(n)[1], AccC, () => { if (!playMode) E<RadioButton>("ModePlay").IsChecked = true; playPick = name; playPicked = true; Lab.Set("PlayPick", name); SafeRefresh(); });
             }
         }
+
+        // A build that could not be added: said as soon as that is over, with why (one that was added shows by itself).
+        void TellNotAdded(string cur)
+        {
+            foreach (var (label, name) in adding.Where(a => a.Key != cur).ToList())
+            {
+                var end = U.First(Lab.R(label + "-status.txt")) ?? ""; if (!System.Text.RegularExpressions.Regex.IsMatch(end, "^(not run|not done|build failed|done|skipped)")) continue;   // (still waiting for its turn)
+                adding.Remove(label); if (end.StartsWith("done") || ComesAgainOrSkipped(label)) continue;
+                Toast($"{name} could not be added", WentWrong(name, null, end, null).Why, BadC, EventsWindow, 60);
+            }
+        }
+
+        void RunWithTrail(string label)
+        {
+            var lines = Setups.TrailLines(label, Shown(label), out var problem); if (lines == null) { Box(problem, "Once more with the crash trail"); return; }
+            lines.Add(LockedTest.FromWindow);
+            BusyThen(() => { Data.Enqueue($"t{DateTime.Now:yyyyMMddHHmmssfff}-01.txt", lines); SafeRefresh(); EnsureRunner(false); });
+        }
+
+        // A test back in the queue (it waits for a permission, or runs once more) or skipped by the person has not failed.
+        static bool ComesAgainOrSkipped(string label) => new[] { Lab.Queue, Lab.Paused }.SelectMany(Lab.QueueFiles).Any(f => U.First(f) == label) || System.Text.RegularExpressions.Regex.IsMatch(U.First(Lab.R(label + "-status.txt")), @"^(not run: )?skipped");
 
         // ---- Ctrl+K: the quick switcher. Type a build's name: Enter picks it, Ctrl+Enter plays it (Play) or opens its
         // row (Benchmark); "Run a test on …" and "Compare … with …" are in the list too ("a vs b" compares those two). ----
@@ -186,7 +204,8 @@ namespace Ltl
                 return all.Select(k => new { k, n = U.PrettyFull(k.Name).ToLowerInvariant() }).Where(x => x.n.Contains(q) || x.k.Name.ToLowerInvariant().Contains(q) || sub(x.n))
                           .OrderBy(x => x.n.StartsWith(q) ? 0 : x.n.Contains(q) ? 1 : 2).Select(x => x.k).ToList();
             };
-            Func<string, BoardRow> bestOf = b => BoardRows().Where(x => x.Build == b && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
+            Func<KnownBuild, BoardRow> bestOf = b => BoardRows().Where(x => b.Is(x.Build) && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
+            string fpsOf(BoardRow r) => NumberOf(BoardRows().Where(x => x.Line == r.Line && !x.Archived)).FpsText;
             Action<BoardRow, BoardRow> compare = (a, b) => { cmp[0] = null; cmp[1] = null; SetSlot(0, a); SetSlot(1, b); benchDetail = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
             Action render = null;
             Action fill = () =>
@@ -195,25 +214,25 @@ namespace Ltl
                 var vs = System.Text.RegularExpressions.Regex.Split(q, @"\s+(?:vs\.?|with|against)\s+", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (vs.Length == 2 && vs[0].Trim() != "" && vs[1].Trim() != "")
                 {
-                    var a = find(vs[0]).Select(k => bestOf(k.Name)).FirstOrDefault(r => r != null); var b = find(vs[1]).Select(k => bestOf(k.Name)).FirstOrDefault(r => r != null && r.Build != a?.Build);
-                    if (a != null && b != null) items.Add(new KItem { Icon = "\uE8F1", Title = $"Compare {U.Pretty(a.Build)[0]} with {U.Pretty(b.Build)[0]}", Meta = $"{a.Fps} vs {b.Fps} fps", Pick = () => compare(a, b) });
+                    var a = find(vs[0]).Select(k => bestOf(k)).FirstOrDefault(r => r != null); var b = find(vs[1]).Select(k => bestOf(k)).FirstOrDefault(r => r != null && r.Build != a?.Build);
+                    if (a != null && b != null) items.Add(new KItem { Icon = "\uE8F1", Title = $"Compare {U.Pretty(a.Build)[0]} with {U.Pretty(b.Build)[0]}", Meta = $"{fpsOf(a)} vs {fpsOf(b)} fps", Pick = () => compare(a, b) });
                 }
                 var found = find(vs[0]).Take(6).ToList();
                 foreach (var k in found)
                 {
-                    var kk = k; var r = bestOf(k.Name); var p = U.Pretty(k.Name);
-                    items.Add(new KItem { Icon = "\uE7FC", Title = p[0] + (p[1] != "" ? "  " + p[1] : ""), Meta = r != null ? r.Fps + " fps" : "not tested yet",
+                    var kk = k; var r = bestOf(k); var p = U.Pretty(k.Name);
+                    items.Add(new KItem { Icon = "\uE7FC", Title = p[0] + (p[1] != "" ? "  " + p[1] : ""), Meta = r != null ? fpsOf(r) + " fps" : "not tested yet",
                         Pick = () => { E<ComboBox>("BuildBox").SelectedItem = kk; if (playMode) { playPick = kk.Name; playPicked = true; Lab.Set("PlayPick", kk.Name); SafeRefresh(); } else if (r != null) { ToggleRow(r); benchSig = null; ShowBench(); } },
                         Ctrl = () => { if (playMode) PlayBuild(kk.Name); else { benchOpen.Add(kk.Name); benchSig = null; ShowBench(); } } });
                 }
                 if (found.Count > 0 && box.Text.Trim() != "")
                 {
-                    var k = found[0]; var r = bestOf(k.Name); var n = U.Pretty(k.Name)[0];
+                    var k = found[0]; var r = bestOf(k); var n = U.Pretty(k.Name)[0];
                     items.Add(new KItem { Icon = "\uE768", Title = "Run a test on " + n, Meta = "Benchmark", Pick = () => { E<ComboBox>("BuildBox").SelectedItem = k; BenchmarkDialog(); } });
-                    var other = BoardRows().Where(x => !x.Archived && x.Build != k.Name).OrderByDescending(x => x.Med).FirstOrDefault();
+                    var other = BoardRows().Where(x => !x.Archived && !k.Is(x.Build)).OrderByDescending(x => x.Med).FirstOrDefault();
                     if (r != null && other != null) items.Add(new KItem { Icon = "\uE8F1", Title = $"Compare {n} with {U.Pretty(other.Build)[0]}", Meta = "the best other build", Pick = () => compare(r, other) });
                 }
-                if (items.Count == 0 || q == "" || "add a build".Contains(q.ToLowerInvariant())) items.Add(new KItem { Icon = "\uE710", Title = "Add a build…", Meta = items.Count == 0 ? "nothing matches" : "a link, a folder or " + Words.AnExe, Pick = AddBuildDialog });
+                if (items.Count == 0 || q == "" || "add a build".Contains(q.ToLowerInvariant())) items.Add(new KItem { Icon = "\uE710", Title = "Add a build…", Meta = !ListsIn ? "still reading your builds" : items.Count == 0 ? "nothing matches" : "a link, a folder or " + Words.AnExe, Pick = AddBuildDialog });
                 sel = 0; render();
             };
             render = () =>

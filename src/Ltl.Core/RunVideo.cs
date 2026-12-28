@@ -1,0 +1,59 @@
+// The video of a run, where something outside the Lab filmed it. The Lab makes no videos: it shows one when a small file, video.txt, lies in the
+// run's folder beside run.json:
+//   FILE=<an .mp4: a full path, or one from the Lab's own folder>
+//   START=<the second of the video at which the timed part begins>
+//   SECONDS=<how much of the timed part is in it>
+//   ZONES=<as zones= in the run's -timed.txt, for a test of several parts: "from-to from-to", in seconds after START>
+// With no such file, or when its video is gone, the run has no video and nothing in the Lab says so.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Ltl
+{
+    public sealed class RunVideo
+    {
+        public const string Note = "video.txt";
+        public string File; public double Start; public DateTime When;
+        public string Label, Build, Test;   // (the run, the build it was of, and which test it was: by its run.json)
+        // The parts of the test that are in the video, in its own seconds.
+        public List<(double From, double To)> Parts = new List<(double From, double To)>();
+
+        public static RunVideo Of(string runDir)
+        {
+            var note = Path.Combine(runDir, Note); if (!System.IO.File.Exists(note)) return null;
+            var v = Read(U.Lines(note).ToArray(), Lab.Root); if (v == null || !System.IO.File.Exists(v.File)) return null;
+            var run = Json.Parse(U.Read(Path.Combine(runDir, "run.json"))); v.Label = Json.S(run, "label"); v.Build = BugReport.UsedBuild(run); v.Test = Json.S(run, "route") is { Length: > 0 } route ? route : "deck-spin";
+            v.When = System.IO.File.GetLastWriteTimeUtc(v.File); return v;
+        }
+        // Null: it names no video the Lab would open.
+        internal static RunVideo Read(string[] note, string root)
+        {
+            var file = U.Key(note, "FILE")?.Trim(); if (string.IsNullOrEmpty(file) || !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) return null;
+            file = file.Replace('\\', Path.DirectorySeparatorChar);
+            if (file.StartsWith("//") || file.StartsWith(@"\\")) return null;   // (never another PC's: opening it would sign in there)
+            if (!U.TryD(U.Key(note, "START"), out var start) || !U.TryD(U.Key(note, "SECONDS"), out var seconds) || start < 0 || seconds <= 0) return null;
+            var v = new RunVideo { File = Path.GetFullPath(Path.Combine(root, file)), Start = start }; var zones = FlightTrim.Zones(note, "ZONES"); if (zones.Count == 0) zones.Add((0, seconds));
+            // (a game that crashed: the video ends before the test's last part does)
+            foreach (var (from, to) in zones) if (Math.Min(to, seconds) - from > 0.1) v.Parts.Add((start + from, start + Math.Min(to, seconds)));
+            return v.Parts.Count == 0 ? null : v;
+        }
+
+        // Two videos that can be compared: the first of each that show the same test. Null: there are none.
+        public static (RunVideo A, RunVideo B)? Pair(IEnumerable<RunVideo> a, IEnumerable<RunVideo> b)
+        {
+            var second = b.ToList(); foreach (var x in a) if (second.FirstOrDefault(y => y.File != x.File && y.Test == x.Test && y.Parts.Count == x.Parts.Count) is RunVideo y) return (x, y); return null;
+        }
+
+        // Every run's video, by the run's folder. (Reads every build's folder: not on the window's thread.)
+        public static Dictionary<string, RunVideo> All()
+        {
+            var all = new Dictionary<string, RunVideo>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(Lab.Export)) return all;
+            foreach (var build in Directory.EnumerateDirectories(Lab.Export).Where(d => !d.Equals(Lab.Results, StringComparison.OrdinalIgnoreCase)))
+                foreach (var run in Directory.EnumerateDirectories(build))
+                    try { if (Of(run) is RunVideo v) all[run] = v; } catch (Exception e) { Diagnostics.Log("a run's video", e, run); }
+            return all;
+        }
+    }
+}

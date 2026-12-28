@@ -1,3 +1,8 @@
 VISE (letilav0, MIT) at 4d43b071dc22fdd2a0ecc2e04ffb71a490cf17bc, core and SDK only (no menu, no Luau, no DX12 overlay).
 
 Changed here: src/core_dll.cpp finds the title's TLS slot on each script thread (the block whose +0x1478 is the running scrThread) instead of taking slot 0, which is not the title's when the host keeps static TLS of its own (bandaid 0.0.4).
+Also: src/vehicle_create.cpp (and its header) takes a fifth value, which of its looks the vehicle gets; without it the game counts on by itself. A sixth, how one of the game's own looked, for one just like it. Its second return is the game's own status of the order.
+Also: src/ped_spawn.cpp makes people visible (it asked the game to start them hidden) and takes a fifth value, their outfit.
+Also: src/core_dll.cpp tells game_cars.cpp (the Test Lab's, not VISE's) where the game's program is (ltl_game_at).
+Also: include/vise/core_config.hpp ticks scripts up to 240 times a second instead of 60, so every frame has its tick.
+Also: src/near_hook.cpp, src/process_scanner.cpp and src/core_dll.cpp work in a game whose script function another program has hooked already (a build's own script host): the hook goes in front of that one and hands on to it (other_hook.hpp, the Test Lab's, not VISE's).

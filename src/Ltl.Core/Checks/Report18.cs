@@ -54,14 +54,14 @@ namespace Ltl
             step("report #18: ab_summary gives no verdict across consoles, timers or unrecorded work", () =>
             {
                 string s = "r18" + Guid.NewGuid().ToString("N").Substring(0, 6);
-                Fake(s + "-a", 33); Fake(s + "-b", 33.1); Fake("ref-" + s + "-a", 30); Fake("ref-" + s + "-b", 30.1);
-                var labels = new[] { s + "-a", "ref-" + s + "-a", s + "-b", "ref-" + s + "-b" };
+                Fake(s + "-a", 33); Fake(s + "-b", 33.1); Fake(s + "-c", 33.2); Fake("ref-" + s + "-a", 30); Fake("ref-" + s + "-b", 30.1); Fake("ref-" + s + "-c", 30.2);
+                var labels = new[] { s + "-a", "ref-" + s + "-a", s + "-b", "ref-" + s + "-b", s + "-c", "ref-" + s + "-c" };
                 if (Call(Sum(labels)) != "real") throw new Exception("the matched set lost its verdict: " + Call(Sum(labels)));
-                Fake(s + "-a", 33, console: "Series S"); Fake(s + "-b", 33.1, console: "Series S");
+                Fake(s + "-a", 33, console: "Series S"); Fake(s + "-b", 33.1, console: "Series S"); Fake(s + "-c", 33.2, console: "Series S");
                 var o = Sum(labels); if (Call(o) != "not comparable" || Json.B(o, "trusted")) throw new Exception("Series S against Series X: " + Json.S(o, "verdict"));
-                Fake(s + "-a", 33, work: null); Fake(s + "-b", 33.1, work: null); Fake("ref-" + s + "-a", 30, work: null); Fake("ref-" + s + "-b", 30.1, work: null);
+                Fake(s + "-a", 33, work: null); Fake(s + "-b", 33.1, work: null); Fake("ref-" + s + "-a", 30, work: null); Fake("ref-" + s + "-b", 30.1, work: null); Fake(s + "-c", 33.2, work: null); Fake("ref-" + s + "-c", 30.2, work: null);
                 o = Sum(labels); if (Call(o) != "not comparable" || Json.B(o, "trusted")) throw new Exception("no recorded work: " + Json.S(o, "verdict"));
-                Fake(s + "-a", 33); Fake(s + "-b", 33.1, method: "Window title"); Fake("ref-" + s + "-a", 30); Fake("ref-" + s + "-b", 30.1);
+                Fake(s + "-a", 33); Fake(s + "-b", 33.1, method: "Window title"); Fake(s + "-c", 33.2); Fake("ref-" + s + "-a", 30); Fake("ref-" + s + "-b", 30.1); Fake("ref-" + s + "-c", 30.2);
                 o = Sum(labels); if (Call(o) == "real" || Json.B(o, "trusted")) throw new Exception("a run saved as timed by the window title was used: " + Json.S(o, "verdict"));
             });
         }

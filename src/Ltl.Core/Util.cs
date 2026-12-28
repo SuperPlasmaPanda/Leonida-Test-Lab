@@ -25,8 +25,13 @@ namespace Ltl
 
         public static string Read(string path)
         {
-            try { if (!File.Exists(path)) return ""; using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(fs, true)) return r.ReadToEnd().TrimStart('﻿'); }
+            try { return KeptReads.Now is KeptReads kept ? kept.Read(path, FromDisk) : FromDisk(path); }
             catch { return ""; }
+        }
+        static string FromDisk(string path)
+        {
+            if (!File.Exists(path)) return "";
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(fs, true)) return r.ReadToEnd().TrimStart('﻿');
         }
         public static string[] Lines(string path)
         {
@@ -64,9 +69,19 @@ namespace Ltl
             }
             finally { try { File.Delete(beside); } catch { } }
         }
+        static readonly object appending = new object();
+        // (a full disk takes half a line: that half goes again, or the next line would be joined to it)
+        static void AppendWhole(string path, byte[] line)
+        {
+            using var f = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read, 1); long at = f.Position;
+            try { f.Write(line, 0, line.Length); f.Flush(); } catch (IOException) { try { f.SetLength(at); } catch (IOException) { } throw; }
+        }
         public static void Append(string path, string line)
         {
-            try { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.AppendAllText(path, line + "\r\n", new UTF8Encoding(false)); } catch { }
+            // (another thread or program may be writing to it in this moment: a few short tries, never an error)
+            for (int i = 0; i < 6; i++)
+                try { Directory.CreateDirectory(Path.GetDirectoryName(path)); lock (appending) AppendWhole(path, new UTF8Encoding(false).GetBytes(line + "\r\n")); return; }
+                catch (IOException) { System.Threading.Thread.Sleep(5 * (i + 1)); } catch { return; }
         }
         // A line on one of the Lab's own logs (events, errors, agent calls, updates...): at LogCap bytes the log moves to
         // <name>.old<ext> (one older copy kept) and starts again, so no log grows without end. Not for data files.
@@ -138,7 +153,7 @@ namespace Ltl
         static readonly HashSet<string> upperWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "rr", "rt", "ds", "rc", "hwrt", "lto", "vi", "dlss", "fsr", "xcl", "gpu", "tracy", "lmb", "cnf", "ltl" };
         static bool IsVersionPart(string t) => Regex.IsMatch(t, @"^(v?\d+(\.\d+)+|rc\d+|\d+|(?=[0-9a-f]*\d)[0-9a-f]{7,40})$", RegexOptions.IgnoreCase);
         // Names the person gave builds (right-click > Rename): display only, kept in Results\display-names.txt ("build=name").
-        static Dictionary<string, string> names;
+        static volatile Dictionary<string, string> names;   // (never changed, only replaced: the window reads it while the runner adds a name)
         public static Dictionary<string, string> Names()
         {
             if (names != null) return names;
@@ -148,8 +163,8 @@ namespace Ltl
         }
         public static void SetName(string build, string name)
         {
-            var d = Names(); name = (name ?? "").Replace("=", " ").Replace("\r", " ").Replace("\n", " ").Trim();
-            if (name == "") d.Remove(build); else d[build] = name;
+            var d = new Dictionary<string, string>(Names(), StringComparer.OrdinalIgnoreCase); name = (name ?? "").Replace("=", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (name == "") d.Remove(build); else d[build] = name; names = d;
             try { Write(Lab.R("display-names.txt"), string.Concat(d.Select(x => x.Key + "=" + x.Value + Environment.NewLine))); } catch { }
         }
         public static string[] Pretty(string name, bool given = true)
@@ -157,7 +172,7 @@ namespace Ltl
             if (string.IsNullOrWhiteSpace(name)) return new[] { name ?? "", "" };
             if (given && Names().TryGetValue(name.Trim(), out var g)) return new[] { g, "" };
             var n = name.Trim(); string tail = "";
-            var pm = Regex.Match(n, @"\s*\(([^)]*)\)$"); if (pm.Success) { tail = pm.Groups[1].Value; n = n.Substring(0, pm.Index); }
+            var pm = Regex.Match(n, @"\s*\(([^)]*)\)$"); if (pm.Success) { tail = pm.Groups[1].Value; n = n.Substring(0, pm.Index); if (given && Names().TryGetValue(n, out g)) return new[] { g, tail }; }
             var toks = Regex.Split(n, @"[-_ ]+").Where(t => t != "").ToList();
             int vi = (toks.Count < 2 ? -1 : toks.FindIndex(1, toks.Count - 1, IsVersionPart)); if (vi < 0) vi = toks.Count;
             string word(string t) => knownNames.TryGetValue(t, out var k) ? k : upperWords.Contains(t) || t.Length == 1 ? t.ToUpperInvariant() : char.ToUpperInvariant(t[0]) + t.Substring(1);
@@ -208,17 +223,20 @@ namespace Ltl
         }
 
         // A program started with no window; its output (stdout + stderr) returned.
-        public static string Run(string exe, string args, string dir = null, int timeoutMs = 60000)
+        public static string Run(string exe, string args, string dir = null, int timeoutMs = 60000) => Run(exe, args, dir, timeoutMs, out _);
+        // code: what it ended with; null: it did not start or did not end in time.
+        public static string Run(string exe, string args, string dir, int timeoutMs, out int? code, Encoding says = null)
         {
+            code = null;
             try
             {
-                var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = says, StandardErrorEncoding = says };   // (says: how it writes. Else Windows' own way, which garbles a name with accents that comes as UTF-8)
                 if (dir != null) psi.WorkingDirectory = dir;
                 using (var p = Process.Start(psi))
                 {
                     StringBuilder so = new StringBuilder(), se = new StringBuilder(); var read = new[] { Drain(p.StandardOutput, so), Drain(p.StandardError, se) };
                     // (with every program it started: one of those still running keeps the output open, and this waited for it without end)
-                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } }
+                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } } else code = p.ExitCode;
                     System.Threading.Tasks.Task.WaitAll(read, 5000);
                     lock (so) lock (se) return so.ToString() + se;   // (what was said until then, also when one left running still holds the output)
                 }
@@ -232,7 +250,7 @@ namespace Ltl
         }
         public static void Open(string target, string args = null)
         {
-            try { var psi = new ProcessStartInfo(target) { UseShellExecute = true }; if (args != null) psi.Arguments = args; Process.Start(psi); } catch { }
+            try { var psi = new ProcessStartInfo(target) { UseShellExecute = true }; if (args != null) psi.Arguments = args; OwnTemp.Outside(() => Process.Start(psi)); } catch { }
         }
         // Ends a process; true when it is gone. Windows answers "Access is denied" to a process that is already ending (its
         // exit code is set, it is still unloading): that is no failure, so it is given 3 s to be gone. Only one still there
@@ -277,6 +295,9 @@ namespace Ltl
             foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
             foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
         }
-        public static string Quote(string s) => "\"" + s + "\"";
+        public static string Quote(string s) => "\"" + InQuotes(s) + "\"";
+        // A folder as it goes between quotes: Windows reads the last \ of "E:\" and the quote after it as a quote in the name.
+        public static string InQuotes(string s) => OperatingSystem.IsWindows() ? QuoteEnd(s) : s;
+        internal static string QuoteEnd(string s) => s + new string('\\', (s ?? "").Length - (s ?? "").TrimEnd('\\').Length);
     }
 }

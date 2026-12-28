@@ -27,10 +27,15 @@ namespace Ltl
             return t;
         }
         public bool Has(string c) => idx.ContainsKey(c);
+        public PmTable Part(Func<int, bool> rows) => new PmTable { Names = Names, idx = idx, Rows = Rows.Where((r, i) => rows(i)).ToList() };
         public string S(int row, string c) { if (!idx.TryGetValue(c, out var i)) return null; var r = Rows[row]; return i < r.Length ? r[i] : null; }
         public double? N(int row, string c) { var s = S(row, c); return s != null && U.TryD(s, out var v) ? v : (double?)null; }
         public int Count => Rows.Count;
         static readonly string[] TimeCols = { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds" };
+        // Before GameTechDev/PresentMon#737, --qpc_time_ms wrote relative milliseconds under TimeInSeconds.
+        // The accompanying absolute CPU clock identifies this layout. Older CSVs without it really use seconds.
+        internal const string QpcMs = "CPUStartQPCTimeInMs";
+        internal static bool TimeInSecondsIsMs(IEnumerable<string> header) => header.Contains(QpcMs, StringComparer.OrdinalIgnoreCase);
         // A time column with at least one time in it: without one there is no timeline (no second by second), and Times()
         // gives every frame 0.
         public bool HasTimes { get { var tc = TimeCols.FirstOrDefault(Has); return tc != null && Enumerable.Range(0, Count).Any(i => Exact(S(i, tc)) != null); } }
@@ -47,12 +52,14 @@ namespace Ltl
             if (tc == null) return t;
             // (the first frame's time is taken off exactly, in the file's own unit and precision, before turning ms into
             // seconds; only the result becomes a double)
-            decimal scale = tc.EndsWith("Ms") ? 0.001m : 1m;
+            decimal scale = tc.EndsWith("Ms") || (tc == "TimeInSeconds" && TimeInSecondsIsMs(Names)) ? 0.001m : 1m;
             // A time taken as missing (Exact) between two good rows is filled in once, in a straight line between them by
             // row distance, so the times stay in order; rows before the first or after the last good one carry on at the
             // pace of their two nearest good rows.
             var raw = new decimal?[Count];
             for (int i = 0; i < Count; i++) raw[i] = Exact(S(i, tc));
+            // (a timer stopped in the middle of its last row's time: "4" of "4123.5" is no time, and moved every second of the run)
+            if (Count > 0 && idx[tc] < Names.Length - 1 && Rows[Count - 1].Length == idx[tc] + 1) raw[Count - 1] = null;
             var good = Enumerable.Range(0, Count).Where(i => raw[i] != null).ToArray(); if (good.Length == 0) return t;
             Func<int, int, decimal> pace = (a, b) => (raw[b].Value - raw[a].Value) / (b - a);
             decimal head = good.Length > 1 ? pace(good[0], good[1]) : 0, tail = good.Length > 1 ? pace(good[good.Length - 2], good[good.Length - 1]) : 0;
@@ -158,8 +165,9 @@ namespace Ltl
         }
         public static string Unseen(object stats) => Json.N(stats, "unseen_s") is double s && s >= 3 ? $"the screen showed next to none of the game's frames for {s:0} s while timed (it was off, or the game was hidden): run it again with the screen on" : null;
         // What held the fps down in one run, and the numbers that say so: { verdict, evidence }. The first that fits.
+        // cardFull: false when the card is known to have had room (shared memory then grew for data on its way to the card).
         // col gives a column of pc-activity.csv (one value a second); thread is the game's busiest thread.
-        public static string[] Bottleneck(Dictionary<string, object> fr, Func<string, double[]> col, string thread, double threadPct)
+        public static string[] Bottleneck(Dictionary<string, object> fr, Func<string, double[]> col, string thread, double threadPct, bool cardFull = true)
         {
             Func<string, double> n = k => fr != null && fr.ContainsKey(k) && fr[k] != null && U.TryD(Convert.ToString(fr[k], U.Inv), out var d) ? d : double.NaN;
             Func<double[], double> mid = v => v.Length == 0 ? double.NaN : v.OrderBy(x => x).ElementAt(v.Length / 2);
@@ -169,7 +177,7 @@ namespace Ltl
             string split = double.IsNaN(cpu) || double.IsNaN(gpu) ? "" : $"CPU busy {cpu:0.0} ms and card busy {gpu:0.0} ms of a {ft:0.0} ms frame", card = double.IsNaN(g3) ? "" : $"card 3D use {g3:0}%";
             string ev = string.Join(", ", new[] { split, card }.Where(x => x != ""));
             if (compiling >= 20) return new[] { "Shaders still being compiled", $"the game wrote to disk in {compiling:0}% of the timed seconds (a warmed-up game writes nothing, unless this build writes a log all the time). The fps is below the build's real speed. {ev}" };
-            if (spilled >= 300) return new[] { "Video memory full", $"{spilled:0} MB went over into shared (slow) memory while timed. {ev}" };
+            if (spilled >= 300 && cardFull) return new[] { "Video memory full", $"{spilled:0} MB went over into shared (slow) memory while timed. {ev}" };
             if (double.IsNaN(cpu) || double.IsNaN(gpu)) return double.IsNaN(g3) ? null : new[] { g3 >= 93 ? "The graphics card" : g3 < 70 ? "The CPU" : "Not clear", ev + " (no per-frame CPU and card times in this run)" };
             double wait = n("gpu_wait_ms_median");   // (a card that never waits for the CPU is the limit, whatever the CPU time says)
             if (gpu > cpu * 1.15 || (g3 >= 93 && cpu <= gpu * 1.15) || (wait < 0.05 * ft && cpu <= gpu * 1.15)) return new[] { "The graphics card", ev + (double.IsNaN(wait) ? "" : $", the card waited {wait:0.0} ms a frame for the CPU") };
@@ -179,12 +187,50 @@ namespace Ltl
         public static string F1(double? v) => v == null ? "" : v.Value.ToString("0.0", U.Inv);
         public static string F2(double? v) => v == null ? "" : v.Value.ToString("0.00", U.Inv);
 
+        // The frames of a stutter: over twice the usual frame and at least 8 ms over it, where the usual frame is the middle one
+        // of the 60 before it (the overlay's rule). Judged against its own moment, a heavier street is not one stutter after
+        // another, and a game that settles at a slower pace is one stutter: after 30 frames the slower pace is the usual one.
+        // ms: the frame times in order (0: not told).
+        // The same for a run through several places (FlightPlaces): each frame against those of its own place.
+        internal static bool[] Slow(double[] ms, IList<object> places)
+        {
+            var all = new bool[ms.Length]; foreach (var p in FlightPlaces.Ranges(ms, places)) Slow(ms.Skip(p.From).Take(p.To - p.From).ToArray()).CopyTo(all, p.From);
+            return all;
+        }
+        public static bool[] Slow(double[] ms)
+        {
+            const int window = 60; var slow = new bool[ms.Length]; var before = new Queue<double>(ms.Where(v => v > 0).Take(window));
+            int seen = 0;
+            for (int i = 0; i < ms.Length; i++)
+            {
+                if (!(ms[i] > 0)) continue;
+                var near = before.ToArray(); Array.Sort(near); double usual = near[near.Length / 2];
+                slow[i] = ms[i] > 2 * usual && ms[i] >= usual + 8;
+                if (++seen <= window) continue;   // (the first 60 frames are judged against each other)
+                before.Enqueue(ms[i]); before.Dequeue();
+            }
+            return slow;
+        }
+        // Stutters as a player sees them: slow frames right behind each other are one.
+        public static int Hitches(bool[] slow) => Enumerable.Range(0, slow.Length).Count(i => slow[i] && (i == 0 || !slow[i - 1]));
+        // The stutters of a run's kept numbers. (Older runs kept only the frames over twice the whole run's median.)
+        public static double? Stutters(object stats) => U.TryD(Json.S(stats, "hitches") ?? Json.S(stats, "stutters"), out var n) ? n : (double?)null;
+
+        // The 0.1% low of fewer frames than this is one single frame: not a number to show. Taken out of a run's numbers (older
+        // runs kept it), so everything that shows it has a dash there.
+        public const int FramesForLow01 = 1000;
+        public static void DropThinLow01(object stats)
+        {
+            if (stats is Dictionary<string, object> d && U.TryD(Json.S(d, "frames"), out var n) && n < FramesForLow01) d.Remove("fps_01pct_low");
+        }
+
         // Every number worth having from PresentMon's file (the keys are those of run.json).
         public static Dictionary<string, object> Stats(string csv) => Stats(PmTable.Load(csv));
         public static Dictionary<string, object> Stats(PmTable t)
         {
             if (t == null) return null;
-            var ms = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).OrderBy(v => v).ToArray();
+            var inOrder = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
+            var ms = inOrder.OrderBy(v => v).ToArray();
             if (ms.Length < 30) return null;
             int n = ms.Length; double sum = ms.Sum();
             Func<double, double> pick = q => ms[Math.Min(n - 1, (int)Math.Floor(n * q))];
@@ -192,10 +238,14 @@ namespace Ltl
             var st = new Dictionary<string, object>();
             st["frames"] = n; st["seconds"] = Math.Round(sum / 1000, 1);
             st["fps_median"] = Math.Round(1000 / med, 2); st["fps_average"] = Math.Round(n * 1000 / sum, 2);
-            st["fps_1pct_low"] = Math.Round(1000 / pick(0.99), 2); st["fps_01pct_low"] = Math.Round(1000 / pick(0.999), 2);
+            st["fps_1pct_low"] = Math.Round(1000 / pick(0.99), 2); if (n >= FramesForLow01) st["fps_01pct_low"] = Math.Round(1000 / pick(0.999), 2);
             st["frametime_median_ms"] = Math.Round(med, 2); st["frametime_p95_ms"] = Math.Round(pick(0.95), 2); st["frametime_p99_ms"] = Math.Round(pick(0.99), 2);
             st["frametime_max_ms"] = Math.Round(ms[n - 1], 2);
-            st["stutters"] = ms.Count(v => v > 2 * med);
+            // (the average of the slowest 1% of frames: one long freeze pulls it down, and the 1% low above does not see it)
+            int worst = (int)Math.Ceiling(n / 100.0); st["fps_slowest_1pct"] = Math.Round(1000 / ms.Skip(n - worst).Average(), 2);
+            st["stutters"] = ms.Count(v => v > 2 * med);   // (kept as it was for older runs and the community board; what is shown is hitches)
+            st["hitches"] = Hitches(Slow(inOrder));
+            foreach (var over in new[] { 50, 100, 250 }) st[$"frames_over_{over}ms"] = ms.Count(v => v > over);
             // (frames that were never put on the screen: the game made more than the screen can show, or its window was covered: see Covered)
             var untilShown = t.Has("MsUntilDisplayed") ? "MsUntilDisplayed" : t.Has("MsUntilTaken") ? "MsUntilTaken" : null;
             if (untilShown != null)
@@ -213,12 +263,13 @@ namespace Ltl
                 if (vals.Length > 0) st[c[1]] = Math.Round(vals[vals.Length / 2], 2);
             }
             if (t.Has("PresentMode")) { var g = Enumerable.Range(0, t.Count).GroupBy(i => t.S(i, "PresentMode")).OrderByDescending(x => x.Count()).FirstOrDefault(); if (g != null) st["present_mode"] = g.Key; }
-            if (st.ContainsKey("cpu_busy_ms_median") && st.ContainsKey("gpu_busy_ms_median"))
-            {
-                double cb = (double)st["cpu_busy_ms_median"], gb = (double)st["gpu_busy_ms_median"];
-                st["limited_by"] = cb > gb * 1.15 ? "CPU" : gb > cb * 1.15 ? "GPU" : "both about equal";
-            }
-            return st;
+            LimitedBy(st); return st;
+        }
+        internal static void LimitedBy(Dictionary<string, object> st)
+        {
+            if (!st.ContainsKey("cpu_busy_ms_median") || !st.ContainsKey("gpu_busy_ms_median")) return;
+            double cb = (double)st["cpu_busy_ms_median"], gb = (double)st["gpu_busy_ms_median"];
+            st["limited_by"] = cb > gb * 1.15 ? "CPU" : gb > cb * 1.15 ? "GPU" : "both about equal";
         }
 
         static readonly Dictionary<string, string> Meaning = new Dictionary<string, string> {
@@ -248,14 +299,16 @@ namespace Ltl
             { "MsAllInputUntilTaken", "any input until the desktop took the picture for the screen (X11 tells no more: it is on screen up to one refresh later; none: no input)" },
             { "MsClickUntilTaken", "mouse click until the desktop took the picture for the screen (X11 tells no more; none: nobody clicked)" },
             { "InstrumentedLatency", "game-reported start until shown" } };
-        static readonly HashSet<string> TimeCols = new HashSet<string> { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds", "CPUStartQPC", "CPUStartQPCTime", "CPUStartDateTime", "AnimationTime", "ProcessID", "SyncInterval", "PresentFlags", "AllowsTearing", "SwapChainAddress", "VidPnSourceId", "LayerIndex", "PresentId" };
+        static readonly HashSet<string> TimeCols = new HashSet<string> { "CPUStartTimeInMs", "TimeInMs", "CPUStartTime", "TimeInSeconds", "CPUStartQPC", "CPUStartQPCTime", PmTable.QpcMs, "CPUStartDateTime", "AnimationTime", "ProcessID", "SyncInterval", "PresentFlags", "AllowsTearing", "SwapChainAddress", "VidPnSourceId", "LayerIndex", "PresentId" };
 
-        public static void WriteDetail(string pmcsv, string tcsv, string ncsv, string dir)
+        public static void WriteDetail(string pmcsv, string tcsv, string ncsv, string dir, IList<object> places = null)
         {
             var t = PmTable.Load(pmcsv); if (t == null || t.Count < 30) return;
             var times = t.Times();
             var ft = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents")).ToArray();
             var sortedFt = ft.Where(v => v > 0).Select(v => v.Value).OrderBy(v => v).ToArray(); double med = Pct(sortedFt, 0.5) ?? 1;
+            // (a run through several places: the average of their medians, as its result is. The middle of all its frames would be of one place or the other)
+            if (places != null && places.Count > 1 && places.All(p => Json.N(p, "frametime_median_ms") > 0)) med = 1000 / places.Average(p => 1000 / Json.N(p, "frametime_median_ms").Value);
             bool byLab = t.Has("MsWaitingInFrame");   // (a column only the Lab's own timer writes, on Linux)
             var md = new List<string> { "# Frame times in detail", "",
                 $"{t.Count} frames over {Math.Round(times[times.Length - 1], 1).ToString(U.Inv)} s, timed by {(byLab ? FrameTimer.Linux : FrameTimer.Windows)}. Charts: frametimes.png and pc-activity.png. Every frame: frametimes.csv.", "",
@@ -297,12 +350,13 @@ namespace Ltl
                 if (hasN) line += $" {nr.Get("power.draw")} | {nr.Get("temperature.gpu")} | {nr.Get("clocks.current.graphics")} |";
                 md.Add(line);
             }
-            md.Add(""); md.Add($"## Every stutter (frames over twice the median of {F1(med)} ms)"); md.Add("");
+            var slow = Slow(ft.Select(v => v ?? 0).ToArray(), places);
+            md.Add(""); md.Add("## Every stutter (frames over twice the usual frame just before them, and 8 ms or more over it)"); md.Add("");
             md.Add("| at s | frame ms | CPU busy ms | GPU busy ms | GPU wait ms | in Present ms | Mostly |"); md.Add("|---|---|---|---|---|---|---|");
             int nst = 0;
             for (int i = 0; i < t.Count; i++)
             {
-                if (ft[i] == null || ft[i] == 0 || !(ft[i] > 2 * med)) continue;
+                if (!slow[i]) continue;
                 nst++; var cbv = t.N(i, "MsCPUBusy"); var gbv = t.N(i, "MsGPUBusy");
                 var why = cbv != null && gbv != null ? (cbv >= gbv ? "CPU" : "graphics card") : "";
                 md.Add($"| {F2(times[i])} | {F1(ft[i])} | {F1(cbv)} | {F1(gbv)} | {F1(t.N(i, "MsGPUWait"))} | {F1(t.N(i, "MsInPresentAPI"))} | {why} |");
@@ -354,7 +408,7 @@ namespace Ltl
                 var sorted = ft.Where(v => v > 0).Select(v => v.Value).OrderBy(v => v).ToArray();
                 double ymax = Math.Max(50, Math.Ceiling((Pct(sorted, 0.998) ?? 50) * 1.1 / 10) * 10);
                 double[] marks = { 16.7, 33.3, 50, 66.7, 100, 150, 200, 300, 500 };
-                g.Text($"Frame time per frame (lower is better). Orange: the median, {F1(med)} ms = {F1(1000 / med)} fps.", x0, 6, "#EEE8F2", 11);
+                g.Text($"Frame time per frame (lower is better). Orange: the usual frame, {F1(med)} ms = {F1(1000 / med)} fps.", x0, 6, "#EEE8F2", 11);
                 Axes(g, x0, 34, w, 330, xmax, ymax, marks, m => string.Format(U.Inv, "{0} ms ({1:0} fps)", m, 1000 / m));
                 Lines(g, times, ft, x0, 34, w, 330, xmax, ymax, "#F2709C", 1.4f);
                 float ym = (float)(34 + 330 - 330 * med / ymax); g.Line("#FFB36B", 1.5f, x0, ym, x0 + w, ym, dashed: true);

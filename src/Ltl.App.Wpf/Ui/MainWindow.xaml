@@ -8,8 +8,6 @@
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <!-- (a narrow window: the leaderboards drop their bar, then the runs tag, so names and fps stay readable) -->
-    <GridLength x:Key="BarW">56</GridLength>
-    <Visibility x:Key="ChipVis">Visible</Visibility>
     <Style TargetType="ScrollBar">
       <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/><Setter Property="Background" Value="Transparent"/>
       <!-- (set midway between the list's numbers and the card's edge) -->
@@ -40,15 +38,6 @@
           </Track></Grid>
           <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="PART_Track" Property="Visibility" Value="Hidden"/></Trigger></ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="#17141E"/><Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="5"/>
-      <Setter Property="BorderBrush" Value="#2A2433"/><Setter Property="BorderThickness" Value="0"/>
-    </Style>
-    <Style x:Key="H" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Foreground" Value="#ADA4BC"/><Setter Property="Margin" Value="0,0,0,6"/>
     </Style>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="Background" Value="#262032"/>
@@ -190,6 +179,22 @@
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <!-- a tick box, as the dialogs have (Dialog.xaml) -->
+    <Style x:Key="Tick" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border x:Name="b" Width="18" Height="18" CornerRadius="5" Background="#120F18" BorderBrush="#3A3048" BorderThickness="1" VerticalAlignment="Top" Margin="0,1,0,0">
+              <TextBlock x:Name="t" Text="&#xE73E;" FontFamily="{ICONS}" FontSize="11" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/></Border>
+            <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#FFA45C"/><Setter TargetName="b" Property="BorderBrush" Value="#FFA45C"/><Setter TargetName="t" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <!-- Play settings: an on/off switch, a dropdown, and segmented choices -->
     <Style x:Key="Switch" TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -249,102 +254,22 @@
               </ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value></Setter>
         </Style></Setter.Value></Setter>
-    </Style>    <Style TargetType="ListView">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Foreground" Value="#EEE8F2"/>
-      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
     </Style>
-    <Style TargetType="ListViewItem">
-      <Setter Property="Padding" Value="4,2"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="Template"><Setter.Value>
-        <ControlTemplate TargetType="ListViewItem">
-          <Border x:Name="r" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
-            <ContentPresenter/></Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="r" Property="Background" Value="#241E2E"/></Trigger>
-            <Trigger Property="IsSelected" Value="True"><Setter TargetName="r" Property="Background" Value="#2E2639"/></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <!-- The picture button: a small framed picture (hills and a sun) -->
-    <Style x:Key="PicBtn" TargetType="Button">
-      <Setter Property="Width" Value="38"/><Setter Property="Height" Value="22"/><Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Margin" Value="0,0,8,0"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Focusable" Value="False"/>
-      <Setter Property="Template"><Setter.Value>
-        <ControlTemplate TargetType="Button">
-          <Grid><Border x:Name="b" Background="#262032" CornerRadius="5" Padding="10,4">
-            <Viewbox>
-              <Canvas Width="16" Height="12">
-                <Rectangle Width="16" Height="12" RadiusX="2" RadiusY="2" Stroke="#F2709C" StrokeThickness="1.3"/>
-                <Path Data="M1.6,10.4 L5.8,5.6 L8.7,8.6 L10.8,6.6 L14.4,10.4 Z" Fill="#F2709C"/>
-                <Ellipse Canvas.Left="10.6" Canvas.Top="2.3" Width="2.6" Height="2.6" Fill="#FFB36B"/>
-              </Canvas>
-            </Viewbox>
-          </Border>
-          <!-- (the run's own deck picture, small, over the icon once it is loaded) -->
-          <Border ClipToBounds="True"><ContentPresenter/></Border>
-          <Border x:Name="ring" CornerRadius="5" BorderBrush="#FFA45C" BorderThickness="1.5" Visibility="Collapsed"/></Grid>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#3A2E1E"/><Setter TargetName="ring" Property="Visibility" Value="Visible"/></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate></Setter.Value></Setter>
-    </Style>
-    <DataTemplate x:Key="BoardRow">
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="26"/><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="28"/><ColumnDefinition Width="{DynamicResource BarW}"/><ColumnDefinition Width="86"/>
-        </Grid.ColumnDefinitions>
-        <!-- in Compare: the row is tinted in its slot's colour -->
-        <Border Grid.ColumnSpan="7" Margin="-4,-2" CornerRadius="6" Background="#1CF2709C" BorderBrush="#55F2709C" BorderThickness="1" IsHitTestVisible="False">
-          <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers><DataTrigger Binding="{Binding IsA}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
-        <Border Grid.ColumnSpan="7" Margin="-4,-2" CornerRadius="6" Background="#1C4FD1C5" BorderBrush="#554FD1C5" BorderThickness="1" IsHitTestVisible="False">
-          <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers><DataTrigger Binding="{Binding IsB}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style></Border>
-        <TextBlock Text="{Binding Rank}" Foreground="{Binding RankColor}" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
-        <Button Grid.Column="1" Style="{StaticResource PicBtn}" Tag="{Binding Picture}" Visibility="{Binding PicVisible}" ToolTip="Picture of this build on the deck, fully loaded, before the camera zooms out"><Image Source="{Binding Thumb}" Stretch="UniformToFill"/></Button>
-        <StackPanel Grid.Column="2" Margin="0,0,10,0" Opacity="{Binding Dim}" ToolTip="{Binding Tip}">
-          <DockPanel>
-            <Border DockPanel.Dock="Right" Visibility="{Binding RefVisible}" CornerRadius="5" Padding="6,0,6,1" Margin="6,0,0,0" Background="#3A2E1E" VerticalAlignment="Center" ToolTip="The reference: the result to beat">
-              <TextBlock Text="REF" FontSize="9" FontWeight="Bold" Foreground="#FFB36B"/></Border>
-            <Path DockPanel.Dock="Left" Data="{Binding SystemGlyph}" ToolTip="{Binding SystemTip}" Fill="#877D98" Stretch="Uniform" Width="11" Height="11" Margin="0,0,5,0" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"/>
-          </DockPanel>
-          <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailColor}" FontSize="11" TextTrimming="CharacterEllipsis"/>
-        </StackPanel>
-        <Border Grid.Column="3" Visibility="{DynamicResource ChipVis}" CornerRadius="5" Padding="6,1,6,2" Margin="0,0,10,0" Background="#262032" VerticalAlignment="Center" ToolTip="How many runs were measured: the fps is their average">
-          <TextBlock Text="{Binding RunsText}" FontSize="10" FontWeight="SemiBold" Foreground="#ADA4BC"/></Border>
-        <Grid Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTip="In Compare as A or B (click the row to take it out)">
-          <Border Width="20" Height="20" CornerRadius="10" Background="#F2709C" Margin="0,0,8,0">
-            <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
-              <Style.Triggers><DataTrigger Binding="{Binding IsA}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style>
-            <TextBlock Text="A" FontSize="10" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-          <Border Width="20" Height="20" CornerRadius="10" Background="#4FD1C5" Margin="0,0,8,0">
-            <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
-              <Style.Triggers><DataTrigger Binding="{Binding IsB}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style>
-            <TextBlock Text="B" FontSize="10" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        </Grid>
-        <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,10,0" ClipToBounds="True" Opacity="{Binding Dim}" ToolTip="Its fps against the others on this board">
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding BarStar}"/><ColumnDefinition Width="{Binding RestStar}"/></Grid.ColumnDefinitions>
-            <Border Grid.ColumnSpan="2" Background="#2A2433" CornerRadius="3" Height="6"/>
-            <Border Background="{Binding BarColor}" CornerRadius="3" Height="6"/>
-          </Grid>
-        </StackPanel>
-        <StackPanel Grid.Column="6" VerticalAlignment="Center" ToolTip="Median fps. Below it: how much this setup's own runs differ (its noise), and the 1% low (the slowest 1% of frames)">
-          <TextBlock Text="{Binding Fps}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right"/>
-          <TextBlock Text="{Binding LowText}" FontSize="10" Foreground="#A39AB3" HorizontalAlignment="Right"/></StackPanel>
-      </Grid>
-    </DataTemplate>
   </Window.Resources>
   <Grid Margin="10">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="150"/><RowDefinition x:Name="CmpRow" Height="300" MinHeight="200"/></Grid.RowDefinitions>
-    <Grid.ColumnDefinitions><ColumnDefinition x:Name="ColS" Width="*" MinWidth="330"/><ColumnDefinition x:Name="ColX" Width="*" MinWidth="330"/><ColumnDefinition x:Name="ColR" Width="*" MinWidth="270"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="350"/></Grid.RowDefinitions>
 
     <!-- title bar: the logo, the controls, the window buttons (the window draws its own) -->
     <!-- (docked right first, so the window buttons, Update and the runs counter always get their room; the left part
          gives way when the window is narrow: FitHeader narrows the search box, then drops the tool names, then the name "Leonida Test Lab", and keeps the window from getting narrower than that) -->
-    <DockPanel x:Name="HeadBar" Grid.ColumnSpan="3" Height="46" Margin="-10,-10,-10,4" Background="#17131F">
+    <!-- whose turn it is on the PC, when an agent has it (PcTurns): under the title bar, in both modes -->
+    <Border x:Name="PcTurnBox" Visibility="Collapsed" VerticalAlignment="Top" Margin="0,42,0,6" Padding="12,7" CornerRadius="8" Background="#3A2A2A" BorderBrush="#FFA45C" BorderThickness="1">
+      <DockPanel>
+        <Button x:Name="AwayOff" DockPanel.Dock="Right" Content="Turn off" Style="{StaticResource Tool}" Height="26" Padding="10,0" Margin="12,0,0,0" VerticalAlignment="Center" ToolTip="Turns off &quot;Work when I'm away&quot;: a test going on stops, and what agents queued is paused"/>
+        <TextBlock x:Name="PcTurnText" Foreground="#FFA45C" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
+    <DockPanel x:Name="HeadBar" Height="46" VerticalAlignment="Top" Margin="-10,-10,-10,4" Background="#17131F">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
         <Button x:Name="WinMin" Style="{StaticResource WinBtn}" Content="&#xE921;" ToolTip="Minimize"/>
         <Button x:Name="WinMax" Style="{StaticResource WinBtn}" Content="&#xE922;" ToolTip="Maximize"/>
@@ -367,11 +292,13 @@
           <ComboBox x:Name="LibSort" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Drop}" Width="138" MinWidth="0" Height="32" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Order of the cards (the # badges stay the fps rank)">
               <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="{ICONS}" FontSize="12" Width="18" Foreground="#B5ACC4" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
+          <Button x:Name="LibRefresh" Style="{StaticResource Tool}" Margin="6,0,0,0" ToolTip="Look for new builds now. One put in the Builds folder also shows by itself, about 20 seconds after it is copied.">
+            <TextBlock Text="&#xE72C;" FontFamily="{ICONS}" FontSize="13" VerticalAlignment="Center"/></Button>
           <Button x:Name="LibAdd" Style="{StaticResource Tool}" Margin="6,0,2,0" ToolTip="Add a build: a link (GitHub page, branch, release, .zip), a folder or a {PROGRAM}. You can also drop one on the window, or paste a link.">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="{ICONS}" FontSize="12" VerticalAlignment="Center"/><TextBlock Text="Add build" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
         <StackPanel x:Name="BenchBar" Orientation="Horizontal" VerticalAlignment="Center">
-          <Border WindowChrome.IsHitTestVisibleInChrome="True" Background="#211B2B" CornerRadius="8" Padding="2" Height="32" ToolTip="Which leaderboard: Series X or Series S runs">
+          <Border x:Name="ConsoleSeg" WindowChrome.IsHitTestVisibleInChrome="True" Background="#211B2B" CornerRadius="8" Padding="2" Height="32" ToolTip="Which leaderboard: Series X or Series S runs">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <RadioButton x:Name="PlayX" Style="{StaticResource Seg}" Content="X" GroupName="console" IsChecked="True" ToolTip="Series X"/>
               <RadioButton x:Name="PlayS" Style="{StaticResource Seg}" Content="S" GroupName="console" ToolTip="Series S"/>
@@ -446,7 +373,7 @@
     </DockPanel>
 
     <!-- The status row: only while a test runs or the queue is paused (idle, it is gone and the view moves up). -->
-    <Border x:Name="IdleStrip" Grid.Row="1" Grid.ColumnSpan="3" Padding="2,6,2,10" Visibility="Collapsed">
+    <Border x:Name="IdleStrip" Grid.Row="1" Padding="2,6,2,10" Visibility="Collapsed">
       <StackPanel Orientation="Horizontal">
         <Ellipse Width="8" Height="8" Fill="#FFB36B" VerticalAlignment="Center" Margin="0,0,10,0"/>
         <TextBlock x:Name="IdlePaused" Foreground="#FFB36B" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed"/>
@@ -454,13 +381,17 @@
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" FontFamily="{ICONS}" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="Resume" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
       </StackPanel>
     </Border>
-    <Border x:Name="NowCard" Grid.Row="1" Grid.ColumnSpan="3" Padding="2,6,2,10" BorderBrush="#2A2533" BorderThickness="0,0,0,1" Margin="0,0,0,6">
+    <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
+    <Border x:Name="BenchView" Grid.Row="2" Visibility="Collapsed" Margin="0,4,0,0"/>
+    <!-- (after BenchView: on the leaderboard it stands over it, beside the title. SeatNowCard, PickedBuild.cs) -->
+    <Border x:Name="NowCard" Grid.Row="1" Padding="2,6,2,10" BorderBrush="#2A2533" BorderThickness="0,0,0,1" Margin="0,0,0,6">
       <DockPanel LastChildFill="True">
         <Button x:Name="BtnSkip" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" Margin="6,0,0,0" ToolTip="Skip: stop the run going on and go on with the next">
           <TextBlock Text="&#xE893;" FontFamily="{ICONS}" FontSize="12"/></Button>
         <Button x:Name="BtnPause" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="8,0" ToolTip="Pause the queue: the run going on finishes, the next does not start">
           <StackPanel Orientation="Horizontal"><TextBlock x:Name="PauseIcon" Text="&#xE769;" FontFamily="{ICONS}" FontSize="12" VerticalAlignment="Center"/>
             <TextBlock x:Name="PauseText" Text="Pause" Margin="7,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/></StackPanel></Button>
+        <Button x:Name="NowDetails" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="26" Padding="10,0" Margin="0,0,6,0" Visibility="Collapsed" Content="Details" ToolTip="How far the build is with compiling its shaders"/>
         <TextBlock x:Name="NextTitle" DockPanel.Dock="Right" FontSize="11" Foreground="#7E7590" VerticalAlignment="Center" Margin="16,0,12,0"/>
         <!-- while timed: the fps so far, second by second, and the time left -->
         <StackPanel x:Name="NowLive" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" Margin="16,0,0,0">
@@ -477,57 +408,9 @@
         <TextBlock x:Name="NowPhase" FontSize="11" Foreground="#B5ACC4" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
-    <!-- kept for the code and agents that fill them; not shown -->
-    <StackPanel Visibility="Collapsed" Grid.Row="1">
-      <TextBlock x:Name="NowWhy"/>
-      <StackPanel x:Name="NowPills" Orientation="Horizontal"><Border x:Name="NowModePill"><TextBlock x:Name="NowMode"/></Border><TextBlock x:Name="NowBuild"/></StackPanel>
-      <StackPanel x:Name="RefPanel"><TextBlock x:Name="RefHead"/><TextBlock x:Name="RefFps"/><TextBlock x:Name="RefInfo"/></StackPanel>
-      <TextBlock x:Name="NextEmpty"/>
-      <ListView x:Name="NextList"/>
-    </StackPanel>
-    <Border x:Name="NextCard" Grid.Row="1" Grid.Column="2" Width="0" Visibility="Collapsed"/>
-
-    <!-- leaderboards: one at a time, Series X or S (the X/S switch in the title bar, or the link in the header) -->
-    <Border x:Name="CardS" Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Card}" Visibility="Collapsed">
-      <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4">
-          <Grid DockPanel.Dock="Right" Width="104" Height="22">
-            <Border Background="#120F18" CornerRadius="6" BorderBrush="#2E2639" BorderThickness="1"/>
-            <TextBlock Text="&#xE721;" FontFamily="{ICONS}" FontSize="10" Foreground="#7B7190" Margin="7,0,0,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SearchHintS" Text="Search" Foreground="#7B7190" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBox x:Name="SearchS" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="11" Padding="20,0,4,0" VerticalContentAlignment="Center" ToolTip="Show only the setups with this in their name, build or note"/>
-          </Grid>
-          <Button x:Name="SetS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="5,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
-          <Button x:Name="ArchS" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Style="{StaticResource H}" Text="LEADERBOARD · SERIES S" VerticalAlignment="Center" Margin="0"/>
-            
-            <Button x:Name="FlipS" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="6,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="Series X ›" ToolTip="Show the Series X leaderboard (the X/S switch at the top does the same)"/></StackPanel></DockPanel>
-        <ListView x:Name="BoardS" ItemTemplate="{StaticResource BoardRow}"/>
-      </DockPanel>
-    </Border>
-    <Border x:Name="CardX" Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Card}">
-      <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4">
-          <Grid DockPanel.Dock="Right" Width="104" Height="22">
-            <Border Background="#120F18" CornerRadius="6" BorderBrush="#2E2639" BorderThickness="1"/>
-            <TextBlock Text="&#xE721;" FontFamily="{ICONS}" FontSize="10" Foreground="#7B7190" Margin="7,0,0,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SearchHintX" Text="Search" Foreground="#7B7190" FontSize="11" Margin="23,0,0,1" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBox x:Name="SearchX" Background="Transparent" BorderThickness="0" Foreground="#EEE8F2" CaretBrush="#EEE8F2" FontSize="11" Padding="20,0,4,0" VerticalContentAlignment="Center" ToolTip="Show only the setups with this in their name, build or note"/>
-          </Grid>
-          <Button x:Name="SetX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="5,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Which leaderboard: runs are ranked only against runs with the same capture tools (captures cost frames)"/>
-          <Button x:Name="ArchX" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="22" Padding="7,0" Margin="0,0,6,0" FontSize="10" Foreground="#A39AB3" Visibility="Collapsed" ToolTip="Show or hide the archived setups"/>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Style="{StaticResource H}" Text="LEADERBOARD · SERIES X" VerticalAlignment="Center" Margin="0"/>
-            
-            <Button x:Name="FlipX" Style="{StaticResource Tool}" Height="22" Padding="8,0" Margin="6,0,0,0" FontSize="10" Background="#262032" Foreground="#C4BBD1" Content="Series S ›" ToolTip="Show the Series S leaderboard (the X/S switch at the top does the same)"/></StackPanel></DockPanel>
-        <ListView x:Name="BoardX" ItemTemplate="{StaticResource BoardRow}"/>
-      </DockPanel>
-    </Border>
-
     <!-- PLAY mode: the picked build (picture, result, Play, its settings) beside a library of every build -->
-    <!-- Benchmark mode: the table, head to head or recent tests, a test's page (built in code: Bench.cs) -->
-    <Border x:Name="BenchView" Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,4,0,0"/>
-    <StackPanel x:Name="ToastHost" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Width="340"/>
-    <Border x:Name="DropHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="190" Visibility="Collapsed" Background="#CC0B0A10" IsHitTestVisible="False">
+    <StackPanel x:Name="ToastHost" Grid.Row="1" Grid.RowSpan="2" Panel.ZIndex="100" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14" Width="340"/>
+    <Border x:Name="DropHost" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="190" Visibility="Collapsed" Background="#CC0B0A10" IsHitTestVisible="False">
       <Border BorderBrush="#FFA45C" BorderThickness="2" CornerRadius="16" Margin="24">
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
           <TextBlock Text="&#xE710;" FontFamily="{ICONS}" FontSize="28" Foreground="#FFA45C" HorizontalAlignment="Center"/>
@@ -536,8 +419,8 @@
         </StackPanel>
       </Border>
     </Border>
-    <Grid x:Name="KHost" Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="3" Panel.ZIndex="200" Visibility="Collapsed" Background="#990B0A10"/>
-    <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="3" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="-2,4,-10,-2">
+    <Grid x:Name="KHost" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="200" Visibility="Collapsed" Background="#990B0A10"/>
+    <Grid x:Name="PlayView" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" Margin="-2,4,-10,-2">
       <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="410" MaxWidth="600"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
       <Border Background="Transparent">
         <ScrollViewer x:Name="PlayScroll" VerticalScrollBarVisibility="Visible">
@@ -549,8 +432,9 @@
             <Border x:Name="PlayNoPic" Background="#1F1B28">
               <StackPanel Visibility="Collapsed"><TextBlock x:Name="PlayPhTitle"/><TextBlock x:Name="PlayPhVer"/></StackPanel></Border>
             <Image x:Name="PlayPic" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            <Rectangle IsHitTestVisible="False"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <Rectangle x:Name="PlayScrim" IsHitTestVisible="False"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
               <GradientStop Offset="0" Color="#000F0D14"/><GradientStop Offset="0.35" Color="#330F0D14"/><GradientStop Offset="0.7" Color="#D90F0D14"/><GradientStop Offset="1" Color="#F70F0D14"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+            <StackPanel x:Name="PlayVideoBox" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,8,0"/>
             <StackPanel VerticalAlignment="Bottom" Margin="22,0,22,20">
               <Border x:Name="PlayVerChip" Visibility="Collapsed"><TextBlock x:Name="PlayVer"/></Border>
               <TextBlock x:Name="PlayName" FontSize="32" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
@@ -578,7 +462,7 @@
               <!-- the overlay's key in Play, said once and quietly (its text: PlayKeyHint, from the OverlayKey setting) -->
               <TextBlock x:Name="PlayKeyHint" Margin="2,8,0,0" FontSize="11.5" Foreground="#8E85A0"/>
               <!-- the warm-up going on: the step and its numbers, a bar (only moving until the total is known) -->
-              <StackPanel x:Name="PlayWarmBox" Margin="2,10,2,0" Visibility="Collapsed" Background="Transparent">
+              <StackPanel x:Name="PlayWarmBox" Margin="2,10,2,0" Visibility="Collapsed" Background="Transparent" Cursor="Hand">
                 <DockPanel>
                   <TextBlock x:Name="PlayWarmNums" DockPanel.Dock="Right" FontSize="12" Foreground="#B5ACC4" Typography.NumeralAlignment="Tabular" VerticalAlignment="Bottom"/>
                   <TextBlock x:Name="PlayWarmPhase" FontSize="12.5" FontWeight="SemiBold" Foreground="#EEE8F2" VerticalAlignment="Bottom"/>
@@ -587,7 +471,8 @@
               </StackPanel>
             </StackPanel>
           </Grid>
-          <Border Height="20"/>
+          <DockPanel Margin="0,14,0,6"><Button x:Name="BtnAllSettings" DockPanel.Dock="Right" Style="{StaticResource Tool}" Height="28" Padding="10,0" Margin="0" Background="Transparent" ToolTip="Every build's resolution, upscaler, frame cap and the like side by side, and the same ones set for all of them">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="{ICONS}" FontSize="11" VerticalAlignment="Center" Foreground="#B5ACC4"/><TextBlock Text="Settings of all builds" Margin="7,0,0,0" Foreground="#B5ACC4" VerticalAlignment="Center"/></StackPanel></Button><Border/></DockPanel>
           <StackPanel x:Name="PlayFriendly"/>
           <TextBlock x:Name="PlayFriendlyNote" Visibility="Collapsed" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
           <ToggleButton x:Name="PlayAdvBtn" Margin="0" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch">
@@ -627,27 +512,12 @@
                 </DockPanel>
               </Border>
             </Popup>
-            <TextBlock Text="LAST TEST'S SETTINGS CHECK" FontSize="11" FontWeight="SemiBold" Foreground="#7E7590" Margin="0,26,0,2" Visibility="Collapsed"/>
-            <TextBlock x:Name="PlayCheckNote" Visibility="Collapsed" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/>
-            <ItemsControl x:Name="PlayCheck" Visibility="Collapsed">
-              <ItemsControl.ItemTemplate><DataTemplate>
-                <Border BorderBrush="#221E2B" BorderThickness="0,0,0,1" Padding="0,8" ToolTip="{Binding B}">
-                  <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontWeight="SemiBold" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Top" MaxWidth="130" TextWrapping="Wrap" TextAlignment="Right"/>
-                    <StackPanel>
-                      <TextBlock Text="{Binding Name}" Foreground="#EEE8F2" FontSize="13"/>
-                      <TextBlock Foreground="#B5ACC4" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"><Run Text="asked for "/><Run Text="{Binding A, Mode=OneWay}" FontFamily="Consolas" Foreground="#EEE8F2"/></TextBlock>
-                      <TextBlock Foreground="#7E7590" FontSize="10" FontFamily="Consolas" TextTrimming="CharacterEllipsis" Text="{Binding B}" Margin="0,1,0,0"/>
-                    </StackPanel>
-                  </DockPanel></Border>
-              </DataTemplate></ItemsControl.ItemTemplate>
-            </ItemsControl>
           </StackPanel></Border>
         </StackPanel></ScrollViewer>
       </Border>
       <Border Grid.Column="1">
         <DockPanel>
-          <TextBlock x:Name="LibCount" Visibility="Collapsed"/><StackPanel x:Name="LibChips" Visibility="Collapsed"/><TextBlock x:Name="BuildsTitle" Visibility="Collapsed"/>
+          <Button x:Name="ShowHidden" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Visibility="Collapsed" Style="{StaticResource Tool}" Margin="0,4,0,0" Content="Show hidden builds"/>
           <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Visible" Focusable="False" FocusVisualStyle="{x:Null}">
           <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource GutterBar}"/></ScrollViewer.Resources>
           <ItemsControl x:Name="BuildCards" Focusable="False" FocusVisualStyle="{x:Null}" Tag="3" Margin="-4,-4,-4,0">
@@ -677,8 +547,8 @@
                         <Grid.Clip><RectangleGeometry Rect="0,0,320,180" RadiusX="10" RadiusY="10"/></Grid.Clip>
                         <Border Background="{Binding Placeholder}"/>
                         <Image Source="{Binding Pic}" Stretch="UniformToFill" Tag="zoom" RenderTransformOrigin="0.5,0.5"><Image.RenderTransform><ScaleTransform/></Image.RenderTransform></Image>
-                        <Border VerticalAlignment="Bottom" Height="96"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#C0100D16" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-                        <StackPanel VerticalAlignment="Bottom" Margin="14,0,14,10">
+                        <Border VerticalAlignment="Bottom" Height="96" Visibility="{Binding OverVis}"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#C0100D16" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+                        <StackPanel VerticalAlignment="Bottom" Margin="14,0,14,10" Visibility="{Binding OverVis}">
                           <TextBlock Text="{Binding Title}" FontSize="27" FontWeight="Bold" Foreground="#FFFFFFFF" TextTrimming="CharacterEllipsis"/>
                           <TextBlock Text="{Binding Version}" FontSize="15" Foreground="#C8FFFFFF" TextTrimming="CharacterEllipsis" Margin="0,-1,0,0"/></StackPanel>
                         <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="7,1,7,2" Background="{Binding RankBg}">
@@ -688,11 +558,20 @@
                             <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#E6120F18"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
                           <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="{Binding StarVis}"/>
                             <Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
-                        <Button Tag="{Binding PlayTag}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,24" Width="56" Height="56" Cursor="Hand" ToolTip="Play">
+                        <!-- its newest benchmark video, played in the picture's place -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,38,0" Visibility="{Binding VideoVis}">
+                          <Button Tag="{Binding VideoTag}" Visibility="{Binding VideoVis}" Height="26" Margin="0,0,5,0" Cursor="Hand" ToolTip="{Binding VideoTip}">
+                            <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" CornerRadius="13" Background="#C0120F18" Padding="10,0,10,0"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="{Binding VideoIcon}" FontFamily="{ICONS}" FontSize="11" Foreground="#FFA45C" VerticalAlignment="Center"/><TextBlock Text="{Binding VideoText}" FontSize="12" FontWeight="SemiBold" Foreground="#EEE8F2" VerticalAlignment="Center"/></StackPanel></Border>
+                              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#F2120F18"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>
+                          <Button Tag="{Binding EnlargeTag}" Visibility="{Binding WatchVis}" Height="26" Margin="0,0,5,0" Cursor="Hand" ToolTip="Open it large: slow motion, one picture at a time, zoom">
+                            <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" CornerRadius="13" Background="#C0120F18" Padding="10,0,10,0"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="&#xE740;" FontFamily="{ICONS}" FontSize="11" Foreground="#FFA45C" VerticalAlignment="Center"/></StackPanel></Border>
+                              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#F2120F18"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>
+                        </StackPanel>
+                        <Grid Visibility="{Binding OverVis}"><Button Tag="{Binding PlayTag}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,24" Width="56" Height="56" Cursor="Hand" ToolTip="Play">
                           <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" CornerRadius="28" Background="#E6FFA45C"><TextBlock Text="&#xE768;" FontFamily="{ICONS}" FontSize="20" Foreground="#17141E" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3,0,0,0"/></Border>
                             <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFFFB57A"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
                           <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="Hidden"/>
-                            <Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="True"><Setter Property="Visibility" Value="{Binding PlayVis}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+                            <Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="True"><Setter Property="Visibility" Value="{Binding PlayVis}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button></Grid>
                       </Grid></Viewbox>
                     <StackPanel Margin="12,9,12,0">
                       <DockPanel>
@@ -743,224 +622,5 @@
         </DockPanel>
       </Border>
     </Grid>
-    <!-- recent results -->
-    <Border x:Name="RecentCard" Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
-      <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,-3,6,4" Height="22"><TextBlock Style="{StaticResource H}" Text="RECENT TESTS" VerticalAlignment="Center" Margin="0" ToolTip="The latest tests, newest first: runs of one setup made in a row are one line (their average fps, and from the lowest to the highest run)"/></DockPanel>
-        <ListView x:Name="Recent">
-          <ListView.ItemTemplate><DataTemplate>
-            <Grid Opacity="{Binding Dim}"><Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="0"/><ColumnDefinition Width="62"/></Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="3" Text="{Binding Delta}" Foreground="{Binding DeltaColor}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="Against the reference (grey: inside the noise)"/>
-              <Button Style="{StaticResource PicBtn}" Tag="{Binding Picture}" Visibility="{Binding PicVisible}" ToolTip="This run's picture on the deck"><Image Source="{Binding Thumb}" Stretch="UniformToFill"/></Button>
-              <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="{Binding Why}"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding Detail}" Foreground="#A39AB3" FontSize="11" TextTrimming="CharacterEllipsis"/></StackPanel>
-              <Border Grid.Column="2" CornerRadius="6" Padding="6,1,6,2" Margin="0,0,8,0" Background="{Binding ModeBg}" ToolTip="{Binding ModeTip}"
-                      VerticalAlignment="Center" HorizontalAlignment="Left">
-                <TextBlock Text="{Binding ModeText}" FontSize="10" FontWeight="Bold" Foreground="{Binding ModeFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-              <StackPanel Grid.Column="4" VerticalAlignment="Center"><TextBlock Text="{Binding Fps}" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right"/><TextBlock Text="{Binding Range}" FontSize="10" Foreground="#A39AB3" HorizontalAlignment="Right" Visibility="{Binding RangeVisible}"/></StackPanel>
-            </Grid>
-          </DataTemplate></ListView.ItemTemplate>
-        </ListView>
-      </DockPanel>
-    </Border>
-
-    <!-- compare, events, this PC: one card, its sections named like the other cards' -->
-    <GridSplitter x:Name="SplitSX" Visibility="Collapsed" Grid.Row="2" Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="10" Margin="0,8,-5,8" Background="Transparent" ResizeBehavior="CurrentAndNext" ResizeDirection="Columns" Cursor="SizeWE" Panel.ZIndex="5" Focusable="False" FocusVisualStyle="{x:Null}"><GridSplitter.Template><ControlTemplate TargetType="GridSplitter"><Border Background="Transparent"><Border x:Name="g" Background="#3A3048" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" Width="3" Height="44"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></GridSplitter.Template></GridSplitter>
-    <GridSplitter x:Name="SplitXR" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="10" Margin="0,8,-5,8" Background="Transparent" ResizeBehavior="CurrentAndNext" ResizeDirection="Columns" Cursor="SizeWE" Panel.ZIndex="5" Focusable="False" FocusVisualStyle="{x:Null}"><GridSplitter.Template><ControlTemplate TargetType="GridSplitter"><Border Background="Transparent"><Border x:Name="g" Background="#3A3048" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" Width="3" Height="44"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></GridSplitter.Template></GridSplitter>
-    <GridSplitter x:Name="SplitCmp" Grid.Row="3" Grid.ColumnSpan="3" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="10" Margin="8,-5,8,0" Background="Transparent" ResizeBehavior="PreviousAndCurrent" ResizeDirection="Rows" Cursor="SizeNS" Panel.ZIndex="5" Focusable="False" FocusVisualStyle="{x:Null}"><GridSplitter.Template><ControlTemplate TargetType="GridSplitter"><Border Background="Transparent"><Border x:Name="g" Background="#3A3048" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" Width="44" Height="3"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="g" Property="Background" Value="#F2709C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></GridSplitter.Template></GridSplitter>
-    <Border x:Name="CmpCard" Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource Card}" Padding="12,8,12,10">
-     <Grid>
-      <StackPanel x:Name="CmpBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="1" Margin="0,-1,0,0">
-        <Button x:Name="CmpGrow" Height="28" Width="32" Padding="0" Margin="0" Background="#2C2538" ToolTip="Make this panel as big as it goes (the leaderboard keeps a few rows), or back to its size">
-          <TextBlock x:Name="CmpGrowIcon" Text="&#xE740;" FontFamily="{ICONS}" FontSize="13" Foreground="#C4BBD1"/></Button>
-        <Button x:Name="CmpAb" Padding="12,0" Height="28" VerticalContentAlignment="Center" IsEnabled="False" Foreground="#FFA45C" FontWeight="SemiBold" Background="#2C2538" Margin="6,0,0,0"
-                ToolTip="The fair way to test a change: A and B are run again in turns (A, B, A, B, A, B), so heat and background work hit both the same. Compare then says if the gap is real or noise.">
-          
-          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8AB;" FontFamily="{ICONS}" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0"/><TextBlock Text="Fair A/B test"/></StackPanel></Button>
-        <Button x:Name="CmpPics" Content="Compare pictures" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
-                ToolTip="A and B's pictures on top of each other, with a divider to drag across"/>
-        <Button x:Name="CmpShare" Content="Share picture" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
-                ToolTip="A picture of the result to post: the build marked A alone, or A against B. Copied, and saved in Results\Shared"/>
-        <Button x:Name="CmpText" Content="Copy as text" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
-                ToolTip="Copies the numbers as plain text, ready to paste into Discord or a GitHub post"/>
-        <Button x:Name="CmpFull" Content="Export" Padding="12,0" Height="28" VerticalContentAlignment="Center" Background="#2C2538" IsEnabled="False" Margin="6,0,0,0"
-                ToolTip="Saves the full comparison (every number, how the frame times spread, the settings and game warnings that differ, every run, and the charts as a picture) in Results\Comparisons, and copies it for pasting into a chat or an AI."/>
-      </StackPanel>
-      <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0" Foreground="#EEE8F2" TextElement.Foreground="#EEE8F2">
-        <TabControl.Template>
-          <ControlTemplate TargetType="TabControl">
-            <DockPanel>
-              <Border DockPanel.Dock="Top" BorderBrush="#2A2433" BorderThickness="0,0,0,1" Margin="0,0,0,10">
-                <TabPanel IsItemsHost="True"/></Border>
-              <ContentPresenter ContentSource="SelectedContent"/>
-            </DockPanel>
-          </ControlTemplate>
-        </TabControl.Template>
-        <TabControl.Resources>
-          <Style TargetType="TabItem">
-            <Setter Property="Template"><Setter.Value>
-              <ControlTemplate TargetType="TabItem">
-                <Border x:Name="t" Padding="2,9,2,10" Margin="0,0,22,-1" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Cursor="Hand">
-                  <ContentPresenter x:Name="c" ContentSource="Header" TextElement.Foreground="#A39AB3" TextElement.FontWeight="SemiBold" TextElement.FontSize="11"/></Border>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsSelected" Value="True"><Setter TargetName="t" Property="BorderBrush" Value="#FFA45C"/><Setter TargetName="c" Property="TextElement.Foreground" Value="#EEE8F2"/></Trigger>
-                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="c" Property="TextElement.Foreground" Value="#D9CFE3"/></Trigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate></Setter.Value></Setter>
-          </Style>
-        </TabControl.Resources>
-        <TabItem Header="COMPARE">
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel>
-              <Grid x:Name="CmpASlot" Width="236" Height="133" AllowDrop="True" Background="Transparent">
-                <Border x:Name="CmpAFrame" CornerRadius="6" Background="#241E2E" BorderBrush="#2E2639" BorderThickness="1.5"/>
-                <Border CornerRadius="6" ClipToBounds="True" Cursor="Hand" x:Name="CmpAPicBox" Margin="1.5">
-                  <Image x:Name="CmpAPic" Stretch="UniformToFill"/></Border>
-                <TextBlock x:Name="CmpAEmpty" Text="Drop a build here" FontSize="11" Foreground="#7B7190" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                <Border x:Name="CmpABadge" Width="26" Height="26" CornerRadius="13" Background="#F2709C" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" IsHitTestVisible="False">
-                  <TextBlock Text="A" Foreground="#120F18" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-              </Grid>
-              <TextBlock x:Name="CmpAName" Foreground="#F2709C" FontSize="14" FontWeight="Bold" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" MaxWidth="236"/>
-              <TextBlock x:Name="CmpAInfo" Foreground="#A39AB3" FontSize="11" TextWrapping="Wrap"/>
-              <TextBlock x:Name="CmpAFps" Foreground="#EEE8F2" FontSize="22" FontWeight="Bold"/>
-            </StackPanel>
-            <Grid Grid.Column="1" Margin="14,0">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="270"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-              <TextBlock x:Name="CmpCurveT" Text="FRAME TIMES (ms)" Foreground="#A39AB3" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="Every frame's time, fastest to slowest. Wheel: zoom. Drag: move. Double click: fit."/>
-              <TextBlock x:Name="CmpSecsT" Grid.Column="1" Text="FPS, SECOND BY SECOND" Foreground="#A39AB3" FontSize="10" FontWeight="SemiBold" Margin="30,0,0,4" TextTrimming="CharacterEllipsis" ToolTip="Fps second by second: the line is the middle of the runs, the band how far they spread. Wheel: zoom. Drag: move. Double click: fit."/>
-              <Canvas x:Name="CmpCurve" Grid.Row="1" ClipToBounds="True" Background="Transparent" Margin="0,8,10,0"/>
-              <Canvas x:Name="CmpSecs" Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="Transparent" Margin="0,8,10,0"/>
-              <StackPanel x:Name="CmpHint" Grid.RowSpan="2" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                  <Border Width="26" Height="26" CornerRadius="13" Background="#F2709C"><TextBlock Text="A" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-                  <TextBlock Text="vs" Foreground="#877D98" FontSize="12" Margin="10,0" VerticalAlignment="Center"/>
-                  <Border Width="26" Height="26" CornerRadius="13" Background="#4FD1C5"><TextBlock Text="B" FontWeight="Bold" Foreground="#120F18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-                </StackPanel>
-                <TextBlock Text="Compare two builds" FontSize="15" FontWeight="SemiBold" Foreground="#D9CFE3" HorizontalAlignment="Center" Margin="0,12,0,0"/>
-                <TextBlock Text="Click a build on a leaderboard to mark it A, then another for B." Foreground="#A39AB3" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                <TextBlock Text="Right-click a build for more: analysis, benchmark again, add a note, archive." Foreground="#7B7190" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-              </StackPanel>
-              <DockPanel Grid.Column="2" Grid.RowSpan="2" Margin="6,0,0,0">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Top">
-                  <Border x:Name="CmpDeltaPill" CornerRadius="9" Padding="10,2,10,4" Background="#241E2E" VerticalAlignment="Center">
-                    <TextBlock x:Name="CmpDelta" Foreground="#EEE8F2" FontSize="19" FontWeight="Bold"/></Border>
-                  <TextBlock x:Name="CmpDeltaInfo" Foreground="#ADA4BC" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="185"/>
-                </StackPanel>
-                <Grid x:Name="CmpHead" DockPanel.Dock="Top" Margin="8,10,8,2">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="50"/><ColumnDefinition Width="50"/><ColumnDefinition Width="58"/></Grid.ColumnDefinitions>
-                  <TextBlock Grid.Column="1" Text="A" Foreground="#F2709C" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
-                  <TextBlock Grid.Column="2" Text="B" Foreground="#4FD1C5" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right"/>
-                  <TextBlock Grid.Column="3" Text="B vs A" Foreground="#877D98" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                </Grid>
-                <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="CmpTable" AlternationCount="2">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Border x:Name="row" CornerRadius="5" Padding="8,3">
-                        <Grid>
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="50"/><ColumnDefinition Width="50"/><ColumnDefinition Width="58"/></Grid.ColumnDefinitions>
-                          <TextBlock Text="{Binding Name}" Foreground="#C4BBD1" FontSize="12"/>
-                          <TextBlock Grid.Column="1" Text="{Binding A}" Foreground="#EEE8F2" FontSize="12" HorizontalAlignment="Right"/>
-                          <TextBlock Grid.Column="2" Text="{Binding B}" Foreground="#EEE8F2" FontSize="12" HorizontalAlignment="Right"/>
-                          <TextBlock Grid.Column="3" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                        </Grid>
-                      </Border>
-                      <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0"><Setter TargetName="row" Property="Background" Value="#1F1A28"/></DataTrigger>
-                      </DataTemplate.Triggers>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl></ScrollViewer>
-              </DockPanel>
-            </Grid>
-            <StackPanel Grid.Column="2">
-              <Grid x:Name="CmpBSlot" Width="236" Height="133" AllowDrop="True" Background="Transparent">
-                <Border x:Name="CmpBFrame" CornerRadius="6" Background="#241E2E" BorderBrush="#2E2639" BorderThickness="1.5"/>
-                <Border CornerRadius="6" ClipToBounds="True" Cursor="Hand" x:Name="CmpBPicBox" Margin="1.5">
-                  <Image x:Name="CmpBPic" Stretch="UniformToFill"/></Border>
-                <TextBlock x:Name="CmpBEmpty" Text="Drop a build here" FontSize="11" Foreground="#7B7190" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                <Border x:Name="CmpBBadge" Width="26" Height="26" CornerRadius="13" Background="#4FD1C5" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" IsHitTestVisible="False">
-                  <TextBlock Text="B" Foreground="#120F18" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-              </Grid>
-              <TextBlock x:Name="CmpBName" Foreground="#4FD1C5" FontSize="14" FontWeight="Bold" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" MaxWidth="236"/>
-              <TextBlock x:Name="CmpBInfo" Foreground="#A39AB3" FontSize="11" TextWrapping="Wrap"/>
-              <TextBlock x:Name="CmpBFps" Foreground="#EEE8F2" FontSize="22" FontWeight="Bold"/>
-            </StackPanel>
-          </Grid>
-        </TabItem>
-        <TabItem Header="WHAT DIFFERS">
-          <DockPanel>
-            <TextBlock x:Name="SetNote" DockPanel.Dock="Top" Foreground="#C9C0D4" Margin="2,0,0,8" TextWrapping="Wrap"/>
-            <Grid x:Name="SetHead" DockPanel.Dock="Top" Margin="8,0,24,2">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="330"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
-              <TextBlock x:Name="SetHeadA" Grid.Column="1" Foreground="#F2709C" FontSize="10" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock x:Name="SetHeadB" Grid.Column="2" Foreground="#4FD1C5" FontSize="10" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Grid.Column="3" Text="B vs A" Foreground="#877D98" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-            </Grid>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <ItemsControl x:Name="SetTable">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <StackPanel>
-                      <StackPanel Visibility="{Binding HeadVis}" Margin="8,12,8,4">
-                        <TextBlock Text="{Binding Name}" Foreground="#EEE8F2" FontSize="11" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding Sub}" Foreground="#A39AB3" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                      </StackPanel>
-                      <Border Visibility="{Binding RowVis}" CornerRadius="5" Padding="8,3" Margin="0,0,16,1" Background="#1F1A28">
-                        <Grid>
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="330"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
-                          <TextBlock Text="{Binding Name}" Foreground="#C4BBD1" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                          <TextBlock Grid.Column="1" Text="{Binding A}" Foreground="#EEE8F2" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding A}" Margin="0,0,10,0"/>
-                          <TextBlock Grid.Column="2" Text="{Binding B}" Foreground="#EEE8F2" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding B}" Margin="0,0,10,0"/>
-                          <TextBlock Grid.Column="3" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                        </Grid>
-                      </Border>
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </DockPanel>
-        </TabItem>
-        <TabItem Header="EVENTS">
-          <TextBox x:Name="Events" Background="Transparent" BorderThickness="0" Foreground="#C4BBD1" FontFamily="Cascadia Mono, Consolas"
-                   FontSize="12" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
-        </TabItem>
-        <TabItem Header="THIS PC">
-          <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="SysInfo" Foreground="#C9C0D4" TextWrapping="Wrap" Margin="2,4,4,4"/></ScrollViewer>
-        </TabItem>
-        <TabItem Header="SETTINGS CHECK">
-          <DockPanel>
-            <TextBlock x:Name="CheckNote" DockPanel.Dock="Top" Foreground="#C9C0D4" Margin="2,0,0,8" TextWrapping="Wrap"/>
-            <Grid DockPanel.Dock="Top" Margin="8,0,24,2">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="1" Text="ASKED FOR (the test's settings)" Foreground="#877D98" FontSize="10" FontWeight="SemiBold"/>
-              <TextBlock Grid.Column="2" Text="THE GAME'S LOG SAYS" Foreground="#877D98" FontSize="10" FontWeight="SemiBold"/>
-              <TextBlock Grid.Column="3" Text="TOOK EFFECT?" Foreground="#877D98" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-            </Grid>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <ItemsControl x:Name="CheckTable">
-                <ItemsControl.ItemTemplate><DataTemplate>
-                  <Border CornerRadius="5" Padding="8,4" Margin="0,0,16,1" Background="#1F1A28">
-                    <Grid>
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>
-                      <TextBlock Text="{Binding Name}" Foreground="#C4BBD1" FontSize="12"/>
-                      <TextBlock Grid.Column="1" Text="{Binding A}" Foreground="#EEE8F2" FontSize="12" TextWrapping="Wrap" Margin="0,0,10,0"/>
-                      <TextBlock Grid.Column="2" Text="{Binding B}" Foreground="#EEE8F2" FontSize="12" TextWrapping="Wrap" Margin="0,0,10,0"/>
-                      <TextBlock Grid.Column="3" Text="{Binding Diff}" Foreground="{Binding DiffColor}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" TextWrapping="Wrap" TextAlignment="Right"/>
-                    </Grid>
-                  </Border>
-                </DataTemplate></ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </DockPanel>
-        </TabItem>
-        <TabItem Header="COMMUNITY">
-          <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="CommunityBox" Margin="2,0,16,8"/></ScrollViewer>
-        </TabItem>
-      </TabControl>
-     </Grid>
-    </Border>
   </Grid>
 </Window>

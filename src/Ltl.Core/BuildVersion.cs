@@ -15,7 +15,8 @@ namespace Ltl
     {
         // A build folder's name, then its version: the numbers after the first "-" (or "_" or space) that a digit, "v" or
         // "rc" follows. "frontier-rc12.1" is frontier 12.1; "dilih-1.3-rc4" is a release candidate, older than "dilih-1.3";
-        // words after the version make a variant of its own ("larpception-1.2.0-rea-super2" is not a newer "larpception").
+        // "larpsandwich-native-0.1.9" is the older one of "larpsandwich-0.2.0": a build made to run by itself is that build.
+        // Words after the version make a variant of its own ("larpception-1.2.0-rea-super2" is not a newer "larpception").
         static readonly Regex Named = new Regex(@"^(.*?)[-_ ](?:v|rc)?(\d.*)$", RegexOptions.IgnoreCase);
         // (read once per name: a leaderboard compares every build with every other one, on each refresh)
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Tuple<string, int[]>> parsed = new System.Collections.Concurrent.ConcurrentDictionary<string, Tuple<string, int[]>>();
@@ -25,7 +26,7 @@ namespace Ltl
             var m = Named.Match(folder ?? ""); if (!m.Success) return null;
             Func<string, int[]> nums = s => Regex.Matches(s, @"\d+").Cast<Match>().Select(x => int.TryParse(x.Value, out var n) ? n : 0).ToArray();
             var lead = Regex.Match(m.Groups[2].Value, @"^[\d.]+").Value; var rest = m.Groups[2].Value.Substring(lead.Length).Trim('-', '_', '.', ' ');
-            string name = m.Groups[1].Value.ToLowerInvariant(); var v = nums(lead);
+            string name = Regex.Replace(m.Groups[1].Value.ToLowerInvariant(), "(?<=.)[-_ ]native$", ""); var v = nums(lead);
             var rc = Regex.Match(rest, @"^rc\.?(\d+)$", RegexOptions.IgnoreCase);
             if (rc.Success) v = v.Concat(new[] { -1 }).Concat(nums(rc.Groups[1].Value)).ToArray();   // (-1: before the release itself, whose next part is 0)
             else if (rest != "") { name += "-" + Regex.Replace(rest.ToLowerInvariant(), @"\d+", ""); v = v.Concat(nums(rest)).ToArray(); }
@@ -48,6 +49,9 @@ namespace Ltl
         // earliest run's settings file), as each version is tested once it is out. Null when neither is known.
         static readonly Dictionary<string, DateTime?> releasedCache = new Dictionary<string, DateTime?>(StringComparer.OrdinalIgnoreCase);
         static Dictionary<string, DateTime> firstRun; static DateTime firstRunAt;
+        // Works out now what Newer asks of these builds, so the window's own thread need not wait for it: for a build whose folder
+        // is gone it reads the settings file of every run ever made (7 s with 2,300 runs, 24 Dec 2026).
+        internal static void ReadAhead(IEnumerable<string> builds) { var all = builds.Distinct().ToList(); foreach (var a in all) foreach (var b in all) Newer(a, b); }
         public static DateTime? Released(string build)
         {
             if (string.IsNullOrEmpty(build)) return null;
@@ -57,14 +61,14 @@ namespace Ltl
                 DateTime? d = null;
                 try
                 {
-                    var dir = string.IsNullOrEmpty(Lab.Builds) ? null : Path.Combine(Lab.Builds, build);
+                    var dir = string.IsNullOrEmpty(Lab.Builds) ? null : Path.Combine(Lab.Builds, Regex.Replace(build, @" \([^)]*\)$", ""));   // (a second program of a build, BuildProgram: in the same folder)
                     if (dir != null && Directory.Exists(dir))
                     {
                         var exes = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => !Paths.Has(f, @"\target\debug\") && Os.Processes.IsProgram(f)).Take(200).ToList();
                         if (exes.Count > 0) d = exes.Max(f => File.GetLastWriteTimeUtc(f));
                     }
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (d == null)
                 {
                     if (firstRun == null || (DateTime.UtcNow - firstRunAt).TotalMinutes > 5)
@@ -79,7 +83,7 @@ namespace Ltl
                                 var t = File.GetLastWriteTimeUtc(f); if (!firstRun.TryGetValue(b, out var o) || t < o) firstRun[b] = t;
                             }
                         }
-                        catch { }
+                        catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     }
                     if (firstRun.TryGetValue(build, out var fr)) d = fr;
                 }

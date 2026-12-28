@@ -65,12 +65,15 @@ namespace Ltl
                 else { if (!text.Contains(Mark)) return null; next = Without(text); }
                 if (next == text) return null;
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
-                using (var f = new FileStream(file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite)) { var b = new System.Text.UTF8Encoding(false).GetBytes(next); f.SetLength(0); f.Write(b, 0, b.Length); }   // (in place: see the top)
+                using (var f = new FileStream(file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite)) { var utf = new System.Text.UTF8Encoding(false); var b = utf.GetBytes(next);
+                    try { f.Write(b, 0, b.Length); f.SetLength(b.Length); f.Flush(true); }
+                    catch { b = utf.GetBytes(text); f.Position = 0; f.Write(b, 0, b.Length); f.SetLength(b.Length); throw; }   // (a full disk: the person's own shortcuts as they were, in the room they had)
+                }   // (in place: see the top)
                 return null;
             }
             catch (Exception ex) { return "COSMIC's shortcuts file could not be changed: " + ex.Message; }
         }
         // At start: one left behind by a Test Lab that ended without taking it out.
-        public static void LeftOver() { if (!Here) return; try { var file = FileOf(ConfigHome); if (File.Exists(file) && File.ReadAllText(file).Contains(Mark)) { var why = Set(false); Runner.Event(why == null ? "overlay: its key's COSMIC shortcut, left from the last time, taken out" : "overlay: its key's COSMIC shortcut, left from the last time, could not be taken out: " + why); } } catch { } }
+        public static void LeftOver() { if (!Here) return; try { var file = FileOf(ConfigHome); if (File.Exists(file) && File.ReadAllText(file).Contains(Mark)) { var why = Set(false); Runner.Event(why == null ? "overlay: its key's COSMIC shortcut, left from the last time, taken out" : "overlay: its key's COSMIC shortcut, left from the last time, could not be taken out: " + why); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
     }
 }

@@ -16,13 +16,11 @@ namespace Ltl
         internal static void Copy(string source, string destination, string journal)
         {
             var record = Hash(source) + "|" + Path.GetFullPath(destination);
-            File.Copy(source, destination, false);
-            try { File.AppendAllText(journal, record + Environment.NewLine); }
-            catch
-            {
-                Remove(record);
-                throw;
-            }
+            if (File.Exists(destination)) throw new IOException("There already: " + destination);   // (never on the list: it is not the Lab's)
+            // (on the list first: a Lab that is ended in between leaves no file nobody knows of. One that never came is passed over by Remove)
+            File.AppendAllText(journal, record + Environment.NewLine);
+            try { File.Copy(source, destination, false); }
+            catch { if (File.Exists(destination) && new FileInfo(destination).Length < new FileInfo(source).Length) File.Delete(destination); throw; }   // (half of it, on a full disk)
         }
 
         internal static bool Remove(string record)
@@ -30,7 +28,8 @@ namespace Ltl
             int split = record.IndexOf('|');
             var path = record.Substring(split + 1);
             if (!File.Exists(path)) return true;
-            CleanupPlan.CheckPath(path);
+            // (the file itself no link; a build that lies under one is as good as any. What is not ours is told by its contents, below)
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Linked path skipped: " + path);
             if (split < 0)
             {
                 // Older journals only stored paths. Require a match with a known Lab source.

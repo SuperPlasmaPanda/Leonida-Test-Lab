@@ -12,7 +12,7 @@ import json, os, re, shutil, subprocess, sys, time, pathlib, hashlib
 
 root = pathlib.Path(__file__).resolve().parent.parent
 lab, out = (pathlib.Path(p).resolve() for p in sys.argv[1:3])
-opt = dict(zip(sys.argv[3::2], sys.argv[4::2])); screen = opt.get("--screen", ":90"); minutes = float(opt.get("--minutes", 20)); starts = opt.get("--start", "").split(",") if opt.get("--start") else "bench play tab1 tab2 tab3 tab4 add benchmark settings cleanup share pictures tools events thispc how-benchmark bug-form reports report-example".split()
+opt = dict(zip(sys.argv[3::2], sys.argv[4::2])); screen = opt.get("--screen", ":90"); minutes = float(opt.get("--minutes", 20)); starts = opt.get("--start", "").split(",") if opt.get("--start") else "bench play add benchmark settings cleanup share pictures tools events thispc how-benchmark bug-form reports report-example".split()
 program = os.environ.get("LAB_PROGRAM", str(root / "src/Ltl.App.Avalonia/bin/Release/net10.0/leonida-test-lab"))
 x = dict(os.environ, DISPLAY=screen); internal = lab / "Data/Results/Internal"
 box = out / "box"; (box / "work/work").chmod(0o700) if (box / "work/work").exists() else None   # (the kernel leaves it locked)
@@ -92,8 +92,7 @@ def go(path):
     if not app.up(): app.start()
     mouse("key", "Escape"); app.ask("close"); button(words="Back"); start = path[0]
     button("ModePlay" if start == "play" else "ModeBench")
-    if start.startswith("tab"): app.ask("tab", {"index": start[3:]})
-    elif start not in ("bench", "play"): app.ask("open", {"what": start}); time.sleep(.6)
+    if start not in ("bench", "play"): app.ask("open", {"what": start}); time.sleep(.6)
     for step in path[1:]:
         if not press(step): return False
     return True
@@ -132,24 +131,27 @@ def kept_test():
         button("DlgClose"); time.sleep(.5)
     bad = 0; ever = set()
     for turn in (0, -1):   # (the first choice of every row, then the last: whichever stood there, one of the two is a change)
-        before = values(); app.ask("open", {"what": "settings"}); time.sleep(1); rows = {}; keys = []
-        for t in app.things() or []:
-            if t["window"] != "Settings" or not t["enabled"]: continue
-            if t["kind"] == "CheckBox" and t["name"] not in ("AdvMode", "StatsBox", "Reports", "ResultsBox") and "hare" not in t["words"]: keys.append(ident(t))
+        before = values(); app.ask("open", {"what": "settings"}); time.sleep(1); boxes = lines = 0
         # (rows of choices have the same words more than once, "Off Small Detailed": pressed by their place)
         def state(key): return next((t["on"] for t in app.things() or [] if ident(t) == key), None)
-        for key in keys:
-            was = state(key); press(key)
-            if state(key) == was: bad += 1; say(f"WRONG  {told(key)} was pressed and did not change"); (out / f"kept-{turn}-{keys.index(key)}.jpg").write_bytes(look())
-        for t in app.things() or []:   # (asked again: a ticked box can bring more boxes, and the numbers move)
-            if t["window"] == "Settings" and t["kind"] == "RadioButton": rows.setdefault(t["y"], []).append(t)
-        for y in list(rows):
-            rows[y].sort(key=lambda t: t["x"])
-            t = next((q for q in app.things() or [] if q["n"] == rows[y][turn]["n"]), None)
-            if t: app.ask("clickable", {"bring": t["n"]}); time.sleep(.12); t = (app.things() or [])[t["n"]]; mouse("mousemove", t["x"], t["y"], "click", 1); time.sleep(.2)
-        box_ = next((t for t in app.things() or [] if t["name"] == "OverlayKeyBox"), None)
-        if box_: app.ask("clickable", {"bring": box_["n"]}); time.sleep(.12); box_ = app.things()[box_["n"]]; mouse("mousemove", box_["x"], box_["y"], "click", 1, "key", "ctrl+a"); mouse("type", "F8" if turn == 0 else "F9")
-        (out / f"kept-{turn}-chosen.jpg").write_bytes(look()); shut(); mid = values(); d = differ(before, mid); ever |= set(d); say(f"turn {turn}: {len(keys)} boxes, {len(rows)} rows of choices; changed: " + ", ".join(f"{k}: {a} -> {b}" for k, (a, b) in d.items()))
+        for tab in [t["name"] for t in app.things() or [] if t["window"] == "Settings" and t["name"].startswith("Tab")]:
+            button(tab); button("PartsBtn"); rows = {}; keys = []   # (the overlay's parts show after their button)
+            for t in app.things() or []:
+                if t["window"] != "Settings" or not t["enabled"]: continue
+                if t["kind"] == "CheckBox" and t["name"] not in ("StatsBox", "Reports", "Share"): keys.append(ident(t))
+            for key in keys:
+                was = state(key); press(key)
+                if state(key) == was: bad += 1; say(f"WRONG  {told(key)} was pressed and did not change"); (out / f"kept-{turn}-{tab}-{keys.index(key)}.jpg").write_bytes(look())
+            for t in app.things() or []:   # (asked again: a ticked box can bring more boxes, and the numbers move)
+                if t["window"] == "Settings" and t["kind"] == "RadioButton" and not t["name"].startswith("Tab") and t["name"] not in ("StartSmall", "ShowAll", "AdvMode"): rows.setdefault(t["y"], []).append(t)
+            for y in list(rows):
+                rows[y].sort(key=lambda t: t["x"])
+                t = next((q for q in app.things() or [] if q["n"] == rows[y][turn]["n"]), None)
+                if t: app.ask("clickable", {"bring": t["n"]}); time.sleep(.12); t = (app.things() or [])[t["n"]]; mouse("mousemove", t["x"], t["y"], "click", 1); time.sleep(.2)
+            box_ = next((t for t in app.things() or [] if t["name"] == "OverlayKeyBox"), None)
+            if box_: app.ask("clickable", {"bring": box_["n"]}); time.sleep(.12); box_ = app.things()[box_["n"]]; mouse("mousemove", box_["x"], box_["y"], "click", 1, "key", "ctrl+a"); mouse("type", "F8" if turn == 0 else "F9")
+            (out / f"kept-{turn}-{tab}.jpg").write_bytes(look()); boxes += len(keys); lines += len(rows)
+        shut(); mid = values(); d = differ(before, mid); ever |= set(d); say(f"turn {turn}: {boxes} boxes, {lines} rows of choices; changed: " + ", ".join(f"{k}: {a} -> {b}" for k, (a, b) in d.items()))
         wid = subprocess.run([os.environ.get("XDOTOOL", "xdotool"), "search", "--name", "^Leonida Test Lab$"], env=x, capture_output=True, text=True).stdout.split()
         if wid: mouse("windowsize", wid[-1], 1500 + 90 * turn, 980 + 40 * turn); time.sleep(.6)
         button("WinClose"); time.sleep(2)
@@ -158,7 +160,7 @@ def kept_test():
         app.ask("open", {"what": "settings"}); time.sleep(1); (out / f"kept-{turn}-shown.jpg").write_bytes(look()); shut(); lost = differ(size, values())
         if lost: bad += 1; say("WRONG  the settings window showed something else than was saved: " + str(lost))
         else: say("ok     the settings window shows every saved choice after a restart")
-    want = "DefaultRuns AbRounds TimedSeconds WarmUp BusyCheck Compile SkipIntros MinPlay RestorePlay Overlay BenchOverlay OverlayHide OverlayKey DoneFlash DoneSound WindowPlace".split()
+    want = "DefaultRuns AbRounds TimedSeconds WarmUp BusyCheck Compile StraightIn MinPlay RestorePlay Overlay BenchOverlay OverlayHide OverlayKey DoneFlash DoneSound WindowPlace".split()
     for k in want:
         if k not in ever: bad += 1; say(f"WRONG  {k} was never changed")
     say(f"kept: {len(ever)} settings changed and read back, {bad} wrong"); return bad
@@ -208,7 +210,7 @@ def compare_test():
     def press_on(t): mouse("mousemove", t["x"], t["y"], "click", 1); time.sleep(.8)
     def titled(words): return next((t for t in app.things() or [] if words in t["words"]), None)
     def windows(): return subprocess.run(["xwininfo", "-root", "-tree"], env=x, capture_output=True, text=True).stdout.count('": ("')
-    start_errors = len(errors()); button("ModeBench"); time.sleep(1); press_on(titled("Deck spin")); time.sleep(3); shown[0] = look()
+    start_errors = len(errors()); button("ModeBench"); time.sleep(1); press_on(titled("Separate tests")); time.sleep(3); shown[0] = look()
     def rows(): return [t for t in app.things() or [] if re.match(r"^\d+ ", t["words"]) and t["width"] > 600]
     r = rows(); say(f"rows: {[t['words'][:40] for t in r]}")
     if len(r) < 2: say("WRONG  no two rows to compare"); return 1

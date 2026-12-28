@@ -41,8 +41,8 @@ namespace Ltl
                 {
                     // every key a queue file may have, with the first of these values that is taken. (Keys only an old run can have, too)
                     var head = new[] { label, "REPO=" + build };
-                    var kept = QueueCheck.Known.Where(k => k != "REPO" && k != "GET").Select(k => new[] { "1", "user", "series-x" }.Select(v => k + "=" + v).FirstOrDefault(l => RunTools.ToolKey.IsMatch(l) || QueueCheck.Problems(head.Append(l).ToList()).Count == 0)).ToList();
-                    Must(!kept.Contains(null), "no value found for a key"); kept.AddRange(Engine.Prefixes.Select(p => p + "FRAME_RATE=60"));
+                    var kept = QueueCheck.Known.Where(k => k != "REPO" && k != "GET" && k != "ADDON" && k != "TRIAL_STOP").Select(k => new[] { "1", "user", "series-x", "keep", "now" }.Select(v => k + "=" + v).FirstOrDefault(l => RunTools.ToolKey.IsMatch(l) || QueueCheck.Problems(head.Append(l).ToList()).Count == 0)).ToList();
+                    Must(!kept.Contains(null), "no value found for a key"); var addon = Path.Combine(build, "addon.dll"); File.WriteAllText(addon, "x"); kept.AddRange(new[] { "ADDON=" + addon, "TRIAL_STOP=1" }); kept.AddRange(Engine.Prefixes.Select(p => p + "FRAME_RATE=60"));
                     var sets = new List<string> { "" };
                     foreach (var part in new[] { "Tracy", "Deep", RunTools.Recorder, "PIX", "RGP" }) sets.AddRange(sets.Select(s => RunTools.SetName(new[] { s, part })).ToList());
                     foreach (var set in sets)

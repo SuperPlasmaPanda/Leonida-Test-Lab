@@ -194,7 +194,7 @@ int TakeChunk(Dev* d)
 struct Chunk { int idx; uint32_t used; };
 struct Rec   // (kept until its stamps are read and, where the game may send it again, until it is recorded anew)
 {
-    Dev* d; bool compute = false, again = false; std::atomic<bool> sent{false}; std::vector<Chunk> chunks; std::vector<uint32_t> marks, phases;   // mark i: the work from stamp i to i+1, recorded in phases[i]
+    Dev* d; uint64_t frame = 0; bool compute = false, again = false; std::atomic<bool> sent{false}; std::vector<Chunk> chunks; std::vector<uint32_t> marks, phases;   // mark i: the work from stamp i to i+1, recorded in phases[i]
     ~Rec() { for (auto& c : chunks) d->chunkBusy[c.idx].store(0); }
 };
 struct Cmd
@@ -219,7 +219,7 @@ Cmd* CmdOf(VkCommandBuffer c)
 void Stamp(Cmd* m, uint32_t key)
 {
     Rec* r = m->rec.get(); if (!r || m->quiet) return; const uint32_t phase = g_phaseNow ? g_phaseNow() : NONE; if (m->key == key && m->phase == phase) return;
-    if (r->chunks.empty() || r->chunks.back().used >= CHUNK)
+    if (r->chunks.empty() || r->chunks.back().used >= (key == END ? CHUNK : CHUNK - 1))   // (the last place is the end's: without it the last kind's time would be lost)
     {
         if (r->chunks.size() >= (r->again ? 1u : 8u)) return;   // (a very long one: the rest is the last kind's)
         int c = TakeChunk(m->d); if (c < 0) return;
@@ -303,7 +303,7 @@ void Presented()
     uint64_t f = g_frame.fetch_add(1) + 1; double t = NowMs(), ms;
     {
         std::lock_guard<std::mutex> l(g_sumsLock);
-        ms = g_lastPresent > 0 ? t - g_lastPresent : 0; g_lastPresent = t; g_sums.presents++; if (g_sampled.load(std::memory_order_relaxed)) g_sums.sampled++;
+        ms = g_lastPresent > 0 ? t - g_lastPresent : 0; g_lastPresent = t; g_sums.presents++;
         if (ms > 0) { g_sums.frameMsSum += ms; g_sums.intervals++; g_sums.frameMsMax = std::max(g_sums.frameMsMax, ms); }
     }
     FrameEnded(ms); g_sampled.store(f % SAMPLE_EVERY == 0, std::memory_order_relaxed);
@@ -321,6 +321,9 @@ void Land(Dev* d)
         std::vector<uint64_t> t; bool whole = true; for (auto& c : r->chunks) { size_t at = t.size(); t.resize(at + c.used); whole &= !d->GetQueryPoolResults(d->it, d->pool, (uint32_t)c.idx * CHUNK, c.used, c.used * 8ull, &t[at], 8, VK_QUERY_RESULT_64_BIT); }   // (whole: not sent again by the game just now, which begins its stamps anew: some would be 0)
         // Compute is named by the draws it follows on its queue (work lands in the order the queue ran it): the same in every build, where its programs are not.
         std::string& last = d->lastDraw[queue]; std::lock_guard<std::mutex> l(g_sumsLock);
+        // (a timed frame counts once its work is read back, some frames later: counted as it was shown, a reading could hold the frame
+        //  without its work and the next one the work without its frame)
+        static uint64_t newest = 0; if (whole && t.size() >= 2 && r->frame > newest) { newest = r->frame; g_sums.sampled++; }
         for (size_t i = 0; whole && i + 1 < t.size() && i < r->marks.size(); i++)
         {
             if (t[i + 1] < t[i]) continue; double ms = (double)(t[i + 1] - t[i]) * d->period / 1e6; uint32_t k = r->marks[i];
@@ -383,7 +386,7 @@ CALL(VkResult, BeginCommandBuffer, VkCommandBuffer c, const VkCommandBufferBegin
     }
     if (d->stamps && g_level.load(std::memory_order_relaxed) == 2 && g_sampled.load(std::memory_order_relaxed))
     {
-        m->rec = std::make_shared<Rec>(); m->rec->d = d; m->rec->compute = m->compute; m->rec->again = !(i->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT); g_stamped.fetch_add(1, std::memory_order_relaxed);
+        m->rec = std::make_shared<Rec>(); m->rec->d = d; m->rec->frame = g_frame.load(std::memory_order_relaxed) + 1; m->rec->compute = m->compute; m->rec->again = !(i->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT); g_stamped.fetch_add(1, std::memory_order_relaxed);
         Stamp(m, g_keyStart); if (m->rec->chunks.empty()) m->rec.reset();   // (no room for its stamps: it goes untimed as a whole. Later, inside a pass, fresh stamps could not be made ready)
     }
     return r;
@@ -547,7 +550,7 @@ CALL(VkResult, AllocateMemory, VkDevice it, const VkMemoryAllocateInfo* i, const
 {
     Dev* d = DevOf(it); VkResult r = d->AllocateMemory(it, i, a, o); if (r) return r;
     bool cpu = i->memoryTypeIndex < d->memory.memoryTypeCount && !(d->memory.memoryTypes[i->memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    { Changing l(g_thingsLock); g_memory[*o] = { i->allocationSize, cpu }; } if (!cpu) g_poolBytes += (int64_t)i->allocationSize; Add(&Counts::madeBytes, i->allocationSize); return r;
+    { Changing l(g_thingsLock); g_memory[*o] = { i->allocationSize, cpu }; } if (!cpu) { g_poolBytes += (int64_t)i->allocationSize; Add(&Counts::madeBytes, i->allocationSize); } return r;
 }
 CALL(void, FreeMemory, VkDevice it, VkDeviceMemory m, const VkAllocationCallbacks* a)
 {
@@ -674,8 +677,13 @@ struct Plot { std::string n; float a, b, c; };
 void Publish(double elapsed)
 {
     Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); }
-    // (timed: none among so few frames: the work read back is that of an earlier one)
-    double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : frames / SAMPLE_EVERY, secs = elapsed / 1000.0;
+    if (!s.sampled)   // (the rest of an earlier frame's work: it goes with the next timed one)
+    {
+        std::lock_guard<std::mutex> l(g_sumsLock);
+        auto over = [](auto& from, auto& into) { for (auto& [k, a] : from) { auto& to = into[k]; to.ms += a.ms; to.n += a.n; to.longest = std::max(to.longest, a.longest); } from.clear(); };
+        over(s.works, g_sums.works); for (int q = 0; q < 2; q++) over(s.phases[q], g_sums.phases[q]);
+    }
+    double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : 1, secs = elapsed / 1000.0;
     std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end()); std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; }); if (w.size() > 512) w.resize(512);
     std::vector<Plot> p; auto us = [&](std::atomic<uint64_t> Counts::* m) { return (double)Take(g_pd, m) / 1000.0; };
     double pipes = (double)Take(g_pd, &Counts::pipelines), pipeMs = us(&Counts::pipelineUs), made = (double)Take(g_pd, &Counts::madeBytes), waitMs = us(&Counts::waitUs), subMs = us(&Counts::submitUs), otherMs = us(&Counts::otherWaitUs), presMs = us(&Counts::presentUs), rays = (double)Take(g_pd, &Counts::rays), builds = (double)Take(g_pd, &Counts::builds);
@@ -756,7 +764,7 @@ bool InstOf(const void* h, Inst& out) { std::lock_guard<std::mutex> l(g_instLock
 CALL(VkResult, CreateInstance, const VkInstanceCreateInfo* i, const VkAllocationCallbacks* a, VkInstance* out)
 {
     auto* link = (VkLayerInstanceCreateInfo*)i->pNext; while (link && !(link->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && link->function == VK_LAYER_LINK_INFO)) link = (VkLayerInstanceCreateInfo*)link->pNext;
-    if (!link) return VK_ERROR_INITIALIZATION_FAILED; auto next = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext;
+    if (!link) return VK_ERROR_INITIALIZATION_FAILED; auto next = link->u.pLayerInfo->pfnNextGetInstanceProcAddr; link->u.pLayerInfo = link->u.pLayerInfo->pNext; auto* below = link->u.pLayerInfo;
     // (LTL_LABELS=1, when the Lab reads the card in detail: debug labels are turned on for the game, so a build that names its
     //  passes only where it can may name them. Nothing else changes: the game is told nothing it did not ask.)
     bool labels = false; for (uint32_t k = 0; k < i->enabledExtensionCount; k++) if (!strcmp(i->ppEnabledExtensionNames[k], VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) labels = true;
@@ -764,7 +772,7 @@ CALL(VkResult, CreateInstance, const VkInstanceCreateInfo* i, const VkAllocation
     const char* want = getenv("LTL_LABELS"); bool added = !labels && want && *want == '1';
     if (added) { names.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME); mine.enabledExtensionCount = (uint32_t)names.size(); mine.ppEnabledExtensionNames = names.data(); }
     VkResult r = ((PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance"))(added ? &mine : i, a, out);
-    if (r && added) { added = false; r = ((PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance"))(i, a, out); }
+    if (r && added) { added = false; link->u.pLayerInfo = below; r = ((PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance"))(i, a, out); }
     if (r) return r; static std::once_flag once; std::call_once(once, Start);
     if (added) { Log("debug labels turned on for the game"); labels = true; }
     Log(labels ? "the game can name its work (it turned on debug labels)" : "the game does not name its work (no debug labels): its work is told by kind");

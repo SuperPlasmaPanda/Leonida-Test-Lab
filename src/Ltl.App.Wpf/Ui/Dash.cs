@@ -121,7 +121,7 @@ namespace Ltl
                 {
                     c = new Cond();
                     var rj = System.IO.Path.Combine(dir, "run.json"); string exe = "";
-                    if (File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); c.Driver = Json.At(Json.At(j, "pc"), "gpu_driver") as string; c.Power = (Json.At(Json.At(j, "windows"), "power_plan") ?? Json.At(Json.At(j, "pc"), "power_plan")) as string; exe = System.IO.Path.GetFileNameWithoutExtension(Json.At(j, "exe") as string ?? ""); }
+                    if (File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); c.Driver = Json.At(Json.At(j, "pc"), "gpu_driver") as string; c.Power = (Json.At(Json.At(j, "windows"), "power_plan") ?? Json.At(Json.At(j, "pc"), "power_plan")) as string; exe = System.IO.Path.GetFileNameWithoutExtension(U.Leaf(Json.At(j, "exe") as string ?? "")); }
                     var nv = Data.CardCsvIn(dir); var t = NvCol(nv, "temperature.gpu"); var k = NvCol(nv, "clocks.current.graphics");
                     if (t.Count > 0) { c.TempV = t.Average(); c.Temp = c.TempV.Value.ToString("0", U.Inv) + " °C"; }
                     if (k.Count > 0) { c.ClockV = k.Average(); c.Clock = c.ClockV.Value.ToString("0", U.Inv) + " MHz"; }
@@ -136,23 +136,23 @@ namespace Ltl
                     }
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (Data.Done(label)) lock (condCache) condCache[label] = c;   // (kept once the run is finished: before that its results folder may not be written)
             return c;
         }
 
         // ---------- the tools under the leaderboard ----------
-        List<BuildLine> benchLines = new List<BuildLine>(), foundLines = new List<BuildLine>();   // (every build of the board, and those the search leaves)
-        BoardRow DashPick() => cmp[0] ?? foundLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
+        List<BuildLine> benchLines = new List<BuildLine>(), foundLines = new List<BuildLine>();   // (every build of the board, and those the search leaves, both by their places)
+        BoardRow DashPick() => cmp[0] ?? foundLines.FirstOrDefault()?.Best;
         UIElement Dashboard()
         {
-            var sel = DashPick(); var first = benchLines.OrderByDescending(x => x.Fps).FirstOrDefault()?.Best;
+            var sel = DashPick(); var first = First;
             if (sel == null) return new Border();
             var selRun = MiddleRun(sel); if (selRun == null) return new Border();   // (a setup with no timed run yet)
-            var refRun = first != null && first.Build != sel.Build ? MiddleRun(first) : null;
-            var who = U.Pretty(sel.Build)[0];
+            var refRun = first != null && first.Line != sel.Line ? MiddleRun(first) : null;
+            var all = benchLines.Select(l => l.Best).ToList(); var who = NameAmong(sel, all);
             var panels = new List<Tuple<FrameworkElement, bool>>();   // (panel, full width)
-            panels.Add(Tuple.Create(Panel("Frame times · " + who + (refRun != null ? "  vs #1" : ""), FrameTimesTool(selRun, refRun, first)), true));
+            panels.Add(Tuple.Create(Panel("Frame times · " + who + (refRun != null ? "  vs #1" : ""), FrameTimesTool(selRun, who, refRun, first == null ? null : NameAmong(first, all))), true));
             panels.Add(Tuple.Create(Panel("What holds it back · " + who, BottleneckTool(selRun)), false));
             panels.Add(Tuple.Create(Panel("Memory · " + who, MemoryTool(selRun)), false));
             panels.Add(Tuple.Create(Panel("Fast or smooth", TradeOff()), false));
@@ -194,12 +194,31 @@ namespace Ltl
             var t = Caps(title); t.Margin = new Thickness(0, 0, 0, 8); sp.Children.Add(t); sp.Children.Add(body);
             return sp;
         }
-        UIElement FrameTimesTool(string sel, string refRun, BoardRow first)
+        UIElement FrameTimesTool(string sel, string who, string refRun, string first)
         {
             if (sel == null) return Tx("No frame times for this build.", 13, Txt3C);
-            var runs = new List<Tuple<string, string, string>> { Tuple.Create(sel, cmp[0] != null ? ColA : AccC, U.Pretty(runInfo.TryGetValue(sel, out var si) ? si.Build : Report.BuildName(sel))[0]) };
-            if (refRun != null) runs.Add(Tuple.Create(refRun, "#8A8199", "#1 " + U.Pretty(first.Build)[0]));
+            var runs = new List<Tuple<string, string, string>> { Tuple.Create(sel, cmp[0] != null ? ColA : AccC, who) };
+            if (refRun != null) runs.Add(Tuple.Create(refRun, "#8A8199", "#1 " + first));
             return FrameChart(runs, Math.Max(220, Math.Min(320, (win.ActualHeight - 300) / 3)), true, true);
+        }
+        // Where each dot's name goes: beside it, above or under it, else a little farther (a thin line leads there); never on another name or
+        // a dot, nor out of the picture. Null: no room. Marked ones choose first.
+        internal static Rect?[] NameSpots(IReadOnlyList<Rect> dots, IReadOnlyList<double> widths, IReadOnlyList<bool> marked, Rect room, Rect taken)
+        {
+            const double high = 13; var spots = new Rect?[dots.Count]; var used = new List<Rect> { taken };
+            foreach (var i in Enumerable.Range(0, dots.Count).OrderByDescending(i => marked[i]))
+            {
+                var d = dots[i]; double wide = widths[i], cx = d.X + d.Width / 2, mid = d.Y + d.Height / 2 - high / 2, right = d.Right + 3, before = d.X - 3 - wide;
+                var tries = new List<(double X, double Y)> { (right, mid), (before, mid), (cx - wide / 2, d.Y - high - 1), (cx - wide / 2, d.Bottom + 1) };
+                for (double far = high; far <= high * 5; far += high) tries.AddRange(new[] { (right, mid - far), (right, mid + far), (before, mid - far), (before, mid + far) });
+                foreach (var (x, y) in tries)
+                {
+                    var at = new Rect(x, y, wide, high); if (at.Left < room.Left || at.Right > room.Right || at.Top < room.Top || at.Bottom > room.Bottom) continue;
+                    if (used.Any(u => u.IntersectsWith(at)) || dots.Any(o => o.IntersectsWith(at))) continue;
+                    spots[i] = at; used.Add(at); break;
+                }
+            }
+            return spots;
         }
         // every build: fps across, 1% low up; dot size: VRAM; A and B in their colours
         UIElement TradeOff()
@@ -217,19 +236,26 @@ namespace Ltl
                 foreach (var t in NiceTicks(xLo, xHi, 5)) { var x = X(t); if (x < x0 + 6 || x > w - 16) continue; var lb = Tx(t.ToString("0", U.Inv), 11, Txt3C); Canvas.SetLeft(lb, x - 6); Canvas.SetTop(lb, ph + 3); cv.Children.Add(lb); }
                 var ax = Tx("fps →", 11, Txt3C); Canvas.SetLeft(ax, w - 40); Canvas.SetTop(ax, ph + 3); cv.Children.Add(ax);
                 var ay = Tx("1% low ↑", 11, Txt3C); Canvas.SetLeft(ay, x0 + 4); Canvas.SetTop(ay, 0); cv.Children.Add(ay);
-                var used = new List<Rect>(); var vr = pts.Select(p => p.Vram).Where(v => v != null).Select(v => v.Value).ToList(); double vLo = vr.Count > 0 ? vr.Min() : 0, vHi = vr.Count > 0 ? vr.Max() : 1;
+                var dots = new List<Rect>(); var names = new List<(TextBlock Text, bool Marked)>(); var all = pts.Select(p => p.Best).ToList(); var vr = pts.Select(p => p.Vram).Where(v => v != null).Select(v => v.Value).ToList(); double vLo = vr.Count > 0 ? vr.Min() : 0, vHi = vr.Count > 0 ? vr.Max() : 1;
                 foreach (var p in pts.OrderBy(p => Same(cmp[0], p.Best) || Same(cmp[1], p.Best) ? 1 : 0))
                 {
                     bool a = p.Setups.Any(s => Same(cmp[0], s)), b = p.Setups.Any(s => Same(cmp[1], s));
                     double size = p.Vram != null && vHi > vLo ? 8 + 10 * (p.Vram.Value - vLo) / (vHi - vLo) : 10;
                     var col = a ? ColA : b ? ColB : p.Rank == 1 ? AccC : "#8A8199";
                     var e = new Ellipse { Width = size, Height = size, Fill = Brush(col), Opacity = a || b || p.Rank == 1 ? 1 : 0.75, Stroke = Brush(BgC), StrokeThickness = 1, Cursor = Cursors.Hand,
-                        ToolTip = $"{U.Pretty(p.Build)[0]}: {p.Fps:0.0} fps, 1% low {p.Low:0.0}" + (p.Vram != null ? $", VRAM {p.Vram:0.0} GB" : "") + "\nClick: mark it A" };
+                        ToolTip = $"{NameAmong(p.Best, all, true, true)}: {p.Fps:0.0} fps, 1% low {p.Low:0.0}" + (p.Vram != null ? $", VRAM {p.Vram:0.0} GB" : "") + (p.Best.Older ? "\n" + LockedTip(p.Best.Spin) : "") + "\n" + (a || b ? "Click: take the mark off" : cmp[0] == null ? "Click: mark it A" : "Click: mark it B") };
                     var bb = p.Best; e.MouseLeftButtonUp += (s, ev) => { ToggleRow(bb); benchSig = null; ShowBench(); };
                     Canvas.SetLeft(e, X(p.Fps) - size / 2); Canvas.SetTop(e, Y(p.Low) - size / 2); cv.Children.Add(e);
-                    var nm = Tx(U.Pretty(p.Build)[0], 11, a ? ColA : b ? ColB : Txt2C); nm.IsHitTestVisible = false; nm.Measure(new Size(300, 30));
-                    var rr = new Rect(X(p.Fps) + size / 2 + 3, Y(p.Low) - 8, nm.DesiredSize.Width, 14); for (int k = 0; k < 6 && used.Any(u => u.IntersectsWith(rr)); k++) rr = new Rect(rr.X, rr.Y + 13, rr.Width, rr.Height); used.Add(rr);
-                    Canvas.SetLeft(nm, rr.X); Canvas.SetTop(nm, rr.Y); cv.Children.Add(nm);
+                    var nm = Tx(NameAmong(p.Best, all), 11, a ? ColA : b ? ColB : Txt2C); nm.IsHitTestVisible = false; nm.Measure(new Size(300, 30));
+                    dots.Add(new Rect(X(p.Fps) - size / 2, Y(p.Low) - size / 2, size, size)); names.Add((nm, a || b));
+                }
+                var spots = NameSpots(dots, names.Select(n => n.Text.DesiredSize.Width).ToList(), names.Select(n => n.Marked).ToList(), new Rect(x0, 0, w - x0, ph), new Rect(x0, 0, 60, 15));
+                for (int i = 0; i < names.Count; i++)
+                {
+                    if (spots[i] is not Rect at) continue;   // (no room: its tooltip has the name)
+                    double cx = dots[i].X + dots[i].Width / 2, cy = dots[i].Y + dots[i].Height / 2, ex = Math.Max(at.Left, Math.Min(cx, at.Right)), ey = Math.Max(at.Top, Math.Min(cy, at.Bottom));
+                    if (Math.Abs(cy - (at.Y + at.Height / 2)) > dots[i].Height / 2 + 9) cv.Children.Add(new Line { X1 = cx, Y1 = cy, X2 = ex, Y2 = ey, Stroke = Brush(Txt3C), StrokeThickness = 1, Opacity = 0.6, IsHitTestVisible = false });
+                    Canvas.SetLeft(names[i].Text, at.X); Canvas.SetTop(names[i].Text, at.Y - 1); cv.Children.Add(names[i].Text);
                 }
             };
             cv.SizeChanged += (s, e) => draw(); cv.Loaded += (s, e) => draw();
@@ -279,7 +305,7 @@ namespace Ltl
         }
         UIElement MemoryTool(string sel)
         {
-            var m = MemOf(sel); if (m == null || m.T.Count < 2) return Tx("No memory counters for this run.", 13, Txt3C);
+            var m = MemOf(sel); if (m == null || m.T.Count < 2) return Tx(OrReading("No memory counters for this run."), 13, Txt3C);
             double t0 = m.T[0]; Func<List<double>, List<Point>> pts = v => v.Select((y, i) => new Point(m.T[i] - t0, y)).ToList();
             var series = new List<Tuple<List<Point>, string, bool, string>>
             {
@@ -295,7 +321,7 @@ namespace Ltl
         }
         UIElement BottleneckTool(string sel)
         {
-            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx($"No GPU busy time for this run ({SystemWords.Of(sel).Timer}'s GPU columns are missing).", 13, Txt3C);
+            var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx(OrReading($"No GPU busy time for this run ({SystemWords.Of(sel).Timer}'s GPU columns are missing)."), 13, Txt3C);
             var sp = new StackPanel();
             var line = new TextBlock { FontSize = 13, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
             line.Inlines.Add(new Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
@@ -318,25 +344,31 @@ namespace Ltl
             }
             return sp;
         }
-        readonly Dictionary<string, DateTime> startCache = new Dictionary<string, DateTime>();
-        DateTime StartedOf(string label)
+        // When a test was made. (its files can be younger: analysed again, or copied from another system)
+        static readonly Dictionary<string, DateTime> startCache = new Dictionary<string, DateTime>();
+        static DateTime StartedOf(string label)
         {
             lock (startCache) if (startCache.TryGetValue(label, out var c)) return c;
             var t = DateTime.MinValue;
-            try { var d = Report.RunDir(label); var rj = d == null ? null : System.IO.Path.Combine(d, "run.json"); if (rj != null && File.Exists(rj) && Json.At(Json.Parse(U.Read(rj)), "started") is string s && DateTime.TryParse(s, U.Inv, DateTimeStyles.AssumeLocal, out var v)) t = v; } catch { }
+            try { var d = Report.RunDir(label); var rj = d == null ? null : System.IO.Path.Combine(d, "run.json"); if (rj != null && File.Exists(rj) && Json.At(Json.Parse(U.Read(rj)), "started") is string s && DateTime.TryParse(s, U.Inv, DateTimeStyles.AssumeLocal, out var v)) t = v; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (t == DateTime.MinValue) t = FileTime(label);
             lock (startCache) startCache[label] = t; return t;
         }
         // each build family's tests over time (fps of each timed test)
-        UIElement ProgressTool()
+        UIElement ProgressTool() => ProgressChart(BoardRows());
+        // The family a build's tests are drawn with: its first word. What is another game or another test has a line of its own: a second
+        // program, path tracing, the other system (only named so where there are both), the older version of the test.
+        static string FamilyOf(BoardRow r, bool systems) => U.Pretty(r.Build)[0].Split(' ')[0] + Regex.Match(r.Build, @" \([^)]*\)$").Value + (systems ? SystemSaid(r) : "") + (r.Older ? ", older test" : "");
+        UIElement ProgressChart(IEnumerable<BoardRow> of)
         {
             var palette = new[] { AccC, ColB, ColA, "#C6A7FF", "#FFD24A", "#7FB2FF", "#9BE37A", "#FF9F9F" };
             var fam = new Dictionary<string, List<Point>>(); DateTime t0 = DateTime.MaxValue;
-            foreach (var r in BoardRows().Where(x => !x.Archived))
+            var rows = of.Where(x => !x.Archived).ToList(); bool systems = rows.Select(r => RunTools.OnLinux(r.Tools)).Distinct().Count() > 1;
+            foreach (var r in rows)
                 foreach (var l in Timed(r))
                 {
                     if (!runInfo.TryGetValue(l, out var ri) || ri.Fps <= 0) continue; var t = StartedOf(l); if (t == DateTime.MinValue) continue;
-                    var name = U.Pretty(r.Build)[0].Split(' ')[0]; if (!fam.TryGetValue(name, out var list)) fam[name] = list = new List<Point>();
+                    var name = FamilyOf(r, systems); if (!fam.TryGetValue(name, out var list)) fam[name] = list = new List<Point>();
                     list.Add(new Point(t.ToOADate(), ri.Fps)); if (t < t0) t0 = t;
                 }
             if (fam.Count == 0) return Tx("Nothing timed yet.", 13, Txt3C);
@@ -348,7 +380,7 @@ namespace Ltl
         static string ProgramOf(string other) => Regex.Replace(other, @" [\d.]+%$", "");   // ("Steam Client 4%": all of its name, not its first word)
         UIElement ConditionsTool(string sel, string first, bool isFirst)
         {
-            var c = CondOf(sel); if (c == null) return Tx("No record of this run's conditions.", 13, Txt3C);
+            var c = CondOf(sel); if (c == null) return Tx(OrReading("No record of this run's conditions."), 13, Txt3C);
             var r = isFirst ? null : CondOf(first);
             var wrap = new WrapPanel();
             Action<string, string, bool, string> item = (cap, val, differs, tip) =>
@@ -356,6 +388,16 @@ namespace Ltl
                 var s = new StackPanel { Margin = new Thickness(0, 0, 28, 8), ToolTip = tip }; s.Children.Add(Caps(cap));
                 var v = Tx((differs ? "⚠ " : "") + (val ?? "–"), 13, differs ? WarnC : TxtC); v.TextTrimming = TextTrimming.None; v.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(v); wrap.Children.Add(s);
             };
+            if (runInfo.TryGetValue(sel, out var timed) && timed.Spin.Seconds > 0)
+            {
+                int? other = r != null && runInfo.TryGetValue(first, out var ft) && ft.Spin.Seconds > 0 ? ft.Spin.Seconds : (int?)null;
+                item("Timed for", timed.Spin.Seconds + " s", other != null && other != timed.Spin.Seconds, LengthTip(timed.Spin.Seconds) + (other != null ? $"\n#1: {other} s" : ""));
+            }
+            if (timed != null)
+            {
+                string version(Row x) => x.Spin.Age == 0 ? "the same every run" : "older version" + (x.Spin.MayBlur ? "" : ", no motion blur"); var one = r != null && runInfo.TryGetValue(first, out var fv) ? fv : null;
+                item("Test", version(timed), one != null && one.Spin.Age != timed.Spin.Age, LockedTip(timed.Spin) + (one != null ? "\n#1: " + version(one) : ""));
+            }
             item("GPU driver", c.Driver, r != null && r.Driver != null && c.Driver != r.Driver, r != null ? "#1 ran on " + (r.Driver ?? "?") : null);
             item("GPU temp", c.Temp, r != null && c.TempV != null && r.TempV != null && Math.Abs(c.TempV.Value - r.TempV.Value) > 5, r != null ? "#1: " + (r.Temp ?? "?") + " (a hotter card may clock lower)" : "Average while timed");
             item("GPU clock", c.Clock, r != null && c.ClockV != null && r.ClockV > 0 && Math.Abs(c.ClockV.Value - r.ClockV.Value) / r.ClockV.Value > 0.03, r != null ? "#1: " + (r.Clock ?? "?") : "Average while timed");
@@ -384,15 +426,15 @@ namespace Ltl
             var sp = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
             var q = Lab.QueueFiles(Lab.Queue).OrderBy(f => f, StringComparer.Ordinal).ToList();
             var paused = Directory.Exists(Lab.Paused) ? Directory.GetFiles(Lab.Paused, "*.txt").OrderBy(f => f, StringComparer.Ordinal).ToList() : new List<string>();
-            var files = q.Count > 0 ? q : paused; bool isPaused = q.Count == 0 && paused.Count > 0;
+            var files = q.Count > 0 ? q : paused; bool isPaused = q.Count == 0 && paused.Count > 0, needStart = Runner.NeedsAdmin && q.Count > 0;
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             if (files.Count > 0)
             {
-                var pb = Flat(isPaused ? "Resume" : "Pause", isPaused ? "" : "", () => { E<Button>("BtnPause").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); benchSig = null; }, isPaused ? "Start the tests that are waiting" : "The run going on finishes; the next waits");
+                var pb = Flat(isPaused ? "Resume" : needStart ? "Start tests" : "Pause", isPaused ? "" : "", () => { E<Button>("BtnPause").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); benchSig = null; }, isPaused ? "Start the tests that are waiting" : needStart ? "Start the waiting tests (Windows asks for its permission)" : "The run going on finishes; the next waits");
                 pb.Height = 26; pb.Margin = new Thickness(0); DockPanel.SetDock(pb, Dock.Right); head.Children.Add(pb);
             }
             head.Children.Add(Tx("Queue", 13, TxtC, FontWeights.SemiBold));
-            if (files.Count > 0) { var n = Tx($"  {files.Count} · ~ {Math.Round(files.Count * 3.0)} min" + (isPaused ? " · paused" : ""), 13, isPaused ? WarnC : Txt3C); head.Children.Add(n); }
+            if (files.Count > 0) { var n = Tx($"  {files.Count} · ~ {Math.Round(SpinLength.Minutes(files))} min" + (isPaused ? " · paused" : ""), 13, isPaused ? WarnC : Txt3C); head.Children.Add(n); }
             sp.Children.Add(head);
             if (files.Count == 0) { sp.Children.Add(Tx("Nothing queued.", 11, Txt3C)); return sp; }
             var list = new StackPanel(); sp.Children.Add(list); Border dragging = null;
@@ -402,9 +444,9 @@ namespace Ltl
                 var l = U.Lines(f); var name = l.Length > 0 ? l[0].Trim('﻿') : System.IO.Path.GetFileNameWithoutExtension(f); var why = l.Skip(1).FirstOrDefault(x => x.StartsWith("WHY=")); i++;
                 var g = new DockPanel { Height = 34 };
                 var rm = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Take it out of the queue", Width = 24, Child = new TextBlock { Text = "", FontFamily = LabFont.Icons, FontSize = 10, Foreground = Brush(Txt3C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-                var file = f; rm.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { var dest = Lab.R("queue-cancelled"); Directory.CreateDirectory(dest); var to = System.IO.Path.Combine(dest, System.IO.Path.GetFileName(file)); if (File.Exists(to)) File.Delete(to); File.Move(file, to); } catch { } benchSig = null; SafeRefresh(); };
+                var file = f; rm.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { var dest = Lab.R("queue-cancelled"); Directory.CreateDirectory(dest); var to = System.IO.Path.Combine(dest, System.IO.Path.GetFileName(file)); if (File.Exists(to)) File.Delete(to); File.Move(file, to); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } benchSig = null; SafeRefresh(); };
                 DockPanel.SetDock(rm, Dock.Right); g.Children.Add(rm);
-                var eta = Tx("~" + (i * 3) + " min", 11, Txt3C); eta.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(eta, Dock.Right); g.Children.Add(eta);
+                var eta = Tx("~" + Math.Max(1, Math.Round(SpinLength.Minutes(files.Take(i).ToList()))) + " min", 11, Txt3C); eta.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(eta, Dock.Right); g.Children.Add(eta);
                 var grip = new TextBlock { Text = "", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt3C), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.SizeNS, ToolTip = "Drag to reorder" };
                 DockPanel.SetDock(grip, Dock.Left); g.Children.Add(grip);
                 var nm = Tx(name, 13, TxtC); nm.ToolTip = why != null ? why.Substring(4) : null; g.Children.Add(nm);
@@ -436,7 +478,7 @@ namespace Ltl
                     n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^[01]-\d{2,4}-", "");
                     var to = System.IO.Path.Combine(dir, $"1-{n.ToString(wide)}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
         }
     }

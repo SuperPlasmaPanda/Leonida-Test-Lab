@@ -65,6 +65,7 @@ const v = validate(ok);
 assert.equal(typeof v, "object", v);
 assert(!v.proof[0].includes("Games"), "proof not scrubbed");
 assert.equal(validate({ ...ok, kind: "x" }), "unknown kind");
+assert.equal(validate({ ...ok, build_version: "0.7.1.3 · native" }).build_version, "0.7.1.3 · native", "a version of four numbers was taken for an address"); assert.equal(validate({ ...ok, build_version: "from 10.1.2.3" }).build_version, "from <ip>");
 assert.equal(validate({ ...ok, fingerprint: "zz" }), "bad fingerprint");
 assert.equal(validate({ ...ok, proof: Array(6).fill("a") }), "bad proof");
 // (too long is cut, never refused: a refused report stays in the Lab's outbox and stops those behind it)
@@ -100,13 +101,21 @@ assert(body(validate({ ...ok, log_says: "no C:\\a\\b.dll" })).includes("| The lo
   const long = body(validate({ ...ok, kind: "crash", logs: Array(12).fill({ name: "log", text: "x".repeat(7000) }) })); assert(long.length <= 65000 && long.endsWith("fingerprint: 0123456789abcdef"));
   // (only the longest gives way: the short ones stay whole)
   const uneven = body(validate({ ...ok, kind: "crash", logs: [...Array(4).fill({ name: "long", text: "x".repeat(20000) }), { name: "short", text: "first " + "y".repeat(6000) }] })); assert(uneven.includes("first y") && uneven.length > 64900 && uneven.length <= 65000, "a short log was cut"); }
+// an issue is public and the relay's own account opens it: a person's words stay words. No &#64;name that notifies someone after all, no picture, no link
+// under other words, no "#3" that files a mention at issue 3, no control characters, and no half of an emoji, which GitHub may refuse for ever
+{ const said = body(validate({ ...u, message: "&#64;someone ![x](https://a.b/c.png) [safe](https://a.b) crash #3\rend\u0000", logs: [{ name: "a [log]", text: "\u001b[31mx" }] }));
+  assert(said.includes("> &amp;#\u200b64;someone !\\[x](https://a.b/c.png) \\[safe](https://a.b) crash #\u200b3\n> end\n"), said); assert(said.includes("<summary>a [log]</summary>") && said.includes("\n[31mx\n"), said);
+  const cutAt = validate({ ...u, title: "x".repeat(119) + "😀", message: "x".repeat(3999) + "😀" }); assert(title(cutAt).isWellFormed() && body(cutAt).isWellFormed(), "half an emoji was sent to GitHub");
+  assert.equal(title({ ...uv, title: "two\nlines" }), "[bug] two lines"); assert.equal(validate({ ...ok, lab_version: "3.0." + "1".repeat(9000) }), "bad lab_version"); }
 // limits: automatic and the person's own counted apart; the person's own more generous
 assert.equal(limitOf("settings"), "auto"); assert.equal(limitOf("crash"), "auto"); assert.equal(limitOf("user-bug"), "user"); assert.equal(limitOf("user-request"), "user");
 assert(PER_DAY.user >= 30 && PER_DAY.auto >= 5, "limits");
 console.log("relay: all ok");
 
 // ---------------- community results (results.js) ----------------
-import { validateResult, pcRows, groupBoard, median, limitedBy } from "./results.js";
+import { validateResult, pcRows, median, limitedBy, RESULTS_PER_DAY } from "./results.js";
+import { board } from "./board.js";   // (its own checks: test-board.mjs, run at the end)
+const groups = stored => { const b = board(stored); return b.groups.map(g => ({ ...b.rows[g.rows[0]], ...g })); };   // (each row of the leaderboard with its setup)
 const hist = (med, slow, n) => { const m = new Map(); for (let i = 0; i < n; i++) { const ms = i % 100 === 0 ? slow : med; const b = Math.floor(ms * 2); m.set(b, (m.get(b) || 0) + 1); } return [...m]; };
 const res = { schema: 1, lab_id: "fedcba9876543210", lab_version: "2.1.0", test: "deck-spin", width: 2560, height: 1440, dlss_mode: "quality", rr: true,
   build_name: "VODKA", build_version: "0.8.1", build_fingerprint: "0123456789abcdef", gpu: "NVIDIA GeForce RTX 5070 Ti", gpu_vram_gb: 16, cpu: "AMD Ryzen 7 7800X3D", ram_gb: 32,
@@ -114,6 +123,18 @@ const res = { schema: 1, lab_id: "fedcba9876543210", lab_version: "2.1.0", test:
 const rv = validateResult(res, scrub);
 assert.equal(typeof rv, "object", rv);
 assert.equal(rv.rr, 1); assert(!("lab_id" in rv), "the Lab id itself must not be stored");
+// The Lab's own example uploads (made and checked by its selftest, src/Ltl.Core/Checks/UploadChecks.cs): what the Lab shares is taken, and what
+// it holds back for a limit both have is refused here too.
+{ const cases = JSON.parse(readFileSync(new URL("./fixtures/uploads.json", import.meta.url))); assert(cases.length > 10, "no example uploads");
+  for (const c of cases) { const got = validateResult(c.upload, scrub);
+    if (c.lab_says == null) assert.equal(typeof got, "object", `the Lab shares "${c.name}", the relay says: ${got}`); else assert.equal(typeof got, "string", `the Lab holds "${c.name}" back (${c.lab_says}), the relay takes it`); } }
+// the benchmark: its five parts checked by themselves, and the run's numbers are their average
+{ const it = JSON.parse(readFileSync(new URL("./fixtures/uploads.json", import.meta.url))).find(c => c.name === "the benchmark").upload, with_ = (i, p) => ({ ...it, parts: it.parts.map((x, n) => n === i ? { ...x, ...p } : x) });
+  const kept = validateResult(it, scrub); assert.equal(kept.timing, "locked"); assert.deepEqual(JSON.parse(kept.parts).map(p => [p.name, Object.keys(p).join()]), ["downtown", "night", "deck", "road", "coast"].map(n => [n, "name,seconds,fps_median,low_1,low_01"]));
+  assert.equal(validateResult({ ...res }).parts, null); assert.equal(validateResult({ ...it, parts: undefined }), "the benchmark needs its parts"); assert.equal(validateResult({ ...it, parts: it.parts.slice(4) }), "the benchmark needs its parts");
+  assert.equal(validateResult({ ...it, fps_median: it.fps_median + 1 }), "fps_median isn't the average of the parts"); assert.equal(validateResult({ ...it, low_1: it.low_1 - 1, low_01: null }), "low_1 isn't the average of the parts");
+  assert.equal(validateResult(with_(0, { fps_median: 80 })), "fps_median doesn't fit the frame times (downtown)"); assert.equal(validateResult(with_(1, { name: "downtown" })), "bad parts: name"); assert.equal(validateResult(with_(1, { name: "<b>" })), "bad parts: name");
+  assert.equal(validateResult(with_(1, { seconds: 10 })), "bad parts: numbers of night"); assert.equal(validateResult({ ...it, motion_blur: undefined, locked: undefined }), "a locked test has motion blur off"); assert.equal(validateResult({ ...it, seconds: 150 }), "seconds aren't those of the parts"); }
 assert.equal(validateResult({ ...res, fps_median: 900 }), "bad fps_median");
 assert.equal(validateResult({ ...res, low_1: 60 }), "bad low_1");
 assert.equal(validateResult({ ...res, low_01: 40 }), "bad low_01");
@@ -122,12 +143,12 @@ assert.equal(validateResult({ ...res, dlss_mode: "x" }), "unknown dlss_mode");
 assert.equal(validateResult({ ...res, upscaler: "taa" }), "unknown upscaler");
 assert.equal(rv.upscaler, "dlss", "a Lab that sends no upscaler made a DLSS run");
 const xv = validateResult({ ...res, upscaler: "xess" }, scrub); assert.equal(xv.upscaler, "xess");
-assert.equal(groupBoard(pcRows([{ ...rv, pc: "p1", received: "" }, { ...xv, pc: "p2", received: "" }])).length, 2, "XeSS and DLSS runs were mixed");
+assert.equal(groups([{ ...rv, pc: "p1", received: "" }, { ...xv, pc: "p2", received: "" }]).length, 2, "XeSS and DLSS runs were mixed");
 // (Linux and Windows results are never on one board; a Lab before 3.0 sends no system: Windows)
 assert.equal(rv.system, "windows", "an old Lab's run was not Windows");
 const lv = validateResult({ ...res, system: "linux" }, scrub); assert.equal(lv.system, "linux");
 assert.equal(validateResult({ ...res, system: "mac" }), "unknown system");
-const lw = groupBoard(pcRows([{ ...rv, pc: "p1", received: "" }, { ...lv, pc: "p2", received: "" }]));
+const lw = groups([{ ...rv, pc: "p1", received: "" }, { ...lv, pc: "p2", received: "" }]);
 assert.equal(lw.length, 2, "Linux and Windows runs were mixed"); assert.deepEqual(lw.map(r => r.system).sort(), ["linux", "windows"]);
 assert.equal(pcRows([{ ...rv, system: undefined, pc: "p1", received: "" }])[0].system, "windows", "a stored row from before 3.0 was not Windows");
 assert.equal(validateResult({ ...res, seconds: 5 }), "bad seconds"); assert.equal(validateResult({ ...res, seconds: 19.4 }), "bad seconds");
@@ -136,12 +157,12 @@ assert.equal(validateResult({ ...res, rr: "yes" }), "bad rr");
 assert.equal(validateResult({ ...res, width: 2560.5 }), "bad size");
 assert.equal(validateResult({ ...res, save_fingerprint: "x" }), "bad save_fingerprint");
 assert.equal(validateResult({ ...res, cpu_busy_ms: -1 }), "bad cpu_busy_ms");
-assert.equal(groupBoard(pcRows([{ ...rv, pc: "p1", received: "", save_fingerprint: "aaaaaaaaaaaaaaaa" }, { ...rv, pc: "p2", received: "", save_fingerprint: "bbbbbbbbbbbbbbbb" }])).length, 2, "different saves were mixed");
+assert.equal(groups([{ ...rv, pc: "p1", received: "", save_fingerprint: "aaaaaaaaaaaaaaaa" }, { ...rv, pc: "p2", received: "", save_fingerprint: "bbbbbbbbbbbbbbbb" }]).length, 2, "different saves were mixed");
 const odd = validateResult({ ...res, build_name: "<b>VODKA</b>\n" + "x".repeat(200), cpu: "CPU in C:\\Users\\max\\x" }, scrub);
 assert(!odd.build_name.includes("<") && odd.build_name.length <= 60, "build name not cleaned: " + odd.build_name);
 assert(!odd.cpu.includes("max"), "cpu not scrubbed: " + odd.cpu);
 assert.equal(median([3, 1, 2]), 2); assert.equal(median([1, 2, 3, 4]), 2.5); assert.equal(median([]), null);
-// one PC with many runs counts once; the board shows the middle PC
+// one row per PC, its newest 20 runs; the board shows the average of every run
 const row = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, low_01: fps * 0.5, received: "2026-12-20T00:00:00Z" });
 const many = [...Array(50)].map(() => row("aaaaaaaaaaaaaaaa", 90));
 const pcs = pcRows([...many, row("bbbbbbbbbbbbbbbb", 30), row("cccccccccccccccc", 31)]);
@@ -151,15 +172,15 @@ assert.equal(pcs.find(p => p.pc === "aaaaaaaa").runs, 20, "a PC's newest 20 runs
 { const a = pcs.find(p => p.pc === "aaaaaaaa"); assert.equal(a.all.length, a.runs, "a row's run list is not its runs"); assert.deepEqual(Object.keys(a.all[0]).sort(), ["at", "cpu_busy_ms", "fps_median", "gpu_busy_ms", "lab_version", "low_01", "low_1"], "a run in the list tells more than its numbers"); }
 assert.equal(pcs.find(p => p.pc === "aaaaaaaa").all.length, 20, "every run of the PC's row is listed");
 assert.deepEqual(Object.keys(pcs[1].all[0]).sort(), ["at", "cpu_busy_ms", "fps_median", "gpu_busy_ms", "lab_version", "low_01", "low_1"], "a listed run carries its numbers only");
-const board = groupBoard(pcs);
-assert.equal(board.length, 1); assert.equal(board[0].pcs, 3); assert.equal(board[0].fps_median, 31, "middle PC, not the best");
-assert.equal(board[0].fps_min, 30); assert.equal(board[0].fps_max, 90);
-assert.equal(board[0].limited_by, "GPU", "26 ms card against 20 ms CPU is the card");
+const all = groups([...many, row("bbbbbbbbbbbbbbbb", 30), row("cccccccccccccccc", 31), row("dddddddddddddddd", 88)]);   // (a second fast PC: 90 fps alone would wait for one)
+assert.equal(all.length, 1); assert.equal(all[0].pcs, 4); assert.equal(all[0].fps, 84.7, "the average of every run, each once: (20 x 90 + 30 + 31 + 88) / 23");
+assert.equal(all[0].fps_min, 30); assert.equal(all[0].fps_max, 90);
+assert.equal(all[0].limited_by, "GPU", "26 ms card against 20 ms CPU is the card");
 assert.equal(limitedBy(30, 20), "CPU"); assert.equal(limitedBy(20, 21), "both");
 // different processors are different rows: a CPU-bound build's number is about the CPU
-assert.equal(groupBoard(pcRows([row("c1", 30), { ...row("c2", 40), cpu: "Intel Core i9-14900K" }])).length, 2);
+assert.equal(groups([row("c1", 30), { ...row("c2", 40), cpu: "Intel Core i9-14900K" }]).length, 2);
 // different setups are never mixed
-assert.equal(groupBoard(pcRows([row("a1", 30), { ...row("a2", 50), dlss_mode: "balanced" }])).length, 2);
+assert.equal(groups([row("a1", 30), { ...row("a2", 50), dlss_mode: "balanced" }]).length, 2);
 console.log("results: all good");
 
 // routes, with a stand-in database
@@ -196,6 +217,11 @@ import { forClient } from "./results.js";
 assert.equal(validateResult({ ...res, fps_average: 80 }), "fps_average doesn't fit fps_median");
 assert.equal(validateResult({ ...res, frame_hist: null }), "a deck spin needs its frame_hist");
 // a camera flight is timed by PresentMon too: it needs its frame times, and they must give its summary
+assert.equal(validateResult({ ...res, test: "camera-flight-same-traffic" }), "unknown test");
+// the locked tests say so; any other result is of the older version, and a Lab that does not know the locked ones is not sent them
+assert.equal(validateResult({ ...res, locked: true, motion_blur: "off" }).timing, "locked"); assert.equal(validateResult({ ...res, locked: true }), "a locked test has motion blur off");
+assert.equal(validateResult({ ...res, motion_blur: "off" }).timing, "blur-off"); assert.equal(validateResult({ ...res, motion_blur: "on" }), "bad motion_blur"); assert.equal(validateResult({ ...res, locked: false }).timing, null); assert.equal(validateResult({ ...res, locked: "yes" }), "bad locked");
+{ const both = [{ timing: "locked" }, { timing: "blur-off" }, {}, { timing: "old", system: "linux" }]; assert.equal(forClient(both, "https://x/board?systems=all").length, 2, "an older Lab was sent locked results"); assert.equal(forClient(both, "https://x/board?systems=all&locked=1").length, 4); }
 assert.equal(validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1", frame_hist: null }), "a camera flight needs its frame_hist");
 assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1" }), "object", "a camera flight with its frame times was refused");
 // a Lab before 3.0.1 timed its flights through a black screen, so they read too high: none is refused, each is put right
@@ -223,8 +249,8 @@ assert.equal(typeof validateResult({ ...res, test: "camera-flight", lab_version:
   const x = validateResult({ ...up(vodka), system: "linux" }); assert.equal(x.timing, "old", "nobody has checked the Linux flights"); assert.equal(x.fps_median, 36.6);
   // on the board: an adjusted flight joins the setup's other flights and says so; one that may read high has a row of its own
   const at = (r, i) => ({ ...r, pc: "p1", received: String(i) });
-  const rows = pcRows([at(validateResult(up(vodka, "3.0.1")), 3), at(v, 2), at({ ...v, timing: "old", original: null }, 1)]);
-  assert.equal(rows.length, 2); assert.equal(rows[0].runs, 2); assert.deepEqual(rows[0].all.map(r => r.timing), [undefined, "adjusted"]); assert.equal(rows[1].timing, "old"); assert.equal(groupBoard(rows).length, 2);
+  const three = [at(validateResult(up(vodka, "3.0.1")), 3), at(v, 2), at({ ...v, timing: "old", original: null }, 1)], rows = pcRows(three);
+  assert.equal(rows.length, 2); assert.equal(rows[0].runs, 2); assert.deepEqual(rows[0].all.map(r => r.timing), [undefined, "adjusted"]); assert.equal(rows[1].timing, "old"); assert.equal(groups(three).length, 2);
   assert(!JSON.stringify(rows).includes("original"));
 }
 assert.notEqual(typeof validateResult({ ...res, test: "camera-flight", lab_version: "3.0.1", low_1: 20.4, frametime_p99_ms: 70 }), "object", "a camera flight whose 1% low doesn't fit its frame times was taken");
@@ -238,8 +264,12 @@ assert.equal(validateResult({ ...good, frame_hist: hist(24.27, 33.9, 150) }), "t
 // a slow PC's shortest test (20 s, the Lab's own setting) counts, and so does a very fast one
 { const at = (ms, slow, secs) => { const n = Math.round(secs * 1000 / ms), f = 1000 / ms, l = 1000 / slow; return validateResult({ ...res, fps_median: f, fps_average: f, low_1: l, low_01: l, frametime_p99_ms: slow, seconds: secs, cpu_busy_ms: ms * 0.9, gpu_busy_ms: ms * 0.5, frame_hist: hist(ms, slow, n) }); };
   assert.equal(typeof at(40, 60, 20), "object", "25 fps for 20 s was refused: " + at(40, 60, 20)); assert.equal(typeof at(100, 100, 19.9), "object", "10 fps for 20 s was refused: " + at(100, 100, 19.9)); assert.equal(typeof at(5, 7, 44), "object", "200 fps was refused: " + at(5, 7, 44)); }
+// the 0.1% low of under 1,000 frames is one frame: it is not kept, whatever the Lab sent; the run counts
+{ const of = n => validateResult({ ...res, seconds: n * 24.4 / 1000, frame_hist: hist(24.27, 33.9, n) }); assert.equal(of(999).low_01, null); assert.equal(of(999).fps_median, 41.2); assert.equal(of(1000).low_01, 20.1); }
 assert.equal(validateResult({ ...res, lab_version: "3.0." + "1".repeat(9000) }), "bad lab_version");
 assert.equal(validateResult({ ...res, build_name: "\u202eADKOV\u200b" }).build_name, "ADKOV", "a name can turn the board's text around");
+// (a cut through an emoji: with half of one in a name the website could make no link, and showed nobody anything)
+assert(validateResult({ ...res, build_name: "x".repeat(59) + "\u{1F600}" }).build_name.isWellFormed() && validateResult({ ...res, gpu: "RTX \ud83d 1" }).gpu.isWellFormed(), "half an emoji is on the board");
 // two names without a Latin letter are two builds
 assert.equal(pcRows([{ ...rv, pc: "p1", received: "2", build_name: "\u041b\u0438\u0441\u0430" }, { ...rv, pc: "p1", received: "1", build_name: "\u0412\u043e\u043b\u043a" }]).length, 2);
 assert.equal(validateResult({ ...good, frame_hist: [[1, -5]] }), "bad frame_hist");
@@ -248,7 +278,7 @@ const pr = (pc, fps) => ({ ...rv, pc, fps_median: fps, low_1: fps * 0.7, runs: 1
 let vt = vet([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31), pr("cccccccc", 80)]);
 assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, true, "an 80 fps outlier among 30s was counted");
 assert.equal(vt.find(r => r.pc === "aaaaaaaa").unconfirmed, false);
-assert.equal(groupBoard(vt)[0].fps_median, 30.5, "the outlier moved the board");
+assert.equal(groups([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31), pr("cccccccc", 80)])[0].fps, 30.5, "the outlier moved the board");
 vt = vet([pr("aaaaaaaa", 30), pr("cccccccc", 80), pr("dddddddd", 78)]);
 assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, false, "a confirmed fast result stayed held");
 assert.equal(vet([pr("aaaaaaaa", 30)])[0].unconfirmed, false, "the first PC with a setup must count");
@@ -270,7 +300,8 @@ import { checkChanges, changesOf } from "./results.js";
   assert.deepEqual(JSON.parse(withCh.changes), ch);
   assert.equal(validateResult({ ...res, frame_hist: hist(24.27, 33.9, 1800), fps_median: 41.2 }, scrub).changes ?? null, null, "a base run got changes");
   assert.equal(checkChanges([]), null);
-  assert.equal(checkChanges(Array(11).fill(0).map((_, i) => ({ setting: "X_" + i, value: "1" }))), "bad changes");
+  assert.equal(checkChanges(Array(61).fill(0).map((_, i) => ({ setting: "X_" + i, value: "1" }))), "bad changes");
+  assert.equal(checkChanges(Array(60).fill(0).map((_, i) => ({ setting: "X_" + i, value: "1", why: "preset PS5 Pro V2" }))).length, 60);
   assert.equal(checkChanges([{ setting: "beer_x", value: "1" }]), "bad changes: setting");
   assert.equal(checkChanges([{ setting: "BEER_X", value: "<b>1</b>" }]), "bad changes: value");
   assert.equal(checkChanges([{ setting: "BEER_X", value: "1", why: "x".repeat(61) }]), "bad changes: why");
@@ -283,7 +314,7 @@ import { checkChanges, changesOf } from "./results.js";
   // a run with changes is a setup of its own (never mixed with base runs), whatever its note says
   const base = { ...rv, pc: "p1", received: "" }, edited = { ...rv, pc: "p2", received: "", changes: JSON.stringify(ch) };
   const other = { ...rv, pc: "p3", received: "", changes: JSON.stringify([{ ...ch[0], why: "another note" }]) };
-  const g = groupBoard(pcRows([base, edited, other]));
+  const g = groups([base, edited, other]);
   assert.equal(g.length, 2, "edited runs mixed with base runs, or a note split a setup");
   const e = g.find(x => x.changes.length); assert.equal(e.pcs, 2); assert.equal(e.changes[0].setting, "BEER_PRESENT_QUEUE");
   assert.deepEqual(g.find(x => !x.changes.length).changes, []);
@@ -298,6 +329,7 @@ const sv = validateStats({ schema: 1, events: [st] }, scrub);
 assert(Array.isArray(sv) && sv.length === 1, sv);
 assert(!sv[0].data.includes("max"), "stat data not scrubbed: " + sv[0].data);
 assert.equal(validateStats({ schema: 1, events: [{ ...st, kind: "x" }] }, scrub), "unknown kind");
+assert.equal(validateStats({ schema: 1, events: [{ ...st, build_version: "0.7.1.3" }] }, scrub)[0].build_version, "0.7.1.3");
 assert.equal(validateStats({ schema: 1, events: [st, { ...st, kind: "x" }, st] }, scrub).length, 2, "a bad event took the good ones with it");
 assert.equal(sv[0].system, "windows"); assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "linux" }] }, scrub)[0].system, "linux");
 assert.equal(validateStats({ schema: 1, events: [{ ...st, system: "beos" }] }, scrub), "unknown system");
@@ -327,18 +359,22 @@ else {
   assert.equal(count("sent"), 1, "yesterday's counts stay");
   assert.equal((await send("/results", { ...res, fps_average: 40.9 })).status, 200); assert.equal((await send("/results", { ...res, changes: [{ setting: "A_B", value: "1" }] })).status, 200); assert.equal(count("results"), 3, "another run was taken for the same one");
   // many at once, and from many addresses of one IPv6 connection: the limit holds
-  const flood = await Promise.all([...Array(100)].map((_, i) => send("/results", { ...res, stutters: 100 + i }, "2001:db8:1:2::" + i.toString(16))));
-  assert.equal(flood.filter(r => r.status === 200).length, 60, "a flood got through"); assert.equal(flood.filter(r => r.status === 429).length, 40);
+  const flood = await Promise.all([...Array(RESULTS_PER_DAY + 40)].map((_, i) => send("/results", { ...res, stutters: 100 + i }, "2001:db8:1:2::" + i.toString(16))));
+  assert.equal(flood.filter(r => r.status === 200).length, RESULTS_PER_DAY, "a flood got through"); assert.equal(flood.filter(r => r.status === 429).length, 40);
   assert.equal((await send("/results", { ...res, stutters: 999 }, "2001:db8:1:3::1")).status, 200, "a neighbour was held too");
   for (const n of [...Array(8).fill(50), 50, 1]) await send("/stats", { schema: 1, events: Array(n).fill(st) }); assert.equal(count("stats"), 400);
   // the board is read from the database once, whatever is added to its address
   const kept = new Map(); globalThis.caches = { default: { match: async k => kept.get(k)?.clone(), put: async (k, r) => { kept.set(k, r); } } };
   const read = q => worker.fetch(new Request("https://relay.test/board" + q), env, { waitUntil() {} }); reads = 0;
-  for (const q of ["", "?x=1", "?x=2", "?systems=all", "?systems=all&x=3"]) assert.equal((await read(q)).status, 200); assert.equal(reads, 2, "another spelling of the address read the whole table again"); delete globalThis.caches;
+  for (const q of ["", "?x=1", "?x=2", "?groups=2", "?systems=all", "?systems=all&x=3", "?systems=all&groups=1", "?groups=1&systems=all&x=4", "?systems=all&groups=1&locked=1", "?locked=1&groups=1&systems=all"]) assert.equal((await read(q)).status, 200); assert.equal(reads, 4, "another spelling of the address read the whole table again"); delete globalThis.caches;
   // a report's comment that failed is made the next time
   const really = globalThis.fetch; let fail = true, comments = 0;
   globalThis.fetch = async url => String(url).includes("/search/") ? Response.json({ total_count: 1, items: [{ number: 7 }] }) : fail ? new Response("no", { status: 502 }) : (comments++, Response.json({ number: 7 }));
   { const no = await send("/", ok); assert.equal(no.status, 503); assert.match((await no.json()).error, /GitHub/); } fail = false; assert.equal((await (await send("/", ok)).json()).action, "seen-again"); assert.equal((await (await send("/", ok)).json()).action, "known"); assert.equal(comments, 1);
+  // an issue or a comment that is there is done, also when what is kept about it could not be written: tried again, the same PC was "another PC"
+  { let made = 0; const full = { ...env, REPORTS_KV: { get: async () => null, put: async () => { throw new Error("no more writes today"); } } }, sendFull = o => worker.fetch(new Request("https://relay.test/", { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.77" }, body: JSON.stringify(o) }), full);
+    globalThis.fetch = async url => String(url).includes("/search/") ? Response.json({ total_count: made, items: made ? [{ number: 8 }] : [] }) : (made++, Response.json({ number: 8 }));
+    for (const [o, did] of [[ok, "new"], [ok, "seen-again"], [u, "new"]]) { const r = await sendFull(o); assert.equal(r.status, 200, "a report that was filed is asked for again"); assert.equal((await r.json()).action, did); } }
   globalThis.fetch = really;
   // a database that has no `sent` table yet gets it at the first post; one that fails is said to
   assert(readFileSync(new URL("./schema.sql", import.meta.url), "utf8").includes(SENT + ";"), "the sent table is not schema.sql's");
@@ -346,3 +382,6 @@ else {
   d1.exec("DROP TABLE results"); { const no = await send("/results", res); assert.equal(no.status, 503); assert.match((await no.json()).error, /database/); }
   console.log("database: all good");
 }
+
+// ---------- the leaderboard: its rules, the website and what the Lab reads ----------
+await import("./test-board.mjs");

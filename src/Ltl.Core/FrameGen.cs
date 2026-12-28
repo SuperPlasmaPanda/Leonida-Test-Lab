@@ -82,7 +82,7 @@ namespace Ltl
                 if (why == null && !told) foreach (var f in new[] { "-ztrx.log", "-ztrx.err" }) if (why == null && File.Exists(Lab.R(label + f))) why = FromLog(File.ReadLines(Lab.R(label + f)));
                 if (why != null) U.Write(Marker(label), why + "\r\n"); else if (File.Exists(Marker(label))) File.Delete(Marker(label));
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return why;
         }
     }

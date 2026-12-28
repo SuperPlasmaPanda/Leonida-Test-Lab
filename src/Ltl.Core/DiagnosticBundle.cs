@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -32,7 +33,7 @@ namespace Ltl
         {
             if (!ValidLabel(label)) throw new ArgumentException("Invalid run name.");
             var dir = Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label));
-            var entries = new Dictionary<string, string>();
+            var entries = new Dictionary<string, string>(); var asked = BugReport.AskedOf(label);   // (a name given in a setting, such as the gamertag, goes wherever it was written)
             void Add(string name, string path)
             {
                 if (!File.Exists(path)) return;
@@ -46,7 +47,7 @@ namespace Ltl
                     var buffer = new char[TailBytes];
                     var count = reader.ReadBlock(buffer, 0, buffer.Length);
                     var data = new string(buffer, 0, count);
-                    entries.Add(name, (cut > 0 ? "[earlier lines omitted]\n" : "") + (redact ? Redact(data) : data));
+                    entries.Add(name, (cut > 0 ? "[earlier lines omitted]\n" : "") + (redact ? Redact(BugReport.Without(asked, new[] { data }).First()) : data));
                 }
             }
             foreach (var name in new[] { "run.md", "game-log.txt", "game-warnings.txt", "frames-error.txt" })

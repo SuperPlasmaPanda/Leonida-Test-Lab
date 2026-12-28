@@ -1,0 +1,34 @@
+# The flight through four places: a city street by day, the same street at night, a road on the island, the coast. Everything on the
+# road is the same in every run, as in the locked camera flight, whose street, cars and people the city has. Made by places/make.py.
+route four-places
+start 0
+traffic fixed
+still
+settle 62
+fov 50
+same 7
+begin 150
+area 300
+zone city 30
+clock 0 10
+weather 0 1632247697
+p 0 -730.31 -555.29 7.6 0.0 -10.6
+p 30 -684.39 -309.93 7.6 0.0 -10.6
+zone night 30
+hold 25
+clock 0 22
+weather 0 1632247697
+p 0 -730.31 -555.29 7.6 0.0 -10.6
+p 30 -684.39 -309.93 7.6 0.0 -10.6
+zone road 30
+hold 45
+clock 0 10
+weather 0 1632247697
+p 0 -6322.32 -6898.07 17.4 0.0 -90.4
+p 30 -6013.81 -6900.23 27.0 0.0 -90.4
+zone coast 30
+hold 45
+clock 0 10
+weather 0 1632247697
+p 0 2198.25 1083.30 14.4 0.0 172.0
+p 30 2156.31 784.20 14.4 0.0 172.0

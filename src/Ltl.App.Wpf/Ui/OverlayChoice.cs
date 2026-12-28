@@ -16,7 +16,7 @@ namespace Ltl
 
         // Play started: the overlay's (hidden) window and its key, for as long as the game runs.
         void OverlayStart(Process game, string bench = null, bool barsStay16x9 = false) { try { overlay?.Close(); overlay = new Overlay(game, bench, barsStay16x9); } catch (Exception ex) { Runner.Event("overlay: not started: " + ex.Message); } }
-        void OverlayStop() { try { overlay?.Close(); } catch { } overlay = null; }
+        void OverlayStop() { try { overlay?.Close(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } overlay = null; }
 
         // Over a benchmark run's game, from the runner (BenchOverlay: detailed unless set off), and gone when it ends. The run is
         // marked in its tools file, so its results say the overlay was on.
@@ -27,7 +27,7 @@ namespace Ltl
             {
                 var p = Process.GetProcessById(pid);
                 ui.win.Dispatcher.BeginInvoke(new Action(() => ui.OverlayStart(p, label)));
-                U.Write(Lab.R(label + "-overlay.txt"), BenchOverlayMode == "detailed" ? "overlay=on (detailed: shown over the game; the hook read in detail for the card's heaviest work, about 1% fps; frame times from the run's own PresentMon)" : "overlay=on (small: shown over the game; reads the run's own frame times, nothing more captured)");   // (into its tools file: WriteTools)
+                U.Write(Lab.R(label + "-overlay.txt"), BenchOverlayMode == "detailed" ? "overlay=on (detailed: shown over the game; the card's heaviest work from the Lab's card timer where that is on; a build's own hook is not read in detail for it; frame times from the run's own PresentMon)" : "overlay=on (small: shown over the game; reads the run's own frame times, nothing more captured)");   // (into its tools file: WriteTools)
             }
             catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
         }
@@ -35,11 +35,11 @@ namespace Ltl
         internal static void WithoutOverlay(Action take)
         {
             var ui = Current; Overlay o = ui?.overlay; bool hid = false;
-            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { o.Aside = true; if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch { }
+            try { if (o != null) ui.win.Dispatcher.Invoke(new Action(() => { o.Aside = true; if (o.IsVisible) { o.Opacity = 0; hid = true; } })); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (hid) Thread.Sleep(60);   // (the screen as it is once the window has gone)
-            try { take(); } finally { if (o != null) { o.Aside = false; if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch { } } }
+            try { take(); } finally { if (o != null) { o.Aside = false; if (hid) try { ui.win.Dispatcher.BeginInvoke(new Action(() => o.Opacity = 1)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } }
         }
-        internal static void BenchOverlayOff() { var ui = Current; if (ui?.win == null) return; try { ui.win.Dispatcher.BeginInvoke(new Action(() => { if (ui.overlay != null && Runner.PlayPid == 0) ui.OverlayStop(); })); } catch { } }
+        internal static void BenchOverlayOff() { var ui = Current; if (ui?.win == null) return; try { ui.win.Dispatcher.BeginInvoke(new Action(() => { if (ui.overlay != null && Runner.PlayPid == 0) ui.OverlayStop(); })); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
     }
 
     // The overlay's key in Play: "~", "F8", "Ctrl+Shift+O"... (setting OverlayKey).
@@ -56,7 +56,7 @@ namespace Ltl
                 switch (parts[i].ToLowerInvariant()) { case "ctrl": case "control": mods |= 2; break; case "shift": mods |= 4; break; case "alt": mods |= 1; break; case "win": mods |= 8; break; default: return false; }
             var k = parts[parts.Length - 1];
             if (k == "~" || k == "`" || k.Equals("tilde", StringComparison.OrdinalIgnoreCase)) { vk = 0xC0; return true; }
-            if (k.Length == 1 && char.IsLetterOrDigit(k[0])) { vk = char.ToUpperInvariant(k[0]); return true; }
+            if (k.Length == 1 && char.IsAsciiLetterOrDigit(k[0])) { vk = char.ToUpperInvariant(k[0]); return true; }
             var fm = System.Text.RegularExpressions.Regex.Match(k, @"^[Ff](\d{1,2})$"); if (fm.Success && int.TryParse(fm.Groups[1].Value, out var fn) && fn >= 1 && fn <= 24) { vk = (uint)(0x6F + fn); return true; }
             if (Enum.TryParse<Key>(k, true, out var key)) { vk = (uint)KeyInterop.VirtualKeyFromKey(key); return vk != 0; }
             return false;

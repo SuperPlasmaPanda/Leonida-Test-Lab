@@ -1,0 +1,107 @@
+<!-- The cog's window (More.cs, SettingsDialog): a few pages, one line a setting. What needs explaining is behind the line's mark (Why). A choice is
+     saved as it is made. A tab's Tag is its page's name. -->
+<Grid Height="406" Margin="-20,-16,-20,-18">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="168"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <Border Background="#17131F"><StackPanel x:Name="Tabs" Margin="12,16,12,0">
+    <RadioButton x:Name="TabGeneral" GroupName="Tabs" Tag="General" Content="General" Style="{StaticResource PageTab}" Margin="0,0,0,2" IsChecked="True"/>
+    <RadioButton x:Name="TabBenchmarks" GroupName="Tabs" Tag="Benchmarks" Content="Benchmarks" Style="{StaticResource PageTab}" Margin="0,0,0,2"/>
+    <RadioButton x:Name="TabPlaying" GroupName="Tabs" Tag="Playing" Content="Playing" Style="{StaticResource PageTab}" Margin="0,0,0,2"/>
+    <RadioButton x:Name="TabOverlay" GroupName="Tabs" Tag="OverlayPage" Content="Overlay" Style="{StaticResource PageTab}" Margin="0,0,0,2"/>
+    <RadioButton x:Name="TabSharing" GroupName="Tabs" Tag="Sharing" Content="Sharing" Style="{StaticResource PageTab}" Margin="0,0,0,2"/>
+    <RadioButton x:Name="TabAdvanced" GroupName="Tabs" Tag="AdvancedPage" Content="Advanced" Style="{StaticResource PageTab}" Margin="0,0,0,2"/>
+  </StackPanel></Border>
+  <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+    <Grid x:Name="Pages" Margin="28,12,28,12" VerticalAlignment="Top">
+      <StackPanel x:Name="General">
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Button x:Name="Change" DockPanel.Dock="Right" Content="Change…" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          <StackPanel VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Game folder" Style="{StaticResource Says}"/></StackPanel><TextBlock x:Name="Game" Text="" Style="{StaticResource Under}"/></StackPanel>
+        </DockPanel></Border>
+        <Border x:Name="Ps5Row" Style="{StaticResource Line}"><DockPanel>
+          <Button x:Name="ChangePs5" DockPanel.Dock="Right" Content="Change…" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          <StackPanel VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="PS5 game folder" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="For PS5 builds (Kyty, AnyPS5): the folder of your PS5 copy that has eboot.bin in it."/></StackPanel><TextBlock x:Name="GamePs5" Text="" Style="{StaticResource Under}"/></StackPanel>
+        </DockPanel></Border>
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource SegBox}" VerticalAlignment="Center"><StackPanel x:Name="BenchPage" Orientation="Horizontal"><RadioButton x:Name="StartSmall" GroupName="BenchPage" Content="Starts small"/><RadioButton x:Name="ShowAll" GroupName="BenchPage" Content="Full"/><RadioButton x:Name="AdvMode" GroupName="BenchPage" Content="Advanced"/></StackPanel></Border>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="Benchmark page" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Starts small: shows more with each build you test. Full: the whole page at once. Advanced: the whole page, and the Analysis window (right-click a test) with charts and breakdowns of every run."/></StackPanel>
+        </DockPanel></Border>
+        <CheckBox x:Name="Flash" Style="{StaticResource SwitchLine}"><StackPanel Orientation="Horizontal"><TextBlock Text="{FLASH} when the tests are done" Style="{StaticResource Says}"/></StackPanel></CheckBox>
+        <CheckBox x:Name="Sound" Style="{StaticResource SwitchLine}"><StackPanel Orientation="Horizontal"><TextBlock Text="Play a sound when the tests are done" Style="{StaticResource Says}"/></StackPanel></CheckBox>
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Button x:Name="Folder" DockPanel.Dock="Right" Content="Open" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="The Test Lab's folder" Style="{StaticResource Says}"/></StackPanel>
+        </DockPanel></Border>
+        <Border Style="{StaticResource Line}" BorderThickness="0"><DockPanel>
+          <Button x:Name="Upd" DockPanel.Dock="Right" Content="Check for updates" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Looks at the Test Lab's GitHub page for a newer version"/>
+          <StackPanel Orientation="Horizontal"><TextBlock x:Name="Ver" Style="{StaticResource Says}"/></StackPanel>
+        </DockPanel></Border>
+      </StackPanel>
+      <StackPanel x:Name="Benchmarks" Visibility="Collapsed">
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource SegBox}" VerticalAlignment="Center"><StackPanel x:Name="Runs" Orientation="Horizontal"><RadioButton GroupName="Runs" Content="1"/><RadioButton GroupName="Runs" Content="2"/><RadioButton GroupName="Runs" Content="3"/><RadioButton GroupName="Runs" Content="4"/><RadioButton GroupName="Runs" Content="5"/></StackPanel></Border>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="Runs" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="How many runs a new benchmark starts with. You can change it for each test."/></StackPanel>
+        </DockPanel></Border>
+        <CheckBox x:Name="Warm" Style="{StaticResource SwitchLine}"><StackPanel Orientation="Horizontal"><TextBlock Text="Warm-up run first" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Makes the shaders and is not counted, so the counted runs are steadier."/></StackPanel></CheckBox>
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource SegBox}" VerticalAlignment="Center"><StackPanel x:Name="Rounds" Orientation="Horizontal"><RadioButton GroupName="Rounds" Content="2"/><RadioButton GroupName="Rounds" Content="3"/><RadioButton GroupName="Rounds" Content="4"/><RadioButton GroupName="Rounds" Content="5"/></StackPanel></Border>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="Rounds in a fair A/B test" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="How many times A and B are each run, in turns. More rounds: a surer answer, a longer wait (each round is one test of A and one of B)."/></StackPanel>
+        </DockPanel></Border>
+        <CheckBox x:Name="Busy" Style="{StaticResource SwitchLine}" BorderThickness="0"><StackPanel Orientation="Horizontal"><TextBlock Text="Warn me when other programs are busy" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Programs busy in the background make the numbers lower and jumpier."/></StackPanel></CheckBox>
+      </StackPanel>
+      <StackPanel x:Name="Playing" Visibility="Collapsed">
+        <CheckBox x:Name="Intro" Style="{StaticResource SwitchLine}"><StackPanel Orientation="Horizontal"><TextBlock Text="Go straight into the city" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="For Play: skips the intro videos, and the Lab presses Enter through the start screens until the city loads. Loading takes as long as before."/></StackPanel></CheckBox>
+        <CheckBox x:Name="MinPlay" Style="{StaticResource SwitchLine}"><StackPanel Orientation="Horizontal"><TextBlock Text="Minimize the Test Lab while playing" Style="{StaticResource Says}"/></StackPanel></CheckBox>
+        <CheckBox x:Name="RestorePlay" Style="{StaticResource SwitchLine}" BorderThickness="0"><StackPanel Orientation="Horizontal"><TextBlock Text="Bring it back when the game closes" Style="{StaticResource Says}"/></StackPanel></CheckBox>
+      </StackPanel>
+      <StackPanel x:Name="OverlayPage" Visibility="Collapsed">
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource SegBox}" VerticalAlignment="Center"><StackPanel x:Name="BenchOverlaySeg" Orientation="Horizontal"><RadioButton GroupName="BenchOverlaySeg" Content="Off"/><RadioButton GroupName="BenchOverlaySeg" Content="Small"/><RadioButton GroupName="BenchOverlaySeg" Content="Detailed"/></StackPanel></Border>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="In benchmarks" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Live readings in a box over the game's corner. It reads only what the run records anyway, so it does not change the result. The run is marked as having had it."/></StackPanel>
+        </DockPanel></Border>
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource SegBox}" VerticalAlignment="Center"><StackPanel x:Name="OverlaySeg" Orientation="Horizontal"><RadioButton GroupName="OverlaySeg" Content="Off"/><RadioButton GroupName="OverlaySeg" Content="Small"/><RadioButton GroupName="OverlaySeg" Content="Detailed"/></StackPanel></Border>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="When you play" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="What a game starts with. The key below shows and hides it."/></StackPanel>
+        </DockPanel></Border>
+        <Border Style="{StaticResource Line}"><DockPanel>
+          <TextBox x:Name="OverlayKeyBox" DockPanel.Dock="Right" Width="110" MaxLength="24" VerticalAlignment="Center" ToolTip="~ (default), a letter, F1 to F24, or with Ctrl+, Shift+ or Alt+ in front"/>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="Key to show or hide it while playing" Style="{StaticResource Says}"/></StackPanel>
+        </DockPanel></Border>
+        <Border Style="{StaticResource Line}" BorderThickness="0"><DockPanel>
+          <Button x:Name="PartsBtn" DockPanel.Dock="Right" Content="Choose…" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0"/><TextBlock x:Name="PartsState" DockPanel.Dock="Right" Style="{StaticResource Under}" VerticalAlignment="Center"/>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="What the detailed overlay shows" Style="{StaticResource Says}"/></StackPanel>
+        </DockPanel></Border>
+        <WrapPanel x:Name="OverlayParts" Margin="0,2,0,0" Visibility="Collapsed"/>
+      </StackPanel>
+      <StackPanel x:Name="Sharing" Visibility="Collapsed">
+        <CheckBox x:Name="Share" Style="{StaticResource SwitchLine}"><StackPanel VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Share my benchmark results" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Your fair Community tests (ticked in Run a test) go on the public results website, so people can see how builds run on their card. Only your PC's parts (graphics card, CPU, RAM, driver, {OS} version), the build, its settings, the numbers and a random number for this Lab."/></StackPanel><TextBlock Text="Public, on the results website. No names, folders, saves or pictures." Style="{StaticResource Under}"/></StackPanel></CheckBox>
+        <CheckBox x:Name="Reports" Style="{StaticResource SwitchLine}"><StackPanel VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Send bug reports automatically" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="When a setting doesn't apply, a game crashes or the Test Lab errs, a report goes to its public GitHub page so it gets fixed. For a crash it holds the end of the game's log. At most 5 a day."/></StackPanel><TextBlock Text="Public, on GitHub. No names, folders, saves or pictures." Style="{StaticResource Under}"/></StackPanel></CheckBox>
+        <CheckBox x:Name="StatsBox" Style="{StaticResource SwitchLine}"><StackPanel Orientation="Horizontal"><TextBlock Text="Share anonymous stats" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Crashes by build and card, warm-up times, the settings you play with, how Play sessions end, stutter causes, video memory use and Lab steps that fail. No names, folders, log text, saves or pictures. What went out: Results\Internal\stats\sent.jsonl"/></StackPanel></CheckBox>
+        <Border Style="{StaticResource Line}" BorderThickness="0"><DockPanel>
+          <Button x:Name="ReportsShow" DockPanel.Dock="Right" Content="See all…" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="Every report: waiting to be sent and sent"/><Button x:Name="ReportsWrite" DockPanel.Dock="Right" Content="Write one…" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Write one in your own words (the bug button in the title bar does the same)"/>
+          <StackPanel VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Bug reports" Style="{StaticResource Says}"/></StackPanel><TextBlock x:Name="ReportsState" Text="" Style="{StaticResource Under}"/></StackPanel>
+        </DockPanel></Border>
+      </StackPanel>
+      <StackPanel x:Name="AdvancedPage" Visibility="Collapsed">
+        <CheckBox x:Name="Comp" Style="{StaticResource SwitchLine}" MinHeight="42"><StackPanel Orientation="Horizontal"><TextBlock Text="Make a game again when its source code changes" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="For builds that come as code: the Lab makes the game from it once, and again only when the code changes. Off: only where you ticked it when adding a build. On: for people changing the code. What that needs ({COMPILER_FILES}, {COMPILER_SIZE}) is downloaded once into Tools."/></StackPanel></CheckBox>
+        <Grid>
+        <CheckBox x:Name="KeepDl" Style="{StaticResource SwitchLine}" MinHeight="42"><StackPanel VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Keep the download of each build I add" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="Builds disappear from the internet. The Lab keeps the file each new build came as, in its own folder on this PC, and Add build can put the build back from it. None is kept that would leave under {KEEP_FREE} GB free on the drive."/></StackPanel><TextBlock x:Name="KeptState" Text="" Style="{StaticResource Under}"/></StackPanel></CheckBox>
+          <Button x:Name="KeptOpen" Content="Open folder" Style="{StaticResource Btn}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0" ToolTip="One folder for each build: delete the ones you don't need"/>
+        </Grid>
+        <CheckBox x:Name="Away" Style="{StaticResource SwitchLine}" MinHeight="42"><StackPanel Orientation="Horizontal"><TextBlock Text="Let AI agents test while I'm away" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="The tests AI agents queue run by themselves once nobody has touched the PC for {AWAY} minutes and no game or film is open. Touch the mouse or keyboard and the test stops; it runs again later. Your own tests don't wait."/></StackPanel></CheckBox>
+        <Border Style="{StaticResource Line}" MinHeight="42"><DockPanel>
+          <Button x:Name="Ai" DockPanel.Dock="Right" Content="Copy" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="Setup for AI programs" Style="{StaticResource Says}"/><TextBlock Style="{StaticResource Why}" ToolTip="For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings."/></StackPanel>
+        </DockPanel></Border>
+        <StackPanel x:Name="UseTools"/>
+        <Border x:Name="WprRow" Style="{StaticResource Line}" MinHeight="42"><DockPanel>
+          <Border DockPanel.Dock="Right" Style="{StaticResource SegBox}" VerticalAlignment="Center"><StackPanel x:Name="WprSeg" Orientation="Horizontal"/></Border>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="What WPR records" Style="{StaticResource Says}"/></StackPanel>
+        </DockPanel></Border>
+        <Border Style="{StaticResource Line}" BorderThickness="0" MinHeight="42"><DockPanel>
+          <Button x:Name="ToolsBtn" DockPanel.Dock="Right" Content="All tools…" Style="{StaticResource Btn}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Every tool the Test Lab uses or works beside: where each comes from and whether it is on this PC"/>
+          <StackPanel Orientation="Horizontal"><TextBlock Text="Tools" Style="{StaticResource Says}"/></StackPanel>
+        </DockPanel></Border>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</Grid>

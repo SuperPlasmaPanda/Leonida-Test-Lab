@@ -89,7 +89,7 @@ namespace Ltl
         public void Dispose()
         {
             if (closed) return; closed = true;
-            try { if (session != null) bus.CallMethodAsync(Call(bus, "org.freedesktop.portal.Session", "Close", null, null, session)).Wait(1000); } catch { }
+            try { if (session != null) bus.CallMethodAsync(Call(bus, "org.freedesktop.portal.Session", "Close", null, null, session)).Wait(1000); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             bus.Dispose();   // (the desktop takes the key back when the one who asked is gone)
         }
     }

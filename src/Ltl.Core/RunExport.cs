@@ -24,6 +24,7 @@ namespace Ltl
                 var note = Path.Combine(target, "note.txt");
                 var saved = Path.Combine(stage, "note.txt");
                 if (File.Exists(note)) File.Copy(note, saved);
+                FirstTry.Carry(target, stage);
                 write(stage);
                 var data = Json.Parse(File.ReadAllText(Path.Combine(stage, "run.json")));
                 if (Json.S(data, "label") != label || new FileInfo(Path.Combine(stage, "run.md")).Length == 0)

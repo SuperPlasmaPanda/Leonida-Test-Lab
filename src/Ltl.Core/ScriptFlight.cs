@@ -36,6 +36,7 @@ namespace Ltl
         }
 
         // Once a second while the game runs: start the script when the game takes it, and write down what it said.
+        internal double AgainS = 2;   // (how long after a "not yet" the game is asked again; a check asks sooner)
         internal void Poll()
         {
             if (over) return;
@@ -48,7 +49,7 @@ namespace Ltl
                 File.Delete(answer);
                 if (said.StartsWith("ok")) { running = true; tell("the camera flight's script is running in the game"); return; }
                 if (said != refused) tell($"the game does not take the camera flight yet ({said})");   // (once per reason)
-                refused = said; askAgain = DateTime.UtcNow.AddSeconds(2); return;
+                refused = said; askAgain = DateTime.UtcNow.AddSeconds(AgainS); return;
             }
             if (DateTime.UtcNow < askAgain) return;
             // (no answer in 15 s: the build itself answers after 10, so this command was never taken; it is taken back)
@@ -96,6 +97,7 @@ namespace Ltl
         {
             var lua = new StringBuilder("local route = { name = \"route\", start = 20, settle = 8, fov = 50, zones = {} }\nlocal zone\n");
             string N(string s) => U.TryD(s, out var v) ? v.ToString("R", CultureInfo.InvariantCulture) : throw new InvalidDataException("not a number: " + s);
+            bool zones = false;   // (a field of view after a zone's line is that zone's own)
             foreach (var raw in route)
             {
                 var w = raw.Split('#')[0].Split(new[] { ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries); if (w.Length == 0) continue;
@@ -104,11 +106,14 @@ namespace Ltl
                     switch (w[0])
                     {
                         case "route": lua.Append($"route.name = \"{Regex.Replace(string.Join(" ", w.Skip(1)), "[^A-Za-z0-9 _.-]", "")}\"\n"); break;
-                        case "start": case "settle": case "fov": lua.Append($"route.{w[0]} = {N(w[1])}\n"); break;
-                        case "zone": lua.Append($"zone = {{ name = \"{Regex.Replace(w[1], "[^A-Za-z0-9_-]", "")}\", seconds = {N(w[2])}, clock = {{}}, weather = {{}}, points = {{}} }}\nroute.zones[#route.zones + 1] = zone\n"); break;
+                        case "start": case "settle": lua.Append($"route.{w[0]} = {N(w[1])}\n"); break;
+                        case "fov": lua.Append($"{(zones ? "zone" : "route")}.fov = {N(w[1])}\n"); break;
+                        case "zone": zones = true; lua.Append($"zone = {{ name = \"{Regex.Replace(w[1], "[^A-Za-z0-9_-]", "")}\", seconds = {N(w[2])}, clock = {{}}, weather = {{}}, points = {{}} }}\nroute.zones[#route.zones + 1] = zone\n"); break;
                         case "hold": lua.Append($"zone.hold = {N(w[1])}\n"); break;
                         case "clock": lua.Append($"zone.clock[#zone.clock + 1] = {{ {N(w[1])}, {int.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
                         case "weather": lua.Append($"zone.weather[#zone.weather + 1] = {{ {N(w[1])}, {uint.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
+                        // (the player is in this zone's picture: here they always stand where the save left them, on the deck. Only a locked route has them cross their arms)
+                        case "player": if (!zones) throw new InvalidDataException("no zone yet"); if (w.Length > 1) N(w[1]); break;
                         case "p": lua.Append($"zone.points[#zone.points + 1] = {{ {string.Join(", ", w.Skip(1).Take(6).Select(N))} }}\n"); if (w.Length < 7) throw new InvalidDataException("a point needs six numbers"); break;
                         default: throw new InvalidDataException("not a route line");
                     }
@@ -151,10 +156,11 @@ local function at(points, t)
   return vector3(mix(2), mix(3), mix(4)), vector3(mix(5), 0, a[6] + turned(a[6], b[6]) * k)
 end
 local cam, was, wasAt
+local view = route.zones[1].fov or route.fov   -- (the zone's field of view)
 local function place(points, t)
   local pos, rot = at(points, t)
   if not cam then
-    local made, new = pcall(camera.create, { at = pos, rot = rot, fov = route.fov, focus = false })
+    local made, new = pcall(camera.create, { at = pos, rot = rot, fov = view, focus = false })
     if not made then return new end   -- (the game's cameras are not ready while it still loads)
     cam = new
     cam:show()
@@ -229,12 +235,12 @@ local function hold(points, seconds)
   local since, lost, dark
   while true do
     local now, why = bench_now(), place(points, 0)
-    if not why then cam:fov(route.fov + WAITING) end
+    if not why then cam:fov(view + WAITING) end
     if not why and black() then
       if since then since = nil; say('the game took the picture away') end
       lost = nil; dark = dark or now
       if now - dark > 60 then fail('the game\'s picture did not come back in a minute') end
-    elseif not why and ours(route.fov + WAITING) then
+    elseif not why and ours(view + WAITING) then
       lost = nil; dark = nil; if not since then since = now; say('the picture is the flight\'s (camera %d)', cameras) end
       if now - since >= seconds then break end
     else
@@ -249,13 +255,14 @@ local function hold(points, seconds)
     Wait(0)
   end
   -- (the route's own field of view, seen on the screen before the time starts)
-  cam:fov(route.fov); local from = bench_now()
-  while not ours(route.fov) do if bench_now() - from > 1 then fail('the picture did not take the route\'s field of view') end; place(points, 0); Wait(0) end
+  cam:fov(view); local from = bench_now()
+  while not ours(view) do if bench_now() - from > 1 then fail('the picture did not take the route\'s field of view') end; place(points, 0); Wait(0) end
 end
 
 local all, again = {}, 0
 for i, z in ipairs(route.zones) do
   ::begin::
+  view = z.fov or route.fov
   local settle, next = z.hold or route.settle, { clock = 1, weather = 1 }
   conditions(z, next, 0)
   say('zone %d %s: loading (%.0f s), then %.0f s', i, z.name, settle, z.seconds)
@@ -263,7 +270,8 @@ for i, z in ipairs(route.zones) do
   conditions(z, { clock = 1, weather = 1 }, 0)   -- (the game sets its own as it starts the world: said again now that it is there)
   say('zone %d %s start', i, z.name)
   local frames, astray, looks, look, went = {}, 0, 0, 0, nil
-  bench.measure('zone-' .. i, function()
+  -- (nativ64 takes a section's name once: a zone that begins again has the try behind its number, which is what is read of it)
+  bench.measure('zone-' .. i .. (again > 0 and '-r' .. again or ''), function()
     local from = bench_now(); local last = from
     while true do
       local now = bench_now(); local t = now - from
@@ -275,7 +283,7 @@ for i, z in ipairs(route.zones) do
       last = now
       conditions(z, next, t); place(z.points, t)
       if t >= look then   -- (once a second: is the picture the flight's? Every tenth is told with its place, to compare with the route's file)
-        look = look + 1; looks = looks + 1; if not ours(route.fov) then astray = astray + 1 end
+        look = look + 1; looks = looks + 1; if not ours(view) then astray = astray + 1 end
         if (look - 1) % 10 == 0 then local p, r = cam:position(), cam:rotation(); say('zone %d at %.1f s: camera at %.2f %.2f %.2f, turned %.1f', i, t, p.x, p.y, p.z, r.z) end
       end
       if t >= z.seconds then break end
@@ -291,6 +299,7 @@ for i, z in ipairs(route.zones) do
   say('zone %d %s: the picture was the flight\'s at all %d looks', i, z.name, looks)
   local average, low, worst, median, p99, seconds = numbers(frames)
   say('zone %d %s end: %d frames in %.1f s, %.1f fps average, 1%% low %.1f fps, worst frame %.0f ms, median %.1f ms, 99th percentile %.1f ms', i, z.name, #frames, seconds, average, low, worst, median, p99)
+  again = 0   -- (each zone has its own three tries)
 end
 local average, low, worst, median, p99, seconds = numbers(all)
 say('result-v1|%d|%d|%.1f|%.1f|%.1f|%.0f|%.1f|%.1f|end', #route.zones, #all, seconds, average, low, worst, median, p99)

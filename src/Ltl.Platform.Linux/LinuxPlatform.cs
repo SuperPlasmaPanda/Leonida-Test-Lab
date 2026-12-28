@@ -5,7 +5,7 @@
 //   LinuxCrashSigns.cs   what the kernel wrote down about a crash
 //   LinuxWindows.cs  the game's window, by X11Windows.cs or WaylandWindows.cs (with WaylandWire.cs)
 //   LinuxDesktop.cs   folders opened, screen sizes, shortcuts
-//   LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts
+//   LinuxPc.cs   this PC for the reports     LinuxPictures.cs   pictures, charts     LinuxVideo.cs   videos of runs
 // A job still missing says so (NotOnThisSystem).
 using System;
 using System.Collections.Generic;
@@ -28,9 +28,11 @@ namespace Ltl
         public ISignatures Signatures { get; } = new NoSignatures();
         public IAdminHelper Helper { get; } = new LinuxHelper();
         public ISharedBlocks Blocks { get; } = new LinuxSharedBlocks();
+        public IGameMemories GameMemory { get; } = new LinuxGameMemory();
         public IDesktop Desktop { get; }
+        public IVideos Videos { get; } = new LinuxVideos();
 
-        public LinuxPlatform() { var cards = new LinuxCards(); Cards = cards; Counters = new LinuxGameCounters(cards); Pc = new LinuxPcFacts(cards); Desktop = new LinuxDesktop(Cards); CosmicShortcut.LeftOver(); }
+        public LinuxPlatform() { var cards = new LinuxCards(); Cards = cards; Counters = new LinuxGameCounters(cards); Pc = new LinuxPcFacts(cards); Desktop = new LinuxDesktop(Cards); }
         internal static NotOnThisSystem Not(string job) => new NotOnThisSystem("Linux", job);
     }
 

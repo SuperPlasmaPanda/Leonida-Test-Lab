@@ -11,9 +11,11 @@ namespace Ltl
         {
             internal readonly List<string> Errors = new List<string>();
             internal readonly List<string> Warnings = new List<string>();
+            internal string Board;   // (a Community test that can't go on the Community board: why; else null)
+            internal string Older;   // (a person's test whose cars and people are the game's own in this build: said among the warnings too; else null)
             internal bool Ready => Errors.Count == 0;
             internal string Message => string.Join("\n", Errors.Select(x => "Required — " + x)
-                .Concat(Warnings.Select(x => "Check — " + x)));
+                .Concat(Warnings.Select(x => "Check — " + x)).Concat(Board == null ? new string[0] : new[] { "Check — " + Board }));
         }
 
         // (measured on COSMIC 1.x with an NVIDIA card under X11: each second one present call was held for 80 to 100 ms while the PC was locked;
@@ -43,6 +45,8 @@ namespace Ltl
             if (r.Has("PREPARE=1") || r.Has("BUILD_ONLY=1") || r.Key("GET") != null) return result;
 
             var route = r.Key("ROUTE")?.Trim();
+            if (r.Has("COMMUNITY=1") && !IsWarmUp(r.Label) && Community.NotOnBoard((r.Key("ARGS") ?? "").Contains("series-s"), route, string.IsNullOrEmpty(route) ? Report.TimedSeconds(r.Key("TIMED")) : (double?)null, U.BuildName(r.Key("REPO")) is string named ? U.Pretty(named)[1] : null) is string never)
+                result.Board = "This test's result will stay on this PC and not go on the Community board: " + never + ".";
             var save = BenchmarkSave(!string.IsNullOrEmpty(route));
             var tree = r.Key("REPO") ?? "";
             var exe = (r.Key("EXE") ?? "").Trim('"');
@@ -59,9 +63,14 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(route))
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
-                    if (string.IsNullOrEmpty(Engine.OfTree(tree, exe: exe).Flight) && (RouteBench.Host() == null || !RouteBench.HasProfiles()))
-                        result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from " + Words.Folder("Data\\App\\RouteBench") + ". This route needs a build with its own script host or a compatible VISE plugin.");
+                    // (a build that is fetched first is not known yet: the runner asks again)
+                    else if (Directory.Exists(tree) || File.Exists(exe)) { if (RouteBench.NotYet(Os.Name, RouteFile(route), Engine.OfTree(tree, exe: exe), lines) is string notYet) result.Errors.Add(notYet + "."); }
+                    if (string.IsNullOrEmpty(Engine.OfTree(tree, exe: exe).Flight) && ((Os.Processes.FlightHost() ?? RouteBench.Host()) == null || !RouteBench.HasProfiles()))
+                        result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from " + Words.Folder("Data\\App\\RouteBench") + ". This route needs a build with its own script host or a compatible VISE plugin. The deck spin (Run a test > More options) works without it.");
                 }
+                if (LockedTest.Refused(lines) is string refused) result.Errors.Add(refused + ".");
+                else if (r.Has(LockedTest.FromWindow) && (Directory.Exists(tree) || File.Exists(exe)) && LockedTest.WhyOlder(r.Label, lines, Engine.OfTree(tree, exe: exe), exe != "" ? exe : Engine.FindExe(tree)) is string older)
+                    result.Warnings.Add(result.Older = $"In this build the cars, people, wind and clouds are different in every run ({older}). The result is marked so, and never ranked with results of the newest test.");
                 var saveEntry = SaveEntry(save);
                 if (!File.Exists(saveEntry) && !Directory.Exists(saveEntry))
                     result.Errors.Add("The benchmark save folder is missing or empty.");
@@ -69,7 +78,7 @@ namespace Ltl
                 {
                     if (Os.Name == "Windows")   // (its path limit)
                     {
-                    int prefix = Path.Combine(Lab.Cache, "Save copy", "00000000").Length;
+                    int prefix = Path.Combine(Lab.Scratch, "Save copy", "00000000").Length;
                     if (Directory.EnumerateDirectories(save, "*", SearchOption.AllDirectories).Any(path => prefix + path.Length - save.Length >= 248) ||
                         Directory.EnumerateFiles(save, "*", SearchOption.AllDirectories).Any(path => prefix + path.Length - save.Length >= 260))
                         result.Errors.Add("The temporary save path exceeds the Windows path limit. Move this Lab to a shorter folder.");
@@ -78,6 +87,8 @@ namespace Ltl
                 if (string.IsNullOrEmpty(route) && Os.Helper.PresentMon() == null)
                     { if (Os.Name == "Windows") result.Warnings.Add("PresentMon is missing. The runner will try to obtain it before timing."); else result.Errors.Add("The Test Lab's own frame timer could not be unpacked into " + Lab.AppDir + "."); }
                 var hurt = Os.Crashes.DriverHurt(U.PcStarted()); if (hurt != null) result.Warnings.Add(hurt + ".");   // (since the PC was started)
+                var program = exe != "" ? exe : Directory.Exists(tree) ? Engine.FindExe(tree) : null;
+                if (CardUpscaler.Note(CardUpscaler.OnAmd(Os.Cards.Main(), Os.Cards.All()), w => File.Exists(program) && ExeWords.Has(program, w, true), lines.Skip(1)) is string noDlss) result.Warnings.Add(noDlss);
                 var detour = Os.Cards.Detour(); if (detour != null) result.Warnings.Add(detour);
                 if (Os.Windows.Locked()) result.Warnings.Add(LockedNote);
                 var plan = PlanTools(r, report: false);

@@ -1,6 +1,8 @@
 // Which NVIDIA shader-heap setting a build reads, told from its program file (read, never run). Writing the setting is the
 // platform's (Ltl.Platform.Windows/NvHeap.cs says what the builds do with it).
+using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Ltl
 {
@@ -13,8 +15,10 @@ namespace Ltl
         public enum Kind { None, Size, Bit }
 
 
-        // How the build reads the setting, from its program file: the profile name of the Darner/Popstar code, or the
-        // source path VODKA's code carries in its messages.
+        // How the build reads the setting, from its program file: the source path VODKA's code carries in its messages, or the name of
+        // the driver profile the others make, "<build> (shader heap)" (Larp: Darner, Popstar; Beer: Beer).
+        // Hustler's family says in its log how much "the driver keeps for this program's programs": a size too, and one that is at least what it asks
+        // for (0x40000000 or 0x80000000) will do. Many of them are called hustler.exe and share one profile, so all get the same 2048 MiB.
         public static Kind KindOf(byte[] exe)
         {
             var t = Encoding.ASCII.GetString(exe);
@@ -22,9 +26,27 @@ namespace Ltl
             //  and does not take the bit for it; issues #49 and #50)
             if (t.Contains("shader heap / DXCache settings")) return Kind.Size;
             if (t.Contains(@"larp-gpu\src\nvprofile.rs") || t.Contains("larp-gpu/src/nvprofile.rs")) return Kind.Bit;
-            if (t.Contains("Larp (shader heap)")) return Kind.Size;
-            return Kind.None;
+            return SizeProfile(t) != null || t.Contains("the driver should keep more room for this program") ? Kind.Size : Kind.None;
         }
+        // The same for a build's program: its own file, or the library beside it that is all of its code (Hustler.cs). Profile: null for None.
+        public static (Kind Kind, string Profile) Of(string exe)
+        {
+            var b = File.ReadAllBytes(exe); if (KindOf(b) == Kind.None && Hustler.Library(exe) is string library) b = File.ReadAllBytes(library);
+            return (KindOf(b), ProfileName(b, Path.GetFileNameWithoutExtension(exe)));
+        }
+
+        // The driver profile a build makes for itself, named as the build names it, so that its own command finds the one the Lab made.
+        public const string BitProfile = "larp", LarpProfile = "Larp (shader heap)";
+        // One that names none gets a profile of its program's name ("Hustler (shader heap)"), never Larp's: LMB sets 3072 MiB there, and this build's
+        // would then be 3072 or 2048 by whether LMB was ever on the PC.
+        public static string ProfileName(byte[] exe, string program) => KindOf(exe) switch { Kind.Bit => BitProfile, Kind.Size => SizeProfile(Encoding.ASCII.GetString(exe)) ?? Own(program), _ => null };
+        static string Own(string program) { var n = Regex.Replace(program ?? "", "[^A-Za-z0-9]", ""); return (n == "" || !char.IsLetter(n[0]) ? "Game" + n : char.ToUpperInvariant(n[0]) + n.Substring(1)) + " (shader heap)"; }
+        // (texts lie end to end in a program: the name is the last word before it, from its capital letter on)
+        static readonly Regex Named = new Regex(@"[A-Z][A-Za-z0-9]{1,30} \(shader heap\)");
+        static readonly Regex LastWord = new Regex(@"[A-Z]+[a-z0-9]* \(shader heap\)$");
+        static string SizeProfile(string t) => t.Contains(LarpProfile) ? LarpProfile : Named.Match(t) is { Success: true } m ? LastWord.Match(m.Value).Value : null;
+        // One a build or the Lab made, not the person's own.
+        public static bool BuildsOwn(string profile) => profile == BitProfile || Regex.IsMatch(profile ?? "", @"^[A-Z][A-Za-z0-9]* \(shader heap\)$");
 
         public static bool Wanted(Kind k, uint? value) =>
             value is uint v && (k == Kind.Size ? v >= HeapBytes : k == Kind.Bit && (v & Bit) != 0);

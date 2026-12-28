@@ -27,7 +27,7 @@ namespace Ltl
             var bad = new List<string>();
             foreach (var c in Checks) try { c.Value(); } catch (Exception e) { bad.Add(c.Key + ": " + e.Message); }
             var line = bad.Count == 0 ? $"ok {Checks.Count}/{Checks.Count}" : $"FAILED {bad.Count}/{Checks.Count}: " + string.Join("; ", bad);
-            try { U.Write(File0, $"{DateTime.Now:s} {Report.Version} {line}\r\n"); } catch { }
+            try { U.Write(File0, $"{DateTime.Now:s} {Report.Version} {line}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return line;
         }
         public static string Last() => U.First(File0);

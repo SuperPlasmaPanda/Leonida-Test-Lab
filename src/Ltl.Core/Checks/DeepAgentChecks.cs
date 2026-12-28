@@ -41,6 +41,20 @@ namespace Ltl
                     Agent.Ask("cancel_queued", "{\"label\":\"" + id + "\"}"); Is(!Queue().Any(l => l.StartsWith(id)), "a set by its name");
                     Is(!(Agent.Ask("cancel_queued", "{}") is D), "cancelled nothing without a word");
                 });
+                step("agent: waiting for no run at all is not told as all finished", () =>
+                    Is(!Text(Agent.Ask("wait_for_runs", "{\"labels\":[]}")).Contains("all_finished"), "no names, and they are all finished"));
+                step("agent: one file to share a run holds no folder of the person and no gamertag", () =>
+                {
+                    string l = id + "-share-r1", dir = Path.Combine(Lab.Export, Report.BuildName(l), Report.RunName(l)), me = Path.DirectorySeparatorChar + Environment.UserName + Path.DirectorySeparatorChar, zip = null;
+                    try
+                    {
+                        U.Write(Lab.R(l + "-switches.txt"), "TIMED=44\r\nVICTORY_GAMERTAG=Zanzibar\r\n"); U.Write(Path.Combine(dir, "run.json"), Json.Write(new D { ["extra_settings"] = new List<object> { "VICTORY_GAMERTAG=Zanzibar", "VICTORY_FOLDER=" + me + "x" } }));
+                        U.Write(Path.Combine(dir, "game-warnings.txt"), "hello Zanzibar"); var o = Agent.Ask("export_run", "{\"label\":\"" + l + "\"}") as D; Is(o != null, "no file"); zip = Json.S(o, "file");
+                        using (var z = System.IO.Compression.ZipFile.OpenRead(zip)) foreach (var e in z.Entries) using (var r = new StreamReader(e.Open())) { var t = r.ReadToEnd(); Is(t != "" && !t.Contains("Zanzibar") && !t.Contains(Json.Write(me, false).Trim('"')), e.Name + ": " + t); }
+                        var bundle = string.Join("\n", DiagnosticBundle.Prepare(l, true).Values); Is(bundle.Contains("hello") && !bundle.Contains("Zanzibar"), "the diagnostic bundle: " + bundle);
+                    }
+                    finally { if (zip != null) File.Delete(zip); File.Delete(Lab.R(l + "-switches.txt")); if (Directory.Exists(Path.GetDirectoryName(dir))) Directory.Delete(Path.GetDirectoryName(dir), true); }
+                });
                 step("agent: an exploration is queued whole or not at all", () =>
                 {
                     string Explore(string values) => Text(Agent.Ask("explore_setting", "{\"build\":\"" + id + "\",\"setting\":\"VICTORY_SCALE\",\"name\":\"" + id + "\",\"runs\":1,\"values\":[" + values + "]}"));
@@ -73,6 +87,21 @@ namespace Ltl
                     }
                     finally { File.Delete(mine); File.Delete(other); }
                 });
+                step("agent: other calls are answered while one waits for tests, and a wait can be taken back", () =>
+                {
+                    string Call(int n, string tool, string args) => "{\"jsonrpc\":\"2.0\",\"id\":" + n + ",\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":" + args + "}}";
+                    // (a test in the queue, so the wait has something to wait for)
+                    var queued = Path.Combine(Lab.Queue, "zz-" + id + "-w.txt"); U.Write(queued, id + "-w\nWHY=x\n");
+                    try
+                    {
+                        string wait = "{\"labels\":[\"" + id + "-w\"],\"timeout_seconds\":"; var said = new StringWriter(); var watch = System.Diagnostics.Stopwatch.StartNew();
+                        Agent.Serve(new StringReader(string.Join("\n", Call(1, "wait_for_runs", wait + "600}"), Call(2, "wait_for_runs", wait + "1}"), Call(3, "list_comparisons", "{}"),
+                            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}")), said);
+                        var ids = said.ToString().Split('\n').Where(x => x.Trim() != "").Select(x => Json.N(Json.Parse(x), "id")).ToList();
+                        Is(ids.Count == 2 && ids[0] == 3 && ids[1] == 2 && watch.Elapsed.TotalSeconds < 60, $"answers {string.Join(", ", ids)} after {watch.Elapsed.TotalSeconds:0} s");
+                    }
+                    finally { File.Delete(queued); }
+                });
                 step("agent: the Lab's own work folders are no builds", () =>
                 {
                     var own = Path.Combine(Lab.Builds, "_" + id); Directory.CreateDirectory(own);
@@ -83,7 +112,7 @@ namespace Ltl
                     var dir = Path.Combine(build, "queue"); U.Write(Path.Combine(build, "victory"), "VICTORY_FRAME_GENERATION");
                     U.Write(Path.Combine(dir, "a.txt"), $"{id}-a\nWHY=x\nREPO={build}\nTIMED=20\nVICTORY_MOD={Path.Combine(build, "gone.bin")}\n"); U.Write(Path.Combine(dir, "b.txt"), $"{id}-b\nREPO={build}-new\nFETCH=https://example.invalid/x.zip\nTIMED=20\n");
                     var said = Text(Json.At(Agent.Ask("preflight", Json.Write(new D { ["folder"] = dir })), "problems"));
-                    Is(said.Contains("gone.bin") && !said.Contains("can generate frames") && !said.Contains("-new"), said); foreach (var (v, i) in new[] { ("1", "a"), ("2", "b") }) U.Write(Path.Combine(dir, i + ".txt"), $"{id}-{i}\\nWHY=Settings explorer: VICTORY_X={v}\\nREPO={build}\\nVICTORY_X={v}\\n");
+                    Is(said.Contains("gone.bin") && !said.Contains("FRAME_GENERATION") && !said.Contains("-new"), said); foreach (var (v, i) in new[] { ("1", "a"), ("2", "b") }) U.Write(Path.Combine(dir, i + ".txt"), $"{id}-{i}\nWHY=Settings explorer: VICTORY_X={v}\nREPO={build}\nVICTORY_X={v}\n");
                     said = Text(Json.At(Agent.Ask("preflight", Json.Write(new D { ["folder"] = dir })), "problems")); Is(!said.Contains("like for like"), said); Directory.Delete(dir, true);
                 });
                 step("agent: boards, the report and the guard say the same of the same runs", () =>

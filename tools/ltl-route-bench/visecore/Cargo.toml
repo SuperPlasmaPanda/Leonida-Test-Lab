@@ -1,0 +1,12 @@
+[package]
+name = "visecore"
+version = "1.0.0"
+edition = "2024"
+build = "build.rs"
+
+[lib]
+test = false
+doctest = false
+
+[build-dependencies]
+cc = "1"

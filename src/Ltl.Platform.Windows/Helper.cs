@@ -1,6 +1,6 @@
 // The helper (Leonida Test Lab.exe --helper <window pid>): the only part that runs with administrator
-// rights. Windows asks once per session, when the first benchmark starts. It does these things, asked
-// through small request files in Results\Internal\helper:
+// rights. Windows asks once per session, when the first benchmark starts. It runs from the Lab's folder, like all of the Lab, and
+// starts PresentMon from a folder there that administrators alone can change (SafeFolder.cs). It does these things, asked through small request files in Results\Internal\helper:
 //   time  PresentMon (Intel-signed) times a game for N seconds into Results\Internal\<run>-presentmon.csv
 //         (Windows lets only an administrator read its frame events)
 //   kill  ends a game process the window may not end itself
@@ -34,19 +34,38 @@ namespace Ltl
             catch (UnauthorizedAccessException) { return true; }
             catch { return false; }
         }
-        // Started if it is not running (Windows' prompt). False: declined.
+        // Why it did not start the last time, other than declined (null).
+        public static string Problem { get; private set; }
+        static string ProblemFile => Path.Combine(Dir, "problem.txt"); static readonly object asking = new object();
+        const int Told = 3;   // (its exit code when the reason is in that file)
+        // Started if it is not running (Windows' prompt). False: declined, or it could not be started safely (Problem).
         public static bool Ensure()
         {
-            if (Running()) return true;
-            try
+            lock (asking)
             {
-                Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--helper " + Process.GetCurrentProcess().Id)
-                { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Lab.Root });
+                Problem = null; if (Running()) return true;
+                var why = Ask(); if (why == "") return true; if (why == null) return false;
+                Problem = "the helper with administrator rights did not start: " + why; Runner.Event(Problem); return false;
             }
-            catch { return false; }
-            for (int i = 0; i < 100; i++) { if (Running()) return true; Thread.Sleep(100); }
-            return false;
         }
+        // "": it runs. null: declined. Else what went wrong.
+        static string Ask()
+        {
+            try { File.Delete(ProblemFile); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            Process first = null; var own = Environment.ProcessPath;
+            try { first = Process.Start(new ProcessStartInfo(own, "--helper " + Environment.ProcessId) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Path.GetDirectoryName(own) }); }
+            catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return null; }
+            catch (System.ComponentModel.Win32Exception e) { return e.Message; }
+            using (first)
+                for (var waited = Stopwatch.StartNew(); waited.ElapsedMilliseconds < 60000; Thread.Sleep(100))   // (a virus scanner may read the program whole first)
+                {
+                    if (Running()) return "";
+                    if (first != null && first.HasExited && first.ExitCode != 0) return Reason() ?? "it ended with code " + first.ExitCode;
+                    if (Reason() is string r) return r;
+                }
+            return "it did not answer within a minute";
+        }
+        static string Reason() { try { var t = File.Exists(ProblemFile) ? File.ReadAllText(ProblemFile).Trim() : ""; return t == "" ? null : t; } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; } }
         // Answer: "ok ..." or "error ...".
         public static string Request(string kind, IEnumerable<string> lines, int timeoutMs)
         {
@@ -59,12 +78,12 @@ namespace Ltl
                 var waited = Stopwatch.StartNew();   // (never the PC's clock: summer time moves it by an hour)
                 for (int i = 0; waited.ElapsedMilliseconds < timeoutMs; i++)
                 {
-                    if (File.Exists(res)) { Thread.Sleep(30); var a = U.Read(res).Trim(); try { File.Delete(res); } catch { } return a; }
+                    if (File.Exists(res)) { Thread.Sleep(30); var a = U.Read(res).Trim(); try { File.Delete(res); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return a; }
                     // (a helper that is gone answers nothing: said within seconds, not after the whole wait)
-                    if (i % 40 == 39 && !Running()) { try { File.Delete(req); } catch { } return "error: the helper is not running any more"; }
+                    if (i % 40 == 39 && !Running()) { try { File.Delete(req); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "error: the helper is not running any more"; }
                     Thread.Sleep(50);
                 }
-                try { File.Delete(req); } catch { }
+                try { File.Delete(req); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 return "error: the helper did not answer";
             }
             catch (Exception e) { return "error: " + e.Message; }
@@ -88,11 +107,11 @@ namespace Ltl
         // (until the PC restarts), and a later capture then gets no frames.
         static void EndSession(string name)
         {
-            var pm = PresentMon(); if (pm == null || !Signed.By(pm, "Intel")) return;
             try
             {
-                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name " + name) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
-                    if (!p.WaitForExit(10000)) try { p.Kill(); } catch { }
+                var pm = SafePresentMon(out _); if (pm == null) return;
+                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name " + name) { WorkingDirectory = Path.GetDirectoryName(pm), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
+                    if (!p.WaitForExit(10000)) try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             catch (Exception e) { Diagnostics.Log("end the PresentMon session " + name, e); }
         }
@@ -109,6 +128,13 @@ namespace Ltl
             }
         }
 
+        // The one this helper runs: a copy that only administrators can change. null: none, with the answer that says why.
+        static string SafePresentMon(out string error)
+        {
+            var from = PresentMon(); if (from == null) { error = "error: PresentMon is missing (App\\PresentMon)"; return null; }
+            var pm = safe.PresentMon(from, out var why); error = why == null ? null : "error: " + why; return pm;
+        }
+
         public static string PresentMon()
         {
             foreach (var d in new[] { Path.Combine(Lab.AppDir, "PresentMon"), Path.Combine(Lab.Tools, "PresentMon") })
@@ -120,34 +146,47 @@ namespace Ltl
         // so a queued benchmark does not wait for Windows' prompt again. Only the Test Lab program in this same folder.
         static int NextWindow()
         {
-            var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Leonida Test Lab.exe"); int me = Process.GetCurrentProcess().Id;
+            var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe"); int me = Process.GetCurrentProcess().Id;
             for (var waited = Stopwatch.StartNew(); waited.ElapsedMilliseconds < 60000; Thread.Sleep(500))
                 foreach (var p in Process.GetProcessesByName("Leonida Test Lab"))
-                    try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id) ?? "", @"\s(--helper|agent|--selftest)\b")) return p.Id; } catch { }
+                    try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id) ?? "", @"\s(--helper|agent|--selftest)\b")) return p.Id; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return 0;
         }
 
         // ---------------- the elevated side ----------------
+        static SafeFolder safe;   // (where it runs PresentMon from)
         public static int Main(string[] args)
+        {
+            // (nothing of the person's settings, nor a DLL beside the program, gets into what runs with these rights from here on)
+            SetDefaultDllDirectories(0x800); var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value); var were = env.Keys.ToList();
+            SafeFolder.Clean(env, Environment.GetFolderPath(Environment.SpecialFolder.Windows)); foreach (var k in were.Where(k => !env.ContainsKey(k))) Environment.SetEnvironmentVariable(k, null); foreach (var (k, v) in env) Environment.SetEnvironmentVariable(k, v);
+            if (Running()) return 0;
+            try { safe = SafeFolder.Make(Lab.Results); }
+            catch (Exception e) when (e is SafeFolder.Refused || e is IOException || e is UnauthorizedAccessException) { Directory.CreateDirectory(Dir); File.WriteAllText(ProblemFile, e.Message); return Told; }
+            using (safe) { Environment.SetEnvironmentVariable("TEMP", safe.Dir); Environment.SetEnvironmentVariable("TMP", safe.Dir); return Run(args); }
+        }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(uint which);   // (0x800: Windows' own folder only)
+        static int Run(string[] args)
         {
             int windowPid = 0; if (args.Length > 1) int.TryParse(args[1], out windowPid);
             using (var m = new Mutex(true, MutexName, out bool mine))
             {
                 if (!mine) return 0;
+                safe.Sweep(Lab.Results, StopLeftWpr);
                 var kids = new List<Tuple<LabProc.Child, string>>();   // PresentMon runs and the file that says each is over
                 Directory.CreateDirectory(Dir);
-                foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch { } }
+                foreach (var f in Directory.GetFiles(Dir)) { try { if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds > 20) File.Delete(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                 // The program this helper runs, as it is now. An update puts a new program in its place (the old one is kept as
                 // .old-<time>.exe while this runs from it): then this helper ends with the window instead of staying for the next
                 // one, so the new version's own helper starts with its first test (and the old program can be deleted).
-                var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Leonida Test Lab.exe");
+                var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe");
                 Func<string> stamp = () => { try { var fi = new FileInfo(exe); return fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; } catch { return ""; } };
                 var mine0 = stamp();
                 try
                 {
                     // (the window held by its process, not its number: a number Windows gives to another program later keeps nothing alive)
                     Process wp = null; Func<bool> alive = () => { try { if (wp == null) wp = Process.GetProcessById(windowPid); return !wp.HasExited; } catch { return false; } };
-                    while (windowPid == 0 || alive() || (stamp() == mine0 && (windowPid = NextWindow()) != 0 && (wp = null) == null))
+                    while (windowPid == 0 || alive() || (WprOver() && stamp() == mine0 && (windowPid = NextWindow()) != 0 && (wp = null) == null))
                     {
                         foreach (var k in kids.ToArray())
                         {
@@ -166,8 +205,8 @@ namespace Ltl
                             string answer;
                             try { var l = File.ReadAllLines(req); answer = Do(l[0], l.Skip(1).ToArray(), kids); }
                             catch (Exception e) { answer = "error: " + e.Message; }
-                            try { File.Delete(req); } catch { }
-                            try { var res = Path.ChangeExtension(req, ".res"); File.WriteAllText(res + ".tmp", answer); File.Move(res + ".tmp", res); } catch { }
+                            try { File.Delete(req); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                            try { var res = Path.ChangeExtension(req, ".res"); File.WriteAllText(res + ".tmp", answer); File.Move(res + ".tmp", res); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                         }
                         Thread.Sleep(100);
                     }
@@ -176,9 +215,7 @@ namespace Ltl
                 {
                     foreach (var k in kids) { try { if (!k.Item1.HasExited) k.Item1.Kill(); } catch (Exception e) { Diagnostics.Log("close capture", e); } finally { k.Item1.Dispose(); } }
                     foreach (var s in kids.Select(k => IsLive(k.Item2) ? LiveSession : RunSession).Distinct()) EndSession(s);
-                    if (activeWpr != null)
-                        try { Do("wpr", new[] { "cancel", activeWpr }, kids); }
-                        catch (Exception ex) { Diagnostics.Log("close WPR", ex); }
+                    WprOver();
                     U.KillGame();
                 }
             }
@@ -186,6 +223,34 @@ namespace Ltl
         }
         // WPR's built-in profiles a test may ask for (wpr -profiles lists them all).
         static string activeWpr;
+        static readonly string Wpr = Path.Combine(Environment.SystemDirectory, "wpr.exe");
+        // The note that a recording of this helper's runs. It is in the folder only administrators can change, so the next helper can
+        // believe it (StopLeftWpr): a recording goes on in Windows, onto the disk, also when the helper is ended.
+        static string WprNote => Path.Combine(safe.Dir, SafeFolder.WprNote);
+        static string RunWpr(string args, int ms)
+        {
+            var psi = new ProcessStartInfo(Wpr, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var p = Process.Start(psi))
+            {
+                var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "timeout"; }
+                return $"exit {p.ExitCode}: {o.Result.Trim()} {e.Result.Trim()}".Trim();
+            }
+        }
+        // This helper's recording, if one still runs, thrown away: whoever asked for it is gone. (Always true, for the loop that asks.)
+        static bool WprOver()
+        {
+            if (activeWpr == null) return true;
+            try { var said = Do("wpr", new[] { "cancel", activeWpr }, null); if (said != "ok") Diagnostics.Log("close WPR", new Exception(said)); }
+            catch (Exception ex) { Diagnostics.Log("close WPR", ex); }
+            return true;
+        }
+        // The same for the recording of a helper that was ended before it could do so.
+        static void StopLeftWpr()
+        {
+            try { if (File.Exists(Wpr)) Runner.Event("A Windows recording that an earlier helper left running was ended: wpr " + RunWpr("-cancel", 60000)); }
+            catch (Exception ex) { Diagnostics.Log("end the WPR recording left behind", ex); }
+        }
         static readonly string[] WprProfiles = { "VirtualAllocation", "ReferenceSet", "ResidentSet", "Pool", "CPU", "GPU", "DiskIO", "FileIO" };
         static readonly Regex SafeName = new Regex(@"^[A-Za-z0-9._-]{1,120}$");
         static string Do(string kind, string[] l, List<Tuple<LabProc.Child, string>> kids)
@@ -209,17 +274,19 @@ namespace Ltl
                     {
                         // pid: PresentMon on the game for the Play overlay (Ui\Overlay.cs) until it closes or live_stop, into Results\Internal\live-presentmon.csv
                         if (l.Length < 1 || !int.TryParse(l[0], out var pid)) return "error: bad request";
-                        var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
-                        if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
+                        var pm = SafePresentMon(out var no); if (pm == null) return no;
                         // (never beside a benchmark's own capture: the second would leave the first with no frames)
                         if (kids.Any(k => !k.Item1.HasExited && k.Item2.EndsWith("-presentmon.done", StringComparison.OrdinalIgnoreCase) && !IsLive(k.Item2)))
                             return "error: a benchmark's frame timing is running";
                         EndLive(kids);
                         var csv = Lab.R("live-presentmon.csv"); var done = Lab.R("live-presentmon.done");
                         File.Delete(done); File.Delete(csv);
+                        // (through this helper, which keeps the file small. Into a pipe PresentMon writes plain letters instead of UTF-16, and
+                        //  would lose the rows of a game whose program has others in its name: that one writes the file itself, as it grows)
+                        bool small; try { using (var game = Process.GetProcessById(pid)) small = game.ProcessName.All(c => c < 128); } catch (ArgumentException) { return "error: the game is not running"; }
                         // (to its standard output, which goes to a file others may read while it is written: its own
                         // --output_file is opened for it alone until it closes, so it cannot be read live)
-                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name {LiveSession}", Lab.Results, csv, Lab.R("live-presentmon.err"));
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --terminate_on_proc_exit --no_console_stats --stop_existing_session --session_name {LiveSession}", Path.GetDirectoryName(pm), csv, Lab.R("live-presentmon.err"), to: small ? new LiveFile(csv) : null);
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
@@ -232,8 +299,7 @@ namespace Ltl
                     {
                         // pid, seconds, run name
                         if (l.Length < 3 || !int.TryParse(l[0], out var pid) || !int.TryParse(l[1], out var secs) || secs < 1 || secs > 600 || !SafeName.IsMatch(l[2])) return "error: bad request";
-                        var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
-                        if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
+                        var pm = SafePresentMon(out var no); if (pm == null) return no;
                         var csv = Lab.R(l[2] + "-presentmon.csv"); var done = Lab.R(l[2] + "-presentmon.done");
                         File.Delete(done);
                         File.Delete(csv);
@@ -242,7 +308,7 @@ namespace Ltl
                         EndLive(kids);
                         // (its CSV through its standard output, into a file others may read while it is written: the overlay over
                         //  the run reads it live; PresentMon's own --output_file is held shut. Made UTF-8 when it ends: Utf8Csv)
-                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + (l.Length > 3 && l[3] == "qpc" ? " --qpc_time" : "") + " --stop_existing_session --session_name " + RunSession, Lab.Results, csv, Lab.R(l[2] + "-presentmon.err"));
+                        var child = LabProc.StartTracked(pm, $"--process_id {pid} --output_stdout --timed {secs} --terminate_after_timed --no_console_stats --track_gpu_video --track_frame_type --track_pc_latency" + (Lab.Get("PresentMonHw", "0") == "1" ? " --track_hw_measurements" : "") + (l.Length > 3 && l[3] == "qpc" ? " --qpc_time" : "") + " --stop_existing_session --session_name " + RunSession, Path.GetDirectoryName(pm), csv, Lab.R(l[2] + "-presentmon.err"));
                         kids.Add(Tuple.Create(child, done));
                         return "ok";
                     }
@@ -251,9 +317,8 @@ namespace Ltl
                         // A capture ended before its time is up (a camera flight ends when its route does): PresentMon's own way,
                         // its trace session stopped, so the PresentMon timing the run ends as it would at the end of --timed (its
                         // file complete, its done file written).
-                        var pm = PresentMon(); if (pm == null) return "error: PresentMon is missing (App\\PresentMon)";
-                        if (!Signed.By(pm, "Intel")) return "error: PresentMon is not signed by Intel: not run";
-                        using (var stopper = LabProc.StartTracked(pm, "--terminate_existing_session --session_name " + RunSession, Lab.Results, Lab.R("presentmon-stop.log"), Lab.R("presentmon-stop.err")))
+                        var pm = SafePresentMon(out var no); if (pm == null) return no;
+                        using (var stopper = LabProc.StartTracked(pm, "--terminate_existing_session --session_name " + RunSession, Path.GetDirectoryName(pm), Lab.R("presentmon-stop.log"), Lab.R("presentmon-stop.err")))
                         {
                             for (int i = 0; i < 150 && !stopper.HasExited; i++) Thread.Sleep(100);
                             return stopper.HasExited ? "ok" : "error: PresentMon did not stop its session";
@@ -277,39 +342,31 @@ namespace Ltl
                     {
                         // start|stop, run name, profiles (start only: a comma list of WPR's built-in profiles)
                         if (l.Length < 2 || !SafeName.IsMatch(l[1])) return "error: bad request";
-                        var wpr = Path.Combine(Environment.SystemDirectory, "wpr.exe"); if (!File.Exists(wpr)) return "error: wpr.exe is not in " + Environment.SystemDirectory;
-                        string Run(string args, int ms)
-                        {
-                            var psi = new ProcessStartInfo(wpr, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                            using (var p = Process.Start(psi))
-                            {
-                                var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
-                                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch { } return "timeout"; }
-                                return $"exit {p.ExitCode}: {o.Result.Trim()} {e.Result.Trim()}".Trim();
-                            }
-                        }
+                        if (!File.Exists(Wpr)) return "error: wpr.exe is not in " + Environment.SystemDirectory;
                         if (l[0] == "start")
                         {
                             var profiles = (l.Length > 2 ? l[2] : "VirtualAllocation").Split(',').Select(x => x.Trim()).Where(x => WprProfiles.Contains(x)).ToList();
                             if (profiles.Count == 0) return "error: no known profile (" + string.Join(", ", WprProfiles) + ")";
                             // Leave existing Windows trace sessions alone. A conflict is reported by -start.
-                            var a = Run(string.Join(" ", profiles.Select(x => "-start " + x)) + " -filemode", 60000);
-                            if (!a.StartsWith("exit 0")) return "error: wpr " + a;
+                            // (One of this helper's own that was never ended goes first: with it every start would fail.)
+                            WprOver(); if (activeWpr != null) return "error: the recording of " + activeWpr + " could not be ended"; File.WriteAllText(WprNote, l[1]);
+                            var a = RunWpr(string.Join(" ", profiles.Select(x => "-start " + x)) + " -filemode", 60000);
+                            if (!a.StartsWith("exit 0")) { File.Delete(WprNote); return "error: wpr " + a; }
                             activeWpr = l[1];
                             return "ok " + string.Join(",", profiles);
                         }
                         if (l[0] == "cancel" && activeWpr == l[1])
                         {
-                            var cancelled = Run("-cancel", 60000);
+                            var cancelled = RunWpr("-cancel", 60000);
                             if (!cancelled.StartsWith("exit 0")) return "error: wpr " + cancelled;
-                            activeWpr = null;
+                            activeWpr = null; File.Delete(WprNote);
                             return "ok";
                         }
                         if (l[0] == "stop" && activeWpr == l[1])
                         {
-                            var etl = Lab.R(l[1] + "-wpr.etl"); try { File.Delete(etl); } catch { }
-                            var a = Run($"-stop \"{etl}\"", 600000);
-                            if (a.StartsWith("exit 0")) activeWpr = null;
+                            var etl = Lab.R(l[1] + "-wpr.etl"); try { File.Delete(etl); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                            var a = RunWpr($"-stop \"{etl}\"", 600000);
+                            if (a.StartsWith("exit 0")) { activeWpr = null; File.Delete(WprNote); }
                             if (!(a.StartsWith("exit 0") && File.Exists(etl))) return "error: wpr " + a;
                             // Keep the raw trace by default. CSV conversion can exceed the trace size several times over.
                             if (l.Length > 2 && l[2] == "csv")
@@ -348,8 +405,7 @@ namespace Ltl
                         if (l.Length < 1) return "error: bad request";
                         var exe = l[0].Trim();
                         if (!File.Exists(exe)) return "error: exe not found";
-                        var name = Path.GetFileNameWithoutExtension(exe);
-                        if (!Engine.ProcNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return "error: not a known game exe";
+                        if (!Engine.KnownGame(exe)) return "error: not a known game exe";
                         try { return NvHeap.Ensure(exe); }
                         catch (Exception ex) { return "error: " + ex.Message; }
                     }
@@ -358,7 +414,7 @@ namespace Ltl
                         // exe path: the Play menu's undo (NvHeap.Remove): the program out of a build's profile, nothing run
                         if (l.Length < 1) return "error: bad request";
                         var exe = l[0].Trim();
-                        if (!Engine.ProcNames.Contains(Path.GetFileNameWithoutExtension(exe), StringComparer.OrdinalIgnoreCase)) return "error: not a known game exe";
+                        if (!Engine.KnownGame(exe)) return "error: not a known game exe";
                         try { return NvHeap.Remove(exe); }
                         catch (Exception ex) { return "error: " + ex.Message; }
                     }

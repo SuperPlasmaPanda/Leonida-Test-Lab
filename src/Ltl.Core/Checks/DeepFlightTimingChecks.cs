@@ -25,6 +25,18 @@ namespace Ltl
 
         internal static void Run(Action<string, Action> step)
         {
+            step("a thread's average share of a core counts each second once, and only the seconds it was there", () =>
+            {
+                var stem = Path.Combine(Path.GetTempPath(), "ltl-threads-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var t = new GameThreads(); for (int s = 0; s < 4; s++) { t.Add(s, 7, "main", 60 + s); if (s >= 2) t.Add(s, 9, "", 90); }
+                    t.Save(stem); var each = File.ReadAllLines(stem + "-threads.csv"); var by = File.ReadAllLines(stem + "-threads-by-second.csv");
+                    if (each[1] != "9,\"\",90.0,90.0,2" || each[2] != "7,\"main\",61.5,63.0,4") throw new Exception(string.Join(" | ", each));
+                    if (by[0] != "second,\"thread 9\",\"main (7)\"" || by[1] != "1,,60" || by[4] != "4,90,63") throw new Exception(string.Join(" | ", by));
+                }
+                finally { foreach (var f in new[] { "-threads.csv", "-threads-by-second.csv" }) File.Delete(stem + f); }
+            });
             step("flight: the last frame is read from the file as PresentMon writes it on Windows (UTF-16)", () =>
             {
                 var path = Path.Combine(Path.GetTempPath(), "ltl-deepflight-" + Guid.NewGuid().ToString("N") + ".csv");
@@ -65,6 +77,9 @@ namespace Ltl
                 var sum = HookRecord.Summarize(read, timed);
                 if (Math.Abs(sum.Phases.Single().Ms - 5) > 1e-6 || sum.GameFrames != 20) throw new Exception($"{sum.Phases.Single().Ms} ms over {sum.GameFrames} frames");
                 if (string.Join(" ", sum.Events.Select(e => e.Key.ToString(U.Inv))) != "0.003") throw new Exception("stutters: " + string.Join(" ", sum.Events.Select(e => e.Key.ToString(U.Inv))));
+                // (the Lab's own card timer: a reading in which no timed frame was read back says nothing about the card)
+                var few = new[] { At(4, 10), At(6, 10), new HookSnapshot { PeriodMs = 250, Presents = 20, GameFrames = 20 } };
+                double Ms(bool own) => HookRecord.Summarize(few, null, own).Phases.Single().Ms; if (Math.Abs(Ms(true) - 5) > 1e-6 || Math.Abs(Ms(false) - 2.5) > 1e-6) throw new Exception($"the card timer's {Ms(true)}, a build's own {Ms(false)}");
                 // no flight: every reading counts, and what was said before the first one does not
                 timed = HookRecord.Timed(read, new long[] { 1250, 1500, 2300, 2550, 2800 }, 1000, new List<Tuple<long, long>> { Tuple.Create(100L, 200L) }, 1000); sum = HookRecord.Summarize(read, timed);
                 if (sum.GameFrames != 1520 || sum.Events.Count != 3) throw new Exception($"{sum.GameFrames} frames, {sum.Events.Count} stutters");

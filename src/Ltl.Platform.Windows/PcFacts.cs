@@ -26,13 +26,13 @@ namespace Ltl
                 using (var s = new ManagementObjectSearcher(ns ?? "root\\cimv2", $"SELECT {prop} FROM {cls}" + (where != null ? " WHERE " + where : "")))
                     foreach (ManagementObject o in s.Get()) return Convert.ToString(o[prop])?.Trim();
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return null;
         }
         static List<ManagementObject> WmiAll(string cls, string ns = null, string where = null)
         {
             var l = new List<ManagementObject>();
-            try { using (var s = new ManagementObjectSearcher(ns ?? "root\\cimv2", "SELECT * FROM " + cls + (where != null ? " WHERE " + where : ""))) foreach (ManagementObject o in s.Get()) l.Add(o); } catch { }
+            try { using (var s = new ManagementObjectSearcher(ns ?? "root\\cimv2", "SELECT * FROM " + cls + (where != null ? " WHERE " + where : ""))) foreach (ManagementObject o in s.Get()) l.Add(o); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return l;
         }
 
@@ -44,9 +44,9 @@ namespace Ltl
             try
             {
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    foreach (var sk in k.GetSubKeyNames()) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = CardFacts.Bytes(s?.GetValue("HardwareInformation.qwMemorySize")) ?? CardFacts.Bytes(s?.GetValue("HardwareInformation.MemorySize")); if (d != null && m > 0) vr[d] = m.Value; } } catch { } }
+                    foreach (var sk in k.GetSubKeyNames().Where(n => n.All(char.IsAsciiDigit))) { try { using (var s = k.OpenSubKey(sk)) { var d = s?.GetValue("DriverDesc") as string; var m = CardFacts.Bytes(s?.GetValue("HardwareInformation.qwMemorySize")) ?? CardFacts.Bytes(s?.GetValue("HardwareInformation.MemorySize")); if (d != null && m > 0) vr[d] = m.Value; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return WmiAll("Win32_VideoController").Where(g => !Regex.IsMatch(Convert.ToString(g["Name"]), "Basic|Virtual|Parsec|Remote|Meta"))
                 .Select(g => { var n = Convert.ToString(g["Name"]); return Tuple.Create(n, (vr.TryGetValue(n, out var v) ? v : Convert.ToDouble(g["AdapterRAM"] ?? 0)) / (1L << 30), Convert.ToString(g["DriverVersion"]), g); })
                 .OrderByDescending(t => t.Item2).ToList();
@@ -61,7 +61,7 @@ namespace Ltl
                 var cpu = WmiAll("Win32_Processor").FirstOrDefault();
                 if (cpu != null) { h["cpu"] = Convert.ToString(cpu["Name"]).Trim(); h["cpu_cores"] = cpu["NumberOfCores"]; h["cpu_threads"] = cpu["NumberOfLogicalProcessors"]; h["cpu_max_mhz"] = cpu["MaxClockSpeed"]; }
                 // (the card games draw on first: the one the last run drew on, else the one with the most memory; Gpu.Main)
-                var gl = Displays(); Card main = null; try { main = Gpu.Main(); } catch { }
+                var gl = Displays(); Card main = null; try { main = Gpu.Main(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 var mi = main == null ? -1 : gl.FindIndex(x => string.Equals(Convert.ToString(x.Item4["PNPDeviceID"]), main.Pnp, StringComparison.OrdinalIgnoreCase));
                 if (mi > 0) { var x0 = gl[mi]; gl.RemoveAt(mi); gl.Insert(0, x0); }
                 var g0 = gl.Count > 0 ? gl[0].Item4 : null;
@@ -102,7 +102,7 @@ namespace Ltl
                     string bus = bt == 17 ? "NVMe" : bt == 11 ? "SATA" : bt == 7 ? "USB" : bt == 8 ? "RAID" : bt.ToString();
                     h["game_drive"] = $"{drive}: {disk?["FriendlyName"]} ({media}, {bus})";
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 h["motherboard"] = $"{Wmi("Win32_BaseBoard", "Manufacturer")} {Wmi("Win32_BaseBoard", "Product")}";
             }
             catch (Exception e) { h["error"] = e.Message; }
@@ -122,7 +122,8 @@ namespace Ltl
                 var plan = Convert.ToString(rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme"));
                 var pname = Convert.ToString(rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\" + plan, "FriendlyName")); if (pname.Contains(",")) pname = pname.Substring(pname.LastIndexOf(',') + 1);
                 d["power_plan"] = plan == "381b4222-f694-41f0-9685-ff5bb260df2e" ? "Balanced" : plan == "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" ? "High performance" : plan == "a1841308-3541-4fab-bc81-f71556f20b4a" ? "Power saver" : pname != "" ? pname : plan;
-                var vbs = rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity"); d["virtualization_based_security"] = vbs != null && Convert.ToInt32(vbs) == 1 ? "on" : "off";
+                var vbs = rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity"); var runs = Wmi("Win32_DeviceGuard", "VirtualizationBasedSecurityStatus", @"root\Microsoft\Windows\DeviceGuard");   // (2: it runs. Windows 11 has it on without the setting)
+                d["virtualization_based_security"] = runs == "2" ? "on" : runs != null ? "off" : vbs == null ? "not known" : Convert.ToInt32(vbs) == 1 ? "on" : "off";
                 var pfs = rg(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "PagingFiles") as string[]; d["page_file_setting"] = pfs == null ? "" : string.Join("; ", pfs);
                 double cm, lim, free; if (ZWin.Memory(out cm, out lim, out free)) { d["commit_limit_gb"] = Math.Round(lim / 1024, 1); d["committed_now_gb"] = Math.Round(cm / 1024, 1); d["ram_free_now_gb"] = Math.Round(free / 1024, 1); }
                 d["page_file_size_mb"] = Wmi("Win32_PageFileUsage", "AllocatedBaseSize"); d["page_file_peak_use_mb"] = Wmi("Win32_PageFileUsage", "PeakUsage");

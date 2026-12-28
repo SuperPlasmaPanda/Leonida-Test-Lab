@@ -64,6 +64,9 @@
 #include <vector>
 
 // larp frontier: plugins linked into the executable (vise_core_add_builtin).
+// The Test Lab's game_cars.cpp: where the game's program is.
+extern "C" void ltl_game_at(uint64_t base);
+
 namespace {
 struct BuiltinPlugin {
     std::string name;
@@ -1238,19 +1241,23 @@ std::string offer_ped_spawn(uint64_t image_base,
     constexpr uint32_t create_ped_rva = 0x04BC8DC0u;   // PED::_CREATE_PED_OUTFIT
     constexpr uint32_t request_model_rva = 0x04461060u; // STREAMING::REQUEST_MODEL
     constexpr uint32_t pin_task_rva = 0x0381A110u;      // strong-handle pin helper
+    constexpr uint32_t unpin_task_rva = 0x0205D410u;    // its counterpart, given the same holder (Test Lab)
     const uint64_t create_ped = image_base + create_ped_rva;
     const uint64_t request_model = image_base + request_model_rva;
     const uint64_t pin_task = image_base + pin_task_rva;
+    const uint64_t unpin_task = image_base + unpin_task_rva;
     if (!is_exec_in_image_bounds(create_ped, image_base, image_size))
         return "PED::_CREATE_PED_OUTFIT is not executable game code";
     if (!is_exec_in_image_bounds(request_model, image_base, image_size))
         return "STREAMING::REQUEST_MODEL is not executable game code";
-    if (!is_exec_in_image_bounds(pin_task, image_base, image_size))
+    if (!is_exec_in_image_bounds(pin_task, image_base, image_size) ||
+        !is_exec_in_image_bounds(unpin_task, image_base, image_size))
         return "the task pin helper is not executable game code";
 
     state.game.create_ped = reinterpret_cast<void*>(create_ped);
     state.game.request_model = reinterpret_cast<void*>(request_model);
     state.pin_task = reinterpret_cast<void (*)(void*, void*)>(pin_task);
+    state.unpin_task = reinterpret_cast<void (*)(void*)>(unpin_task);
     state.natives = &registry;
     state.find_ped_task_token = &find_ped_task_token_impl;
     state.thread_ready = &has_valid_title_thread_tls;
@@ -3303,6 +3310,8 @@ private:
                 }
             }
 
+            ltl_game_at(matched_base);
+
             // VISE::_CREATE_VEHICLE, a vehicle of any model put in the world:
             // offered only when the profile's hooks.vehicle_create code pattern
             // found the game's create queue.
@@ -3885,6 +3894,7 @@ private:
 
             vise::core::InlineHook script_hook{};
             bool using_script_thread_hook = false;
+            bool script_hook_in_front = false; // (of a hook of the build's own script host)
             if (matched_profile->script_tick.has_value() &&
                 matched_profile->script_tick->rva < match->identity.image_size) {
                 const auto& hook_cfg = *matched_profile->script_tick;
@@ -3943,7 +3953,12 @@ private:
                     }
                 }
 
-                if (script_hook.install(target_addr,
+                script_hook_in_front = vise::core::hooked_by_another(target_addr) != 0u;
+                if (script_hook_in_front
+                        ? vise::core::install_in_front(target_addr,
+                                                       reinterpret_cast<void*>(&script_tick_detour),
+                                                       g_script_bridge.original_interp, &hook_error)
+                        : script_hook.install(target_addr,
                                         reinterpret_cast<void*>(&script_tick_detour),
                                         hook_cfg.prologue,
                                         hook_cfg.patch_len,
@@ -3952,7 +3967,8 @@ private:
                     g_script_bridge.active.store(true, std::memory_order_release);
                     using_script_thread_hook = true;
                     log(VISE_LOG_INFO,
-                        "script-thread inline hook installed at " +
+                        std::string(script_hook_in_front ? "script-thread hook installed in front of another program's at "
+                                                         : "script-thread inline hook installed at ") +
                             format_hex_u64(matched_base + hook_cfg.rva) +
                             " (rva=" + format_hex_u32(hook_cfg.rva) +
                             ", patch_len=" + std::to_string(hook_cfg.patch_len) + ")");
@@ -4054,7 +4070,8 @@ private:
                     g_script_bridge.core = nullptr;
                     g_script_bridge.text_labels = nullptr;
                 }
-                g_script_bridge.original_interp.store(nullptr, std::memory_order_release);
+                if (!script_hook_in_front) // (that one stays in, and hands on)
+                    g_script_bridge.original_interp.store(nullptr, std::memory_order_release);
                 total_ticks = g_script_bridge.total_ticks.load(std::memory_order_relaxed);
                 log(VISE_LOG_INFO, "script-thread inline hook uninstalled");
             } else {
@@ -4134,7 +4151,7 @@ private:
                 g_script_bridge.core = nullptr;
                 g_script_bridge.text_labels = nullptr;
             }
-            g_script_bridge.original_interp.store(nullptr, std::memory_order_release);
+            // (what a hook hands on to stays: one in front of another program's is still in the game)
             log(VISE_LOG_ERROR, "unexpected exception in vise_core worker thread");
             g_luau_watch_active.store(0u, std::memory_order_relaxed);
             g_state.store(VISE_CORE_FAILED, std::memory_order_release);

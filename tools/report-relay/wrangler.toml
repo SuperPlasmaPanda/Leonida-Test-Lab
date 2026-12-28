@@ -1,4 +1,4 @@
-# Leonida Test Lab bug-report relay. Not deployed yet: see README.md.
+# Leonida Test Lab bug-report relay. How it is put online: README.md.
 name = "ltl-report-relay"
 main = "worker.js"
 compatibility_date = "2026-12-01"

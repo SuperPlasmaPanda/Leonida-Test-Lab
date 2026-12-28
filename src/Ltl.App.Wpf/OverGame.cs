@@ -35,7 +35,7 @@ namespace Ltl
             this.w = w; this.pid = pid; this.pressed = pressed;
             w.SourceInitialized += (s, e) =>
             {
-                var h = Handle;
+                var h = Handle; Behind.Overlay = h; Raise();   // (made while the Lab's windows stay behind, it starts at the very back)
                 SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
                 HwndSource.FromHwnd(h).AddHook((IntPtr hw, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
                 {
@@ -57,12 +57,13 @@ namespace Ltl
             var p = new POINT(); ClientToScreen(at.Window, ref p); GetClientRect(at.Window, out var r);
             at.X = p.X; at.Y = p.Y; at.Width = r.R - r.L; at.Height = r.B - r.T; return at;
         }
+        bool keyTold;
         // The overlay's key, taken from every program while on.
         public void Key(bool on)
         {
             if (on == keyOn) return;
             if (keyOn) { UnregisterHotKey(Handle, HotId); keyOn = false; }
-            else if (OverlayKey.Parse(OverlayKey.InUse(), out var mods, out var vk)) keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk);
+            else if (OverlayKey.Parse(OverlayKey.InUse(), out var mods, out var vk)) { keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk); if (!keyOn && !keyTold) { keyTold = true; Runner.Event("overlay: its key (" + OverlayKey.InUse() + ") does nothing in the game: another program has it. Settings, Overlay key, takes another"); } }
         }
         // The overlay's panel, and how high it may be: a higher one is shrunk.
         public UIElement Body(FrameworkElement panel) => body = panel;

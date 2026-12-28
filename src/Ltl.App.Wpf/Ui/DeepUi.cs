@@ -36,9 +36,8 @@ namespace Ltl
             item("Throttled", d.ThrottlePct != null ? (d.ThrottlePct < 0.5 ? "never" : F1(d.ThrottlePct, "0") + "% of the time") : null, d.ThrottlePct >= 5 && (r?.ThrottlePct == null || d.ThrottlePct > r.ThrottlePct + 5),
                 d.ThrottlePct == null ? null : (d.ThrottleWhy != "" ? "Why: " + d.ThrottleWhy + "\n" : "") + "Seconds where the card slowed itself (power limit, heat, hardware slowdown), from the card's own readings" + (r?.ThrottlePct != null ? $"\n#1: {r.ThrottlePct:0}%" : ""));
             item("Heat", d.TempStart != null ? $"{d.TempStart:0} → {d.TempEnd:0} °C" : null, d.TempEnd - d.TempStart >= 8, "The GPU's temperature at the start and at the end of the timed seconds: a big rise means it had not warmed up, and a hot card clocks lower");
-            item("Power", d.PowerW != null ? $"{d.PowerW:0} W{(d.PowerKind == "chip" ? " (chip)" : "")} · {d.FpsPerWatt:0.00} fps/W" : null, false, d.PowerKind == "chip"
-                ? "The graphics chip's power (median). AMD gives this card's chip power, not the whole card's, so it reads lower than a whole card would. Frames per second for each watt"
-                : "The whole card's power draw (median) and frames per second for each watt");
+            item("Power", d.PowerW != null ? $"{d.PowerW:0} W{(d.PowerKind is "chip" or "processor" ? $" ({d.PowerKind})" : "")} · {d.FpsPerWatt:0.00} fps/W" : null, false,
+                "Median power: " + CardFacts.PowerOf(d.PowerKind) + ". And the frames per second for each watt");
             item("PCIe", d.Pcie, d.PcieLow, d.PcieLow ? $"The link ran below the card's maximum (Gen {d.PcieMax}) while timed: a slot or power-saving problem" : "The card's link while timed");
             item("Driver time", d.DpcPct != null ? F1(d.DpcPct, "0.0") + "%" : null, d.DpcPct >= 2 && (r?.DpcPct == null || d.DpcPct > r.DpcPct * 2), "CPU time in drivers (DPC and interrupts) while timed: high means another device or driver took time from the game");
             item("Streaming", d.DiskMbS != null ? $"disk {F1(d.DiskMbS, "0")} MB/s · copy {F1(d.CopyPct, "0")}%" : null, false, $"The game's disk reads (median, peak {F1(d.DiskPeakMbS, "0")} MB/s) and the card's copy engine while timed: high means assets streamed in during the test");
@@ -55,7 +54,7 @@ namespace Ltl
         UIElement StutterTable(string label)
         {
             var d = DeepView.DeepOf(label); var sp = new StackPanel();
-            if (d == null || d.Spikes.Count == 0) { sp.Children.Add(Tx(d == null ? $"No {SystemWords.Of(label).Timer} record for this run." : "No spikes: no frame took over twice the median.", 13, Txt3C)); return sp; }
+            if (d == null || d.Spikes.Count == 0) { sp.Children.Add(Tx(d == null ? $"No {SystemWords.Of(label).Timer} record for this run." : "No stutters in the timed seconds.", 13, Txt3C)); return sp; }
             var groups = d.Spikes.SelectMany(s => s.Causes.Count == 0 ? new[] { "no cause in the records" } : s.Causes.Select(CauseKey)).GroupBy(x => x).OrderByDescending(g => g.Count()).Take(3).ToList();
             var sum = Tx($"{d.Spikes.Count} spike{(d.Spikes.Count == 1 ? "" : "s")}" + (groups.Count > 0 ? " · most with " + string.Join(", ", groups.Select(g => g.Key.Trim() + $" ({g.Count()})")) : ""), 13, Txt2C);
             sum.TextWrapping = TextWrapping.Wrap; sum.TextTrimming = TextTrimming.None; sum.Margin = new Thickness(0, 0, 0, 6); sp.Children.Add(sum);
@@ -119,9 +118,9 @@ namespace Ltl
         {
             more = 0; double sd = Math.Sqrt((spreadA * spreadA + spreadB * spreadB) / 2); if (sd <= 0 || gapPct <= 0) return null;
             // two-sided, ~95%: n per side so that 2 × sd × sqrt(2/n) < gap
-            int need = (int)Math.Ceiling(8 * sd * sd / (gapPct * gapPct)); need = Math.Max(2, Math.Min(need, 30));
+            double all = Math.Ceiling(8 * sd * sd / (gapPct * gapPct)); if (all > 30) return $"too close to tell apart: it would take about {(all > 1000 ? "a thousand or more" : U.F(all, "0"))} runs of each"; int need = (int)all; need = Math.Max(Math.Max(RunQuality.Enough, Math.Min(nA, nB) + 1), need);   // (asked only while the verdict is not clear: never fewer than it takes, nor what there is already)
             more = Math.Max(0, need - Math.Min(nA, nB));
-            return more == 0 ? "enough runs to tell them apart" : $"run {more} more of each to tell them apart";
+            return $"run {more} more of each to tell them apart";
         }
     }
 }

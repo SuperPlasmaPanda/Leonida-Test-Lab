@@ -24,7 +24,7 @@ namespace Ltl
     class GameSample
     {
         public double T, Cpu = -1, Threads = Environment.ProcessorCount, Gpu, Vram = -1, Write = -1, Read = -1, Shader = -1;   // seconds; % of the whole PC; %; MB; MB/s written and read, and written to the shader caches (-1: not known)
-        public bool Alive = true, Window, Hung;
+        public bool Alive = true, Window, Hung, Beside;   // (Beside: shaders are made before the game draws, by GameWatch.Add)
         public double Cores => Cpu < 0 ? -1 : Cpu * Threads / 100;   // CPU threads kept busy (Cpu is % of the whole PC; Threads: its logical processors)
         public double Change = -1, Flat = -1;   // the newest screenshot against the one before (0-255), and how flat it is; -1: none yet
     }
@@ -40,12 +40,34 @@ namespace Ltl
         public static bool Making(double write, double shader) => write >= CompileWrite && (shader < 0 || shader >= ShaderWrite);
         static bool Making(IList<GameSample> s) => Making(Median(s.Select(x => x.Write)), MeanShader(s));
         static double MeanShader(IEnumerable<GameSample> s) => s.Where(x => x.Shader >= 0).Select(x => x.Shader).DefaultIfEmpty(-1).Average();
-        public bool Compiled(double from, double to) => Making(seen.Where(s => s.T >= from && s.T <= to).ToList());
-        // The numbers behind it, in words.
-        public string Written(double from, double to)
+        // While timed, the amount decides, not the mean: a settled build writes no shader at all then, and a few files made in one
+        // second are a hitch in the lows but next to nothing over 44 s (24 Dec 2026: three runs too slow with 0.07, 0.25 and 0.46 MB; all
+        // the clean runs of the same two builds 0.00).
+        public const double ShadersWhileTimed = 0.05;
+        public double ShaderMb(double from, double to)
         {
-            double sh = MeanShader(seen.Where(s => s.T >= from && s.T <= to));
-            return $"{MedianWrite(from, to):0.0} MB/s written to disk" + (sh < 0 ? "" : $", {sh:0.00} MB/s of it to the shader caches");
+            double mb = 0, before = 0, over = 0;
+            for (int i = 1; i < seen.Count; i++)
+                if (seen[i - 1].T >= from && seen[i].T <= to)
+                {
+                    double dt = seen[i].T - seen[i - 1].T, wrote = seen[i].Write < 0 ? double.PositiveInfinity : seen[i].Write * dt;
+                    if (seen[i].Shader > 0) { double grew = seen[i].Shader * dt, its = Math.Min(grew, before + wrote); mb += its; over += grew - its; }
+                    before = wrote;
+                }
+            // (the graphics driver keeps one cache for every program: no more than the game itself wrote just then, in this reading or the
+            //  one before, can be the game's. In the three runs above it had, in each reading, but for 0.01 MB in all. Over the whole
+            //  timing that said nothing: a game writes 0.3 to 1 MB of other things in 44 s)
+            return mb + Math.Min(over, 0.01);
+        }
+        public bool Compiled(double from, double to) => ShaderMb(from, to) >= ShadersWhileTimed || Making(seen.Where(s => s.T >= from && s.T <= to).ToList());
+        // The same over the parts of a flight: what was made between them hurt no frame.
+        public bool Compiled(IList<(double From, double To)> parts) => parts.Sum(p => ShaderMb(p.From, p.To)) >= ShadersWhileTimed || parts.Any(p => Making(seen.Where(s => s.T >= p.From && s.T <= p.To).ToList()));
+        // The numbers behind it, in words.
+        public string Written(double from, double to) => Written(new[] { (from, to) });
+        public string Written(IList<(double From, double To)> parts)
+        {
+            var then = seen.Where(s => parts.Any(p => s.T >= p.From && s.T <= p.To)).ToList();
+            return $"{Median(then.Select(s => s.Write)):0.0} MB/s written to disk" + (MeanShader(then) < 0 ? "" : $", {parts.Sum(p => ShaderMb(p.From, p.To)):0.00} MB in all to the shader caches");
         }
         public Func<long> ShaderBytes; long shader0 = -1;   // (CacheWatch's count, read with each Take)
         // The desktop needs some hundred MB of the card too: past this share the card is as good as full.
@@ -114,9 +136,17 @@ namespace Ltl
         // Quiet: next to no CPU, nothing read or written, the picture not turning: a start screen waiting for a button.
         // Kept strict on purpose: LarpCity compiled for 25 min at 22% CPU, reading 1 MB/s, with a still picture. A game
         // that may be working is never closed for being quiet (its time limit still ends it).
-        public double QuietFor() => For(s => s.Alive && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Gpu < WorldGpu && s.Write < CompileWrite && s.Read < QuietRead && s.Change < MovingMin);
+        // Before the game draws, other programs of the build's can make its shaders while its own does nothing (Golden Hour's first window: 0.6 to
+        // 1.9 MB/s): that is no quiet either. Once it draws, only what it writes itself counts: another program may fill the driver's cache.
+        // Little can be written meanwhile, where the driver keeps the shaders in one big file made at once (Nerr 7.2, 27 Dec 2026: 0.0003 to 0.003 MB/s of a
+        // list that grew at every reading, for 100 s; the key that came after a quiet minute ended it at 43%). So a cache that keeps growing counts as well.
+        const int GrowingOf = 10, Growing = 5;
+        static bool MadeBeside(GameSample s) => s.Beside;
+        bool IsMadeBeside(GameSample s) => !StartWindow.Drawn(s.Vram) && (s.Shader >= ShadersWhileTimed || s.Shader > 0 && seen.Skip(seen.Count - GrowingOf).Count(x => x.Shader > 0) >= Growing);
+        public bool ShadersMadeBeside(double seconds) => seen.Any(s => s.T > Last.T - seconds && MadeBeside(s));
+        public double QuietFor() => For(s => s.Alive && !MadeBeside(s) && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Gpu < WorldGpu && s.Write < CompileWrite && s.Read < QuietRead && s.Change < MovingMin);
         // Dead: the window does not answer and the program uses no CPU (a game busy compiling can stop answering, but it works).
-        public double DeadFor() => For(s => s.Alive && s.Hung && s.Cpu >= 0 && s.Cpu < 2);
+        public double DeadFor() => For(s => s.Alive && s.Hung && !MadeBeside(s) && s.Cpu >= 0 && s.Cpu < 2);
 
         // A picture as 32x18 grey values: enough to tell a still screen from a turning camera.
         public static double[] Small(string file)
@@ -130,7 +160,7 @@ namespace Ltl
         // A screenshot was saved: how much it differs from the one before.
         public void Shot(string file)
         {
-            try { var p = Small(file); flat = Flatness(p); if (picture != null) { change = GameWatch.Change(picture, p); changes.Add(change); } picture = p; } catch { }
+            try { var p = Small(file); flat = Flatness(p); if (picture != null) { change = GameWatch.Change(picture, p); changes.Add(change); } picture = p; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
 
         // One reading (every 2 s or so) and the state it gives.
@@ -152,7 +182,7 @@ namespace Ltl
                     cpu0 = use.CpuTicks; write0 = use.WriteBytes; read0 = use.ReadBytes; at0 = now;
                 }
                 if (light) { s.Gpu = Last?.Gpu ?? 0; s.Vram = Last?.Vram ?? 0; }
-                else try { s.Gpu = CleanGpu(meter.GpuBusy(pid), Last); s.Vram = meter.VramMb(pid); } catch { }
+                else try { s.Gpu = CleanGpu(meter.GpuBusy(pid), Last); s.Vram = meter.VramMb(pid); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             return Add(s);
         }
@@ -163,6 +193,7 @@ namespace Ltl
         {
             if (shotChange != null) { changes.Add(shotChange.Value); s.Change = shotChange.Value; }
             seen.Add(s); if (seen.Count > 1000) seen.RemoveAt(0);
+            s.Beside = IsMadeBeside(s);
             State = Classify(seen, changes, WorldAt != null);
             return s;
         }

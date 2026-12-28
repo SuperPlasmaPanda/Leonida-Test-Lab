@@ -50,7 +50,6 @@ namespace Ltl
             foreach (var p in System.Diagnostics.Process.GetProcessesByName(me.ProcessName))
                 if (p.Id != me.Id && p.MainWindowHandle != System.IntPtr.Zero) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); }
         }
-        public static bool IsAdmin() { try { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } catch { return false; } }
         [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
         [DllImport("kernel32.dll")] static extern System.IntPtr GetStdHandle(int n);
         public static void ToConsole()

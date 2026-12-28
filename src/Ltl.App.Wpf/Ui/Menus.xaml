@@ -103,7 +103,7 @@
               <Setter TargetName="glide" Property="Visibility" Value="Visible"/>
               <Trigger.EnterActions>
                 <BeginStoryboard x:Name="slide"><Storyboard RepeatBehavior="Forever">
-                  <DoubleAnimation Storyboard.TargetName="tt" Storyboard.TargetProperty="X" From="-90" To="620" Duration="0:0:1.8"><DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  <DoubleAnimation Storyboard.TargetName="tt" Storyboard.TargetProperty="X" From="-90" To="1150" Duration="0:0:2.6"><DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                 </Storyboard></BeginStoryboard>
               </Trigger.EnterActions>
               <Trigger.ExitActions><StopStoryboard BeginStoryboardName="slide"/></Trigger.ExitActions>

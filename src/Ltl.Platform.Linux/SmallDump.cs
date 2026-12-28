@@ -27,29 +27,38 @@ namespace Ltl
         sealed class Thread1 { public int Id; public string Name; public ulong At, Stack, Frame; public bool Crashed; }
         sealed class Watched { public int Id; public SafeFileHandle Memory; public bool Done; }
 
-        public static void Watch(int pid, Action<int> started)
+        // of: every running program of the same start, by its mark. A start script that is gone within a second leaves its game with nobody to find it by.
+        public static void Watch(int pid, Action<int> started, Func<List<int>> of)
         {
             // (a dump nobody made a record of, such as a helper program's, goes after a week)
             if (Directory.Exists(Crash.SmallDumps)) foreach (var f in new DirectoryInfo(Crash.SmallDumps).GetFiles().Where(f => f.LastWriteTime < DateTime.Now.AddDays(-7))) try { f.Delete(); } catch (IOException) { }
-            var t = new Thread(() => { try { Follow(pid, started); } catch (Exception e) { Note($"watching {pid} ended: {e.Message}"); } }) { IsBackground = true, Name = "small dump" }; t.Start();
+            var t = new Thread(() => { try { Follow(pid, started, of); } catch (Exception e) { Note($"watching {pid} ended: {e.Message}"); } }) { IsBackground = true, Name = "small dump" }; t.Start();
         }
         static void Note(string s) => U.Log(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} small dump: {s}");
 
-        static void Follow(int first, Action<int> started)
+        static void Follow(int first, Action<int> started, Func<List<int>> of)
         {
             var all = new List<Watched>(); long look = 0;
+            bool Add(IEnumerable<int> ids)
+            {
+                int had = all.Count;
+                foreach (var id in ids.Distinct().ToList())
+                    if (all.All(w => w.Id != id))
+                    {
+                        // (the memory is opened while the program is well: Linux asks for the right to read it only then)
+                        SafeFileHandle m = null; try { m = File.OpenHandle($"/proc/{id}/mem", FileMode.Open, FileAccess.Read, FileShare.ReadWrite); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (!Ended(Read($"/proc/{id}/status"))) Note($"the memory of {id} may not be read: {e.Message}"); }
+                        all.Add(new Watched { Id = id, Memory = m }); if (id != first) started(id);
+                    }
+                return all.Count > had;
+            }
             while (true)
             {
                 if (Environment.TickCount64 >= look)
                 {
                     look = Environment.TickCount64 + Look;
-                    foreach (var id in Family(first).Concat(all.Where(w => !w.Done).SelectMany(w => Family(w.Id))).Distinct().ToList())
-                        if (all.All(w => w.Id != id))
-                        {
-                            // (the memory is opened while the program is well: Linux asks for the right to read it only then)
-                            SafeFileHandle m = null; try { m = File.OpenHandle($"/proc/{id}/mem", FileMode.Open, FileAccess.Read, FileShare.ReadWrite); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (!Ended(Read($"/proc/{id}/status"))) Note($"the memory of {id} may not be read: {e.Message}"); }
-                            all.Add(new Watched { Id = id, Memory = m }); if (id != first) started(id);
-                        }
+                    // (a program can become another one under the same number, as a script that ends in `exec`: its old memory reads as nothing)
+                    foreach (var w in all.Where(w => !w.Done)) try { var m = File.OpenHandle($"/proc/{w.Id}/mem", FileMode.Open, FileAccess.Read, FileShare.ReadWrite); w.Memory?.Dispose(); w.Memory = m; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+                    Add(Family(first).Concat(all.Where(w => !w.Done).SelectMany(w => Family(w.Id))));
                 }
                 foreach (var w in all.Where(w => !w.Done))
                 {
@@ -59,7 +68,7 @@ namespace Ltl
                     try { Directory.CreateDirectory(Crash.SmallDumps); Write(w.Id, w.Memory, Path.Combine(Crash.SmallDumps, w.Id + ".core")); } catch (Exception e) { Note($"none made of {w.Id}: {e.Message}"); }
                     w.Memory.Dispose();
                 }
-                if (all.Count > 0 && all.All(w => w.Done)) return;
+                if (all.All(w => w.Done) && !Add(of())) return;
                 Thread.Sleep(Every);
             }
         }

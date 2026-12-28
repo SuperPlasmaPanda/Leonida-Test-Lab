@@ -5,6 +5,9 @@
 // The whole window (title bar and borders included) is written as a 32-bit top-down BMP; the Test Lab cuts it to the
 // game's picture. Exit 0 with the file written, else 1 with the reason on stderr (the Test Lab then tries its other ways).
 // A minimized window shows nothing to capture: no frame comes, and after 4 s it gives up.
+// (The same program also stands in for a game while the Test Lab reads how a build's launcher starts it: stand_in.rs.)
+
+mod stand_in;
 
 use std::{fs::File, io::Write, sync::mpsc, time::Duration};
 use windows::{
@@ -23,6 +26,9 @@ use windows::{
 };
 
 fn main() -> std::process::ExitCode {
+    if let Some(code) = stand_in::answer() {
+        std::process::exit(code);
+    }
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
@@ -38,8 +44,9 @@ fn fail(msg: &str) -> Error {
 
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 3 {
-        return Err(fail("usage: capture-window <window handle> <out.bmp>"));
+    let told = args.len() == 4 && args[3] == "when-told"; // (capturing already, and the first frame after a line on the standard input is the one)
+    if args.len() != 3 && !told {
+        return Err(fail("usage: capture-window <window handle> <out.bmp> [when-told]"));
     }
     let handle: i64 = args[1].parse().map_err(|_| fail("the window handle is not a number"))?;
     let hwnd = HWND(handle as isize as *mut core::ffi::c_void);
@@ -88,6 +95,19 @@ fn run() -> Result<()> {
         },
     ))?;
     session.StartCapture()?;
+    if told {
+        // (a capture's first real frame can be more than a second in coming: those before the word are let go)
+        let (word, now) = mpsc::channel::<bool>();
+        std::thread::spawn(move || word.send(matches!(std::io::stdin().read_line(&mut String::new()), Ok(n) if n > 0)));
+        loop {
+            match now.try_recv() {
+                Ok(true) => break,
+                Err(mpsc::TryRecvError::Empty) => drop(rx.recv_timeout(Duration::from_millis(5))),
+                _ => return Err(fail("never told when")),
+            }
+        }
+        while rx.try_recv().is_ok() {}
+    }
 
     // The first frames of a capture can be black (the window's picture before the capture has its first real one from
     // the game): frames are read until one is not, for up to 4 s. Only a window that stays black is a failure.

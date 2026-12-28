@@ -16,14 +16,29 @@ namespace Ltl
 
     public partial class MainUi
     {
-        Border padCard; CardRing padRing; PadB padLast; DateTime padNext = DateTime.MinValue, gameCheck = DateTime.MinValue; bool gameOn;
+        Border padCard; CardRing padRing; PadB padLast; DateTime padNext = DateTime.MinValue, gameCheck = DateTime.MinValue; volatile bool gameOn, lookingForGame; volatile string foreignGame, testHold;   // (a game the Lab did not start, and why no test may start: as of the last look)
+        // Is a game running? Asked of Windows every 2 s at most, beside the window: while a game closes and gives its memory back, the answer
+        // can take seconds, and the window must not stand still for it.
+        Func<bool> anyGame = U.GameRunning;   // (another one in its check)
+        void LookForGame()
+        {
+            if (lookingForGame || (DateTime.UtcNow - gameCheck).TotalSeconds < 2) return; gameCheck = DateTime.UtcNow; lookingForGame = true;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                var took = System.Diagnostics.Stopwatch.StartNew();
+                try { gameOn = anyGame(); foreignGame = U.ForeignGame(); testHold = Runner.GameHold(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                finally { lookingForGame = false; }
+                if (took.ElapsedMilliseconds > StandstillWatch.Limit) StandstillWatch.Note($"looking for a running game took {took.Elapsed.TotalSeconds.ToString("0.0", U.Inv)} s; the window did not wait for it");
+            });
+        }
+        bool GameOn => gameOn || (playProc != null && !playProc.HasExited);
         void WirePad()
         {
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-            t.Tick += (s, e) =>
+            t.Tick += (s, e) => StandstillWatch.While("the controller", () =>
             {
-                if ((DateTime.UtcNow - gameCheck).TotalSeconds > 2) { gameCheck = DateTime.UtcNow; try { gameOn = U.GameRunning() || (playProc != null && !playProc.HasExited); } catch { } }
-                bool live = win.IsActive && playMode && !gameOn && win.WindowState != WindowState.Minimized;
+                LookForGame();
+                bool live = win.IsActive && playMode && !GameOn && win.WindowState != WindowState.Minimized;
                 Pad.Listen(live);
                 if (!live) { if (padCard != null) Ring(null); padLast = PadB.None; return; }
                 var b = Pad.Now(); var pressed = b & ~padLast; var dir = b & (PadB.Up | PadB.Down | PadB.Left | PadB.Right);
@@ -32,7 +47,7 @@ namespace Ltl
                 if ((pressed & PadB.Menu) != 0 && padCard != null) { var adv = E<ToggleButton>("PlayAdvBtn"); adv.IsChecked = true; ((FrameworkElement)ui["PlayAdv"]).BringIntoView(); }
                 if ((pressed & PadB.Back) != 0) { var adv = E<ToggleButton>("PlayAdvBtn"); if (adv.IsChecked == true) adv.IsChecked = false; else Ring(null); }
                 padLast = b;
-            };
+            });
             t.Start();
             win.Closing += (s, e) => Pad.Listen(false);
         }

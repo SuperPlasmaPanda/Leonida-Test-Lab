@@ -35,22 +35,28 @@ namespace Ltl
             var b = new FormatConvertedBitmap(src, PixelFormats.Bgr32, null, 0); var px = new int[b.PixelWidth * b.PixelHeight]; b.CopyPixels(px, b.PixelWidth * 4, 0); return px;
         }
         public static BitmapSource Cut(BitmapSource src, int x, int y, int width, int height) { var c = new CroppedBitmap(src, new Int32Rect(x, y, width, height)); c.Freeze(); return c; }
+        // A picture from such pixels, this many a row.
+        public static BitmapSource Of(int[] px, int width) { var b = BitmapSource.Create(width, px.Length / width, 96, 96, PixelFormats.Bgr32, null, px, width * 4); b.Freeze(); return b; }
+        // A picture that changes: put its pixels in again, from column `from` up to `to` only.
+        public sealed class Live
+        {
+            readonly WriteableBitmap b; public BitmapSource Source => b;
+            public Live(int width, int height) { b = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null); }
+            public void Put(int[] px, int from, int to, System.Windows.Controls.Image on = null) { if (to > from) b.WritePixels(new Int32Rect(from, 0, to - from, b.PixelHeight), px, b.PixelWidth * 4, from, 0); }
+        }
         // What an element looks like now, at this scale, on a colour (null: see-through).
         public static BitmapSource Snapshot(FrameworkElement e, double scale, Color? behind)
         {
             var bmp = new RenderTargetBitmap((int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             if (behind == null) { bmp.Render(e); return bmp; }
+            // (the brush's own idea of what to show is everything drawn, put in the middle: a part that sticks out past the element's edge shifted the whole picture. Its places are told from the element's parent, so from where the element stands in it)
             var all = new Rect(0, 0, e.ActualWidth, e.ActualHeight); var dv = new DrawingVisual();
-            using (var dc = dv.RenderOpen()) { dc.DrawRectangle(new SolidColorBrush(behind.Value), null, all); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None }, null, all); }
+            using (var dc = dv.RenderOpen()) { dc.DrawRectangle(new SolidColorBrush(behind.Value), null, all); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = Rect.Offset(all, VisualTreeHelper.GetOffset(e)) }, null, all); }
             bmp.Render(dv); return bmp;
         }
         public static void SavePng(BitmapSource b, string file) { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b)); using (var fs = File.Create(file)) enc.Save(fs); }
 
         // ---------------- shapes and text ----------------
-        public static Geometry Dots(IEnumerable<Point> at, double radius)
-        {
-            var g = new GeometryGroup { FillRule = FillRule.Nonzero }; foreach (var p in at) g.Children.Add(new EllipseGeometry(p, radius, radius)); g.Freeze(); return g;
-        }
         public static Geometry Rounded(double width, double height, double radius) => new RectangleGeometry(new Rect(0, 0, width, height), radius, radius);
         // A sheet of this size with a rounded opening in it.
         public static Geometry WithOpening(double width, double height, Rect opening, double radius)

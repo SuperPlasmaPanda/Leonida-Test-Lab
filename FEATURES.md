@@ -7,7 +7,8 @@ small parts. Read this before adding a feature: most new ideas are one more part
 
 1. **A reader** turns one raw recording into a small text file in the run's folder (`Report.cs` copies it there).
    The raw recording may be deleted later; the small file stays.
-2. **A part** in `Analysis.Write` reads that file and calls `add(title, text, chart, table, key)`:
+2. **A part** is a method of `AnalysisRun` (in the `Analysis*.cs` file of its subject, called from `AnalysisRun.Write` in its place). It
+  reads that file with `Csv(name)` or `Lines(name)` and calls `Add(title, text, chart, table)`:
    one or two plain sentences that say what was found and what it means, then a table.
    The same numbers go into `analysis.json` under one snake_case key.
 3. **The title's first words** are listed in `Analysis.CategoryOf`, which puts the part in the window's left column.
@@ -15,8 +16,8 @@ small parts. Read this before adding a feature: most new ideas are one more part
    words (for example "this build ships no symbol file"). A part never guesses.
 5. **Only signals every build gives** are used: Windows' own counters and recorder, PresentMon. A build's log is
    read by shape (repeated lines with numbers), never by a build's name.
-6. **A pure function gets a step in the self test** (`Ui\MainWindow.cs`, `--selftest`).
-7. **Comparisons between builds** are agent commands (`Agent.cs`) on top of the per-run numbers, and write a page
+6. **A pure function gets a step in the self test** (`src/Ltl.Core/Checks`, `--selftest`).
+7. **Comparisons between builds** are agent commands (`Agent*.cs`) on top of the per-run numbers, and write a page
    into `Results\Comparisons`.
 8. **Every capture asks `Captures.MakeRoom` first** (the storage limit). A capture that cannot fit is skipped and the
    run's events say so.
@@ -25,17 +26,19 @@ small parts. Read this before adding a feature: most new ideas are one more part
 
 | Feature | Part title | json key | Code |
 |---|---|---|---|
-| Frame anatomy | Frame anatomy: one usual frame | `frame_anatomy` | Analysis.cs |
-| Frame delivery path | Frame delivery: from drawn to on screen | `frame_delivery` | Analysis.cs |
-| Why the card went hungry | Why the card went hungry | `card_hungry` | Analysis.cs |
-| Stutter to cause | What the stutter time was spent on | `stutter_causes` | Analysis.cs, Frames.StutterCause |
+| Frame anatomy | Frame anatomy: one usual frame | `frame_anatomy` | AnalysisFrames.cs |
+| Frame delivery path | Frame delivery: from drawn to on screen | `frame_delivery` | AnalysisFrames.cs |
+| Why the card went hungry | Why the card went hungry | `card_hungry` | AnalysisFrames.cs |
+| Stutter to cause | What the stutter time was spent on | `stutter_causes` | AnalysisStutters.cs, Frames.StutterCause |
 | Stutter rhythm | Stutter rhythm | `stutter_rhythm` | Analysis.Rhythm |
-| Repeat-spot check | The same views twice | `same_views_twice` | Analysis.cs |
-| Upload traffic | Upload traffic: data loaded while timed | `upload_traffic` | Analysis.cs |
-| Video memory over time | Memory on the graphics card through the run | `video_memory` | Analysis.cs |
-| Loading breakdown | Loading breakdown | `loading_breakdown` | Analysis.cs (states.csv) |
-| Shader warm-up report | How the run got to the game | `how_it_went`, `written_in_world_mb` | Analysis.cs, GameWatch |
-| Top findings | Top findings | `top_findings` | Analysis.cs (reads the keys above) |
+| Stutter places | Where on the flight it stutters | `stutter_places` | StutterPlaces.cs (this run and its setup's others) |
+| Parts of the benchmark, places of a flight | Each part | run.json `places` | FlightPlaces.cs |
+| Repeat-spot check | The same views twice | `same_views_twice` | AnalysisStutters.cs |
+| Upload traffic | Upload traffic: data loaded while timed | `upload_traffic` | AnalysisStutters.cs |
+| Video memory over time | Memory on the graphics card through the run | `video_memory` | AnalysisMemory.cs |
+| Loading breakdown | Loading breakdown | `loading_breakdown` | AnalysisMemory.cs (states.csv) |
+| Shader warm-up report | How the run got to the game | `how_it_went`, `written_in_world_mb` | AnalysisMemory.cs, GameWatch |
+| Top findings | Top findings | `top_findings` | AnalysisSummary.cs (reads the keys above) |
 | Crash catcher | Why it closed | `crash_record` | Crash.cs |
 
 ## Group B: Windows' recording after the timed seconds (queue key `AFTER=1`; about 1.7 GB raw per run)
@@ -62,7 +65,7 @@ Function names: the build's symbol file is found anywhere in its folder (a sourc
 
 ## Where the card's time goes, pass by pass (built; proven by its first run)
 
-`CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since the owner's choice (12 Dec), this is the Lab's way to see where the card's time goes; the PIX capture below stays an off switch for a rare deep look at one frame.
+`CARDTIMES=1` in a queue file turns on the build's own pass timer (`<PREFIX>_CARD_TIMES`). All 27 builds on this PC have it and print the same report line. It needs no shader rebuild, unlike PIX. The analysis averages the reports of the timed seconds into a table and chart of every pass (ms a frame), kept as `card-times.csv`; the comparisons between builds use each pass as a part of the frame. Since the owner's choice (12 Dec), this is the Lab's way to see where the card's time goes; PIX was taken out in 3.0 (Group C).
 
 ## Group C: PIX captures (taken out in 3.0)
 
@@ -77,23 +80,18 @@ had PIX keep their numbers and their leaderboard, and their `.wpix` files stay i
 |---|---|---|
 | Best of every build | `best_of_builds` | BuildMap.Table |
 | Which update changed what | `update_changes` | BuildMap.Changes |
-| Why is A slower than B | `why` | Agent.cs |
+| Why is A slower than B | `why` | AgentQuestions.cs |
 | Settings explorer, scaling test | `explore_setting`, `bottleneck_test`, `explore_result` | Agent.ExploreVerdict |
-| Which parts care about resolution | `explore_result` (`parts`) | Agent.cs |
+| Which parts care about resolution | `explore_result` (`parts`) | AgentTests.cs |
 | Switch comparison | `builds_inside` (`switches`) | BuildMap.Switches |
 | Thread layout comparison | `builds_inside` (`threads`) | BuildMap.ThreadLayout |
 | Bundled parts check | `builds_inside` (`bundled_parts`) | BuildMap.Bundled |
 | How each fork was built | `builds_inside` (`how_built`) | BuildMap.HowBuilt |
 | Fork family tree, port finder | `builds_inside` (`source`, with `about`) | BuildMap.SourceFiles, Alike |
 | Game hook comparison: which of the game's own imported functions each build answers itself (the game's import table against each build's program; the C runtime and the build's own imports left out; a name inside a longer one counts) | `builds_inside` (`hooks`, page `hooks-across-builds.md`) | GameHooks.cs |
-
-| Port queue: one ranked list of the parts of a frame another build does faster (newest versions, plain runs, hidden setups left out; pass-by-pass parts from each build's Card times run), with the faster build's switches and differing source files that speak of that part | `port_queue` (page `port-queue.md`) | Agent.cs |
-
-Not built yet in this group:
-(one ranked list from the above), guard on our own build (`update_changes` between two Popstar RR builds does the
-comparison; the automatic "against the last good one" is missing).
-
-| RAM breakdown, side by side | `ram_breakdown`: in RAM, reserved but not in RAM, on the card, the card's data in PC RAM, per build (newest plain run); page `ram-breakdown.md`. How much is in RAM also depends on what else the PC held at the time | Agent.cs |
+| Port queue: one ranked list of the parts of a frame another build does faster (newest versions, plain runs, hidden setups left out; pass-by-pass parts from each build's Card times run), with the faster build's switches and differing source files that speak of that part | `port_queue` (page `port-queue.md`) | AgentQuestions.cs |
+| Guard on our own build: is its newest result worse than a reference's | `guard` | AgentQuestions.cs |
+| RAM breakdown, side by side | `ram_breakdown`: in RAM, reserved but not in RAM, on the card, the card's data in PC RAM, per build (newest plain run); page `ram-breakdown.md`. How much is in RAM also depends on what else the PC held at the time | AgentQuestions.cs |
 
 ## Storage
 

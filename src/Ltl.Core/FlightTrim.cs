@@ -103,10 +103,13 @@ namespace Ltl
             foreach (var z in spans) { if (s < z.From) return z.From == 0 ? s : (double?)null; if (s <= z.To) return before + s - z.From; before += z.To - z.From; }
             return before + s - spans[spans.Count - 1].To;
         }
+        // The zones written in a line of such a file: "0.000-30.000 60.000-100.000".
+        internal static List<(double From, double To)> Zones(string[] lines, string key) =>
+            (U.Key(lines, key) ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('-')).Where(x => x.Length == 2).Select(x => (U.D(x[0]), U.D(x[1]))).ToList();
         // The same by the run's -timed.txt, for a moment after its start_utc (one zone, or no flight: the moment itself).
         internal static double? Flown(string[] timed, double s)
         {
-            var z = (U.Key(timed, "zones") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('-')).Where(x => x.Length == 2).Select(x => (U.D(x[0]), U.D(x[1]))).ToList();
+            var z = Zones(timed, "zones");
             return z.Count == 0 ? s : Flown(z, s);
         }
 
@@ -122,6 +125,31 @@ namespace Ltl
                 for (; n < before && 1 + skip + n < lines.Count; n++) { var l = lines[1 + skip + n]; o.Add((n + 1).ToString(Inv) + l.Substring(Math.Max(0, l.IndexOf(',')))); }
             }
             return o;
+        }
+
+        // The whole new file beside the old one, then in its place: a full disk leaves the old one as it was.
+        static void Swap(string file, IEnumerable<string> lines)
+        {
+            var beside = file + ".new"; try { File.WriteAllLines(beside, lines); File.Move(beside, file, true); } finally { File.Delete(beside); }
+        }
+
+        // How busy the game's threads were (GameThreads), in the flight's seconds only: the seconds as the PC's readings are, and the
+        // averages of the busiest from those. (the others were never kept by the second: theirs stay those of the whole timing)
+        internal static void CutThreads(string stem, double gap, IList<(double From, double To)> spans)
+        {
+            string bySecond = stem + "-threads-by-second.csv", each = stem + "-threads.csv"; if (!File.Exists(bySecond) || !File.Exists(each)) return;
+            var cut = CutPc(File.ReadAllLines(bySecond), gap, spans); Swap(bySecond, cut);
+            var shares = new Dictionary<string, List<double>>(); var rows = U.Csv(bySecond);
+            foreach (var r in rows) foreach (var k in r.Keys) if (System.Text.RegularExpressions.Regex.Match(k, @"(?:\(|^thread )(\d+)\)?$") is { Success: true } m)
+            { if (!shares.TryGetValue(m.Groups[1].Value, out var l)) shares[m.Groups[1].Value] = l = new List<double>(); if (U.TryD(r[k], out var pct)) l.Add(pct); }
+            var old = File.ReadAllLines(each); if (rows.Count == 0 || old.Length < 2) return;
+            var now = old.Skip(1).Where(x => x != "").Select(x =>
+            {
+                var p = x.Split(','); if (p.Length < 5 || !shares.TryGetValue(p[0], out var l)) return (Row: x, Average: p.Length < 5 ? 0 : U.D(p[p.Length - 3]));
+                double average = l.Count == 0 ? 0 : l.Average(); int n = p.Length;
+                p[n - 3] = average.ToString("0.0", Inv); p[n - 2] = l.DefaultIfEmpty(0).Max().ToString("0.0", Inv); p[n - 1] = l.Count.ToString(Inv); return (Row: string.Join(",", p), Average: average);
+            });
+            Swap(each, old.Take(1).Concat(now.OrderByDescending(x => x.Average).Select(x => x.Row)));
         }
 
         // The card's readings (each with this PC's time) that fall in the flight, a later zone's told as if it followed at once.
@@ -164,9 +192,10 @@ namespace Ltl
                 double gap = (start - began).TotalSeconds; var spans = Spans(zones, perSecond);
                 if (gap < 0) return "the flight began before the readings did";
                 var pc = Lab.R(label + "-telemetry.csv"); var card = Lab.R(label + "-gpu.csv");
-                if (File.Exists(pc)) File.WriteAllLines(pc, CutPc(File.ReadAllLines(pc), gap, spans));
-                if (File.Exists(card)) File.WriteAllLines(card, CutCard(File.ReadAllLines(card), start, spans));
-                File.WriteAllLines(window, Window(lines, start, spans));
+                if (File.Exists(pc)) Swap(pc, CutPc(File.ReadAllLines(pc), gap, spans));
+                CutThreads(Lab.R(label), gap, spans);
+                if (File.Exists(card)) Swap(card, CutCard(File.ReadAllLines(card), start, spans));
+                Swap(window, Window(lines, start, spans));
                 return null;
             }
             catch (Exception e) { return e.Message; }
@@ -184,7 +213,7 @@ namespace Ltl
                 seconds = Seconds(zones, System.Diagnostics.Stopwatch.Frequency);
                 var whole = Path.Combine(Path.GetDirectoryName(csv), Path.GetFileNameWithoutExtension(csv) + "-whole.csv");
                 File.Copy(csv, whole, true);
-                File.WriteAllLines(csv, cut);
+                Swap(csv, cut);
                 return null;
             }
             catch (Exception e) { return e.Message; }

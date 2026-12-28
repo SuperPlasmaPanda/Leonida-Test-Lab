@@ -162,7 +162,7 @@ namespace Ltl
             if (rw > 0 && rh > 0)
                 for (int k = 1; k <= 64; k *= 2)
                     if (Math.Abs(w - (rw + k - 1) / k) <= 1 && Math.Abs(h - (rh + k - 1) / k) <= 1) return k == 1 ? $"draws the render size, {rest}" : $"draws 1/{k} of the render size, {rest}";
-            int a = Math.Max(w, h), b = Math.Min(w, h);
+            int a = Math.Max(w, h), b = Math.Min(w, h); if (b == 0) return raw;   // (a target that is none, "draws 0x0": it has no shape)
             return $"draws {(w >= h ? "wide" : "tall")} {(a % b == 0 ? $"{a / b}:1" : $"{(double)a / b:0.00}:1")}, {rest}";
         }
         public static void Learn(Dictionary<string, Dictionary<string, double>> workPhases)
@@ -192,7 +192,7 @@ namespace Ltl
                 lines.AddRange(have.Values.OrderBy(x => x));
                 Directory.CreateDirectory(Path.GetDirectoryName(PassFile)); File.WriteAllLines(PassFile, lines);
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
         public static string LearnedPass(string work, int rw, int rh) => LearnedPassKey(LearnKey(work, rw, rh));
         // The shared list: the same lines, kept in the repo (app\Names\passes.txt) and fetched once a day, so names learned
@@ -217,11 +217,11 @@ namespace Ltl
                         if (text != null && text.Split('\n').Any(l => l.StartsWith("draws "))) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, text); }
                         else if (File.Exists(f)) File.SetLastWriteTimeUtc(f, DateTime.UtcNow);
                     }
-                    catch { }
+                    catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     finally { fetching = 0; }
                 });
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
         static DateTime sharedAt;
         static void Read(string f, Dictionary<string, string> d)

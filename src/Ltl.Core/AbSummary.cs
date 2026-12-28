@@ -49,8 +49,6 @@ namespace Ltl
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var sr = new StreamReader(fs, true))
             { string l; while ((l = sr.ReadLine()) != null) yield return l; }
         }
-        // A shader translated or a host pipeline made (INFO lines of pipeline.rs and pipeline/host.rs; their warnings are not counted).
-        static readonly Regex MadeLine = new Regex(@"\sINFO\s+\S+:\s+(host pipeline|host mesh pipeline|shader translated)\b");
         static readonly Regex Stamp = new Regex(@"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z\s");
         static DateTime? When(string line)
         {
@@ -62,7 +60,7 @@ namespace Ltl
         public static List<string> Labels(string stem, out D set)
         {
             set = null; var f = Lab.R(Path.Combine("ab-sets", stem + ".json"));
-            if (File.Exists(f)) { try { set = Json.Parse(U.Read(f)) as D; } catch { } }
+            if (File.Exists(f)) { try { set = Json.Parse(U.Read(f)) as D; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             if (set != null) return Json.L(set, "order").Select(Convert.ToString).ToList();
             var re = new Regex("^(ref-)?" + Regex.Escape(stem) + "-[A-Za-z0-9]+$"); var found = new HashSet<string>();
             foreach (var s in Directory.GetFiles(Lab.Results, "*-status.txt")) { var l = Path.GetFileName(s); l = l.Substring(0, l.Length - 11); if (re.IsMatch(l)) found.Add(l); }
@@ -97,8 +95,7 @@ namespace Ltl
             var lfl = rows.Where(r => r.LikeForLike != null).Select(r => r.LikeForLike.Value).Distinct().ToList();
             if (lfl.Count > 1) setFlags.Add("set: some runs are like for like and some are not (DLSS, frame generation or scene size differ)");
             // Settings that differ between the runs, other than the change.
-            var skip = new Regex("^(WHY|FROM|REDO|RETRY|PREBUILT|EXE|AUTO|CLEAN|MAXSECONDS)$");
-            var keys = rows.SelectMany(r => r.Settings.Keys).Distinct().Where(k => !skip.IsMatch(k) && !(changeKeys?.Contains(k) ?? false)).OrderBy(k => k);
+            var keys = rows.SelectMany(r => r.Settings.Keys).Distinct().Where(k => !QueueCheck.Mark(k, "PREBUILT", "EXE", "AUTO", "CLEAN", "MAXSECONDS") && !(changeKeys?.Contains(k) ?? false)).OrderBy(k => k);
             var differ = new List<string>();
             foreach (var k in keys)
             {
@@ -137,18 +134,25 @@ namespace Ltl
                 double gap = Num(mt["fps"]).Value - Num(mr["fps"]).Value, pct = 100 * gap / Num(mr["fps"]).Value;
                 Func<List<Row>, double> spread = g => g.Count >= 2 ? g.Max(r => r.Fps.Value) - g.Min(r => r.Fps.Value) : 0;
                 double noise = Math.Max(0.5, Math.Max(spread(f), spread(t)));
-                // (real: both groups have 2 runs or more, the gap is larger than either group's own spread, and no run of one group is inside the other)
+                // (real: both groups have 3 runs or more, the gap is larger than either group's own spread, and no run of one group is inside the other)
                 bool apart = t.Min(r => r.Fps.Value) > f.Max(r => r.Fps.Value) || t.Max(r => r.Fps.Value) < f.Min(r => r.Fps.Value);
-                string call = notComparable != null ? "NOT COMPARABLE: " + notComparable + ", so no verdict" : t.Count < 2 || f.Count < 2 ? "NOT ENOUGH RUNS to tell (2 of each are needed)" : Math.Abs(gap) > noise && apart ? "REAL" : "NOISE";
+                string call = notComparable != null ? "NOT COMPARABLE: " + notComparable + ", so no verdict" : t.Count < RunQuality.Enough || f.Count < RunQuality.Enough ? $"NOT ENOUGH RUNS to tell ({RunQuality.Enough} of each are needed)" : Math.Abs(gap) > noise && apart ? "REAL" : "NOISE";
                 diff["fps_pct"] = Math.Round(pct, 1);
                 diff["real_or_noise"] = notComparable != null ? "not comparable" : call.Split(' ')[0] == "NOT" ? "not enough runs" : call.ToLowerInvariant();
                 verdict = call + $": test {(gap >= 0 ? "+" : "")}{gap:0.00} fps ({pct:+0.0;-0.0}%) against the references; " + (Math.Abs(gap) > noise ? $"more than the noise (±{noise:0.00} fps)" : $"inside the noise (±{noise:0.00} fps)") +
                     $"; {t.Count} test and {f.Count} reference runs. Check the flags and the pictures before calling it.";
+                // (the 1% lows by the same rule: they back the verdict up, they are not a second one)
+                if (notComparable == null && t.Count >= RunQuality.Enough && f.Count >= RunQuality.Enough && t.Concat(f).All(r => r.Low1 != null))
+                {
+                    double tl = t.Average(r => r.Low1.Value), fl = f.Average(r => r.Low1.Value); bool lowApart = t.Min(r => r.Low1.Value) > f.Max(r => r.Low1.Value) || t.Max(r => r.Low1.Value) < f.Min(r => r.Low1.Value);
+                    diff["low_1pct_real_or_noise"] = lowApart && Math.Abs(tl - fl) > new[] { t, f }.Max(g => g.Max(r => r.Low1.Value) - g.Min(r => r.Low1.Value)) ? "real" : "noise";
+                    verdict += $" 1% lows: {diff["low_1pct_real_or_noise"]} ({tl - fl:+0.0;-0.0;0.0} fps).";
+                }
             }
             var flags = setFlags.Concat(rows.SelectMany(r => r.Flags.Select(x => $"{r.Label}: {x}"))).ToList();
             var o2 = new D { ["table"] = Table(rows, mt, mr, diff), ["verdict"] = verdict, ["tool_set"] = sets.Count == 1 ? RunTools.Shown(sets[0].Key) : sets.Count == 0 ? null : "mixed: " + string.Join(" / ", sets.Select(g => RunTools.Shown(g.Key))), ["flags"] = flags, ["trusted"] = flags.Count == 0, ["settings_that_differ"] = differ,
                 ["means"] = new D { ["test"] = mt, ["reference"] = mr, ["difference_test_minus_reference"] = diff },
-                ["columns"] = "average fps = all frames over the timed seconds (the verdict uses it); median fps = the middle frame, the number the leaderboards show; 1%, 0.1% = lows; stut = frames over twice the median; RAM = the game's RAM (pc-activity col 8), VRAM = the card's used video memory (col 14; vram_game: the game's own, col 13), shared = the game's shared GPU memory (col 15), all MB, means of the timed seconds; commit = the game's committed MB at the last memory.csv row; priv/inRAM = copystat \"memory:\" private MB and the part in memory; windows/over = copystat \"memory, windows:\" MB of windows and MB of title memory under them. Means count only usable runs (finished, timed by PresentMon from the deck); tool_set: the capture tools the runs used." };
+                ["columns"] = "average fps = all frames over the timed seconds (the verdict uses it); median fps = the middle frame, the number the leaderboards show; 1%, 0.1% = lows (a benchmark of several parts: each of these is the average of its parts' own); stut = stutters (over twice the usual frame just before, and 8 ms or more over it); RAM = the game's RAM (pc-activity col 8), VRAM = the card's used video memory (col 14; vram_game: the game's own, col 13), shared = the game's shared GPU memory (col 15), all MB, means of the timed seconds; commit = the game's committed MB at the last memory.csv row; priv/inRAM = copystat \"memory:\" private MB and the part in memory; windows/over = copystat \"memory, windows:\" MB of windows and MB of title memory under them. Means count only usable runs (finished, timed by PresentMon from the deck); tool_set: the capture tools the runs used." };
             if (detail) o2["runs"] = rows.Select(r => (object)new D { ["label"] = r.Label, ["group"] = r.Group, ["status"] = r.Status, ["usable"] = r.Usable, ["tool_set"] = RunTools.Shown(r.ToolSet), ["fps_average"] = r.Fps, ["fps_median"] = r.FpsMedian, ["fps_1pct_low"] = r.Low1, ["fps_01pct_low"] = r.Low01,
                 ["stutters"] = r.Stutters, ["ram_mb"] = R0(r.Ram), ["vram_mb"] = R0(r.Vram), ["vram_game_mb"] = R0(r.VramGame), ["shared_gpu_mb"] = R0(r.Shared), ["commit_last_mb"] = r.Commit, ["timed_window"] = r.Window,
                 ["copystat_memory"] = r.MemoryLine, ["copystat_windows"] = r.WindowsLine, ["picture"] = string.Join(", ", r.Picture), ["flags"] = r.Flags }).ToList();
@@ -171,7 +175,7 @@ namespace Ltl
             {
                 var fl = r.Finished ? (r.Flags.Count == 0 ? "" : string.Join("; ", r.Flags.Select(x => Regex.Replace(x, ":.*$", "")).Distinct())) : r.Status ?? "not queued";
                 if (r.Finished && !r.Usable && r.Fps == null) fl = (r.Status ?? "") .Length > 70 ? r.Status.Substring(0, 70) + "..." : r.Status;
-                sb.Append($"| {r.Label} | {r.Group} | {f(r.Fps, "0.00")} | {f(r.FpsMedian, "0.00")} | {f(r.Low1, "0.0")} | {f(r.Low01, "0.0")} | {f(r.Stutters, "0")} | {f(r.Ram, "0")} | {f(r.Vram, "0")} | {f(r.Shared, "0")} | {f(r.Commit, "0")} | {pair(r.Priv, r.PrivRam)} | {pair(r.Win, r.WinOver)} | {string.Join(", ", r.Picture)} | {fl} |\n");
+                sb.Append($"| {r.Label} | {r.Group} | {f(r.Fps, "0.00")} | {f(r.FpsMedian, "0.00")} | {f(r.Low1, "0.0")} | {(r.Fps != null && r.Low01 == null ? "–" : f(r.Low01, "0.0"))} | {f(r.Stutters, "0")} | {f(r.Ram, "0")} | {f(r.Vram, "0")} | {f(r.Shared, "0")} | {f(r.Commit, "0")} | {pair(r.Priv, r.PrivRam)} | {pair(r.Win, r.WinOver)} | {string.Join(", ", r.Picture)} | {fl} |\n");
             }
             Action<string, D, string> mean = (name, m, fmt0) =>
             {
@@ -202,12 +206,14 @@ namespace Ltl
 
             // Frames.
             var frames = SavedResult.StatsFor(label, () => Frames.Stats(Lab.R(label + "-presentmon.csv")));
-            if (frames != null) { r.Fps = Num(Json.At(frames, "fps_average")); r.FpsMedian = Num(Json.At(frames, "fps_median")); r.Low1 = Num(Json.At(frames, "fps_1pct_low")); r.Low01 = Num(Json.At(frames, "fps_01pct_low")); r.Stutters = Num(Json.At(frames, "stutters")); }
+            if (frames != null) { r.Fps = Num(Json.At(frames, "fps_average")); r.FpsMedian = Num(Json.At(frames, "fps_median")); r.Low1 = Num(Json.At(frames, "fps_1pct_low")); r.Low01 = Num(Json.At(frames, "fps_01pct_low")); r.Stutters = Frames.Stutters(frames); }
 
             // Timing.
             var st = r.Status; bool deckTimed = Regex.IsMatch(st, "timed by " + FrameTimer.Either + @" for \d+ s from the deck"); r.DeckSeen = st.Contains("from the deck");
             // (timed from the world with the camera turning: how the deck test starts by default)
-            deckTimed = deckTimed || (Json.S(Json.At(SavedResult.ReadReport(label), "measurement"), "trigger") ?? "").StartsWith("world:");
+            // (a camera flight too: its frames are the timer's, cut to the flight, and RunKind keeps every route apart)
+            var trigger = Json.S(Json.At(SavedResult.ReadReport(label), "measurement"), "trigger") ?? "";
+            deckTimed = deckTimed || trigger.StartsWith("world:") || trigger == "route";
             if (r.Fps != null && !deckTimed)
                 r.Flags.Add(st.Contains("window title") ? $"timing: from the window title ({sys.Timer} saw no frames: PC locked?); lows not comparable"
                     : st.Contains("deck was not recognised") ? $"timing: {sys.Timer}, but the deck was not recognised (timed from a fixed time)"
@@ -255,13 +261,16 @@ namespace Ltl
             if (from >= 0)
             {
                 double peak = 0; foreach (var m in mem) { if (!U.TryD(m.Get("time_s"), out var ts) || ts < from || ts > from + secs) continue; double lim = U.D(m.Get("windows_commit_limit_mb")); if (lim > 0) peak = Math.Max(peak, 100 * U.D(m.Get("windows_committed_mb")) / lim); }
+                // Under 1 GB of RAM free: the PC was paging, which makes the lows of one run differ from the next.
+                double free = mem.Where(m => U.TryD(m.Get("time_s"), out var ts) && ts >= from && ts <= from + secs && U.TryD(m.Get("ram_free_mb"), out _)).Select(m => U.D(m.Get("ram_free_mb"))).DefaultIfEmpty(double.MaxValue).Min();
+                if (free < 1024) r.Flags.Add($"memory: down to {free:0} MB of RAM free while timed: its lows don't compare well with other runs");
                 if (peak >= 90) r.Flags.Add($"memory: {sys.Name} nearly out of memory while timed ({peak:0}% of the commit limit committed)");
                 else
                 {
                     var ev = reads.Events; int s0 = Array.FindLastIndex(ev, x => x.EndsWith("] started: " + label));
                     for (int i = Math.Max(0, s0); i < ev.Length; i++)
                     {
-                        var em = Regex.Match(ev[i], Regex.Escape(label) + @": (?:Windows|Linux) is nearly out of memory at (\d+) s"); if (!em.Success) continue;
+                        var em = Regex.Match(ev[i], @"(?:^|[\s\]])" + Regex.Escape(label) + @": (?:Windows|Linux) is nearly out of memory at (\d+) s"); if (!em.Success) continue;
                         int at = int.Parse(em.Groups[1].Value); if (at >= from && at <= from + secs) r.Flags.Add($"memory: the runner's warning, {sys.Name} nearly out of memory at {at} s (while timed)");
                     }
                 }
@@ -273,7 +282,7 @@ namespace Ltl
             var log = Lab.R(label + "-ztrx.err");
             // (no heavy reading on the game's drive while a run is going: once this call has read 64 MB of logs, the
             //  rest wait for a gap between runs)
-            long size = 0; bool logSkipped = false; try { if (File.Exists(log)) size = new FileInfo(log).Length; } catch { }
+            long size = 0; bool logSkipped = false; try { if (File.Exists(log)) size = new FileInfo(log).Length; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (reads.Going && size > 0)
             {
                 if (size > reads.Left) { logSkipped = true; r.Flags.Add($"log: not read ({size >> 20} MB, and a run is going: this call reads at most 64 MB of logs then): ask again between runs"); log = ""; found = true; }
@@ -286,12 +295,12 @@ namespace Ltl
                 if (!nvProfileDenied && HeapNote.LogSaysMissing(l)) nvProfileDenied = true;
                 if (l.Contains("shader replacement refused:")) shaderRefused++;
                 if (start == null) continue;
-                bool pipe = (l.Contains("pipeline") || l.Contains("shader translated")) && (MadeLine.IsMatch(l) || l.Contains("pipelines per second"));
+                bool pipe = (l.Contains("pipeline") || l.Contains("shader translated")) && (ShaderLines.Made(l) || l.Contains("pipelines per second"));
                 bool mp = l.Contains("host memory pressure");
                 if (!pipe && !mp) continue;
                 var w = When(l); if (w == null) continue;
                 if (mp) { bool on = l.Contains("host memory pressure:"); if (w < start) pressure = on; else if (w <= end && on) pressureTimed = true; continue; }
-                if (w < start || w > end) continue;
+                if (w < start || w > end || FlightTrim.Flown(tf, (w.Value - start.Value).TotalSeconds) == null) continue;   // (between two places of a flight it loads: not timed)
                 if (l.Contains("pipelines per second")) { var pm2 = Regex.Match(l, @"made ([\d.]+)"); if (pm2.Success) madeRate += U.D(pm2.Groups[1].Value); }
                 else made++;
             }
@@ -311,8 +320,8 @@ namespace Ltl
             if (r.WindowsLine != null) { var m = Regex.Match(r.WindowsLine, @"the (\d+) MB of windows lie over (\d+) MB"); if (m.Success) { r.Win = U.D(m.Groups[1].Value); r.WinOver = U.D(m.Groups[2].Value); } r.WindowsLine = Regex.Replace(r.WindowsLine, @"^.*?copystat: ", ""); }
 
             // The picture.
-            r.Picture.Add(r.DeckSeen ? "deck" : "DECK NOT SEEN");
-            try { var aj = Path.Combine(dir, "analysis.json"); if (File.Exists(aj)) { var p = Json.At(Json.Parse(U.Read(aj)), "picture"); if (p != null) { r.LikeForLike = Json.B(p, "like_for_like"); r.Picture.Add(r.LikeForLike.Value ? "like for like" : "not like for like"); } } } catch { }
+            if (trigger != "route") r.Picture.Add(r.DeckSeen ? "deck" : "DECK NOT SEEN");   // (a flight goes by the deck, or not at all)
+            try { var aj = Path.Combine(dir, "analysis.json"); if (File.Exists(aj)) { var p = Json.At(Json.Parse(U.Read(aj)), "picture"); if (p != null) { r.LikeForLike = Json.B(p, "like_for_like"); r.Picture.Add(r.LikeForLike.Value ? "like for like" : "not like for like"); } } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             var shot = Lab.R(label + "-deck.jpg"); if (!File.Exists(shot)) shot = Path.Combine(dir, "screenshot-deck.jpg");
             r.Luma = Luma(shot);
             return r;

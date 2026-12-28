@@ -2,6 +2,8 @@
 // (src/Ltl.Core/Stats.cs). Only known kinds and fields are kept, every text is scrubbed again and short, numbers stay numbers.
 // Pure: tested by test.mjs.
 
+import { scrubVersion } from "./results.js";
+
 export const STAT_KINDS = ["crash", "warmup", "play", "run", "lab"];
 export const STATS_PER_DAY = 400;   // events a day from one address (the Lab itself sends at most 200)
 const TOP = { build_name: 120, build_version: 60, gpu: 200, gpu_maker: 40, driver: 60, cpu: 200 };
@@ -11,14 +13,14 @@ export function validateStat(e, scrub) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return "not an object";
   if (!STAT_KINDS.includes(e.kind)) return "unknown kind";
   if (!/^[0-9a-f]{16}$/.test(e.lab_id || "")) return "bad lab_id";
-  if (!/^\d+\.\d+\.\d+$/.test(e.lab_version || "")) return "bad lab_version";
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(e.lab_version || "")) return "bad lab_version";
   // (the system the Lab ran on; none from a Lab before 3.0, which ran on Windows)
   if (e.system != null && !["windows", "linux"].includes(e.system)) return "unknown system";
   const out = { kind: e.kind, lab_id: e.lab_id, lab_version: e.lab_version, system: e.system ?? "windows" };
   for (const [k, max] of Object.entries(TOP)) {
     const v = e[k] == null ? "" : e[k];
     if (typeof v !== "string" || v.length > max) return "bad " + k;
-    out[k] = scrub(v);
+    out[k] = k === "build_version" ? scrubVersion(v, scrub) : scrub(v);
   }
   for (const k of ["vram_gb", "cpu_threads", "ram_gb"]) {
     if (e[k] != null && (typeof e[k] !== "number" || !isFinite(e[k]) || e[k] < 0 || e[k] > 4096)) return "bad " + k;

@@ -39,7 +39,6 @@ namespace Ltl
     {
         // A number of one row; null: not there.
         internal static double? Dn(Dictionary<string, string> row, string c) => U.TryD(row.Get(c), out var d) ? d : (double?)null;
-        internal static readonly Regex compileRx = new Regex(@"stall on draw|waited for its pipeline|pipelines? not made yet|shader translated|pipeline[s]? (?:made|compiled|built)|compil(?:ed|ing) (?:shader|pipeline)|draws dropped", RegexOptions.IgnoreCase);
         internal static readonly Dictionary<string, RunDeep> deepCache = new Dictionary<string, RunDeep>();
 
         internal static RunDeep DeepOf(string label)
@@ -48,7 +47,7 @@ namespace Ltl
             lock (deepCache) if (deepCache.TryGetValue(label, out var c)) return c;
             if (Data.Defer?.Invoke(label) == true) return null;
             RunDeep d = null;
-            try { d = BuildDeep(label); } catch { }
+            try { d = BuildDeep(label); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (Data.Done(label)) lock (deepCache) deepCache[label] = d;   // (kept once the run is finished and its results folder written: before that it is read again)
             return d;
         }
@@ -96,7 +95,7 @@ namespace Ltl
             Func<string, List<double>> tc = c => tel.Select(x => Dn(x, c)).Where(v => v != null).Select(v => v.Value).ToList();
             var disk = tc("game_disk_read_mb_s"); if (disk.Count > 0) { d.DiskMbS = U.Median(disk.ToArray()); d.DiskPeakMbS = disk.Max(); }
             var copy = tc("gpu_copy_pct"); if (copy.Count > 0) d.CopyPct = U.Median(copy.ToArray());
-            var dpc = tel.Select(x => (Dn(x, "cpu_dpc_pct") ?? 0) + (Dn(x, "cpu_interrupt_pct") ?? 0)).ToList(); if (tel.Count > 0) d.DpcPct = dpc.Average();
+            d.DpcPct = DriverPct(tel);
             var hf = tc("hard_page_faults_per_s"); if (hf.Count > 0) d.HardFaults = U.Median(hf.ToArray());
             var sh = tc("game_shared_gpu_mb"); if (sh.Count > 0) { d.SharedMb = U.Median(sh.ToArray()); d.SharedPeakMb = sh.Max(); }
             var ded = tc("game_vram_mb"); if (ded.Count > 0) d.DedicatedMb = U.Median(ded.ToArray());
@@ -141,25 +140,24 @@ namespace Ltl
 
             // ---- the game's log: shader/pipeline work and when, against the timed start ----
             var logEv = new List<Tuple<double, string>>();
-            DateTime startUtc = DateTime.MinValue;
-            var timed = U.Lines(Lab.R(label + "-timed.txt")); foreach (var l in timed) if (l.StartsWith("start_utc=") && DateTime.TryParse(l.Substring(10), U.Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var su)) startUtc = su;
+            var part = TimedPart.Of(label);
             var gl = dir != null ? Path.Combine(dir, "game-log.txt") : null;
-            if (startUtc != DateTime.MinValue && gl != null && File.Exists(gl))
+            if (part.Start != null && gl != null && File.Exists(gl))
                 foreach (var l in File.ReadLines(gl))
                 {
-                    if (l.Length < 28 || l[4] != '-' || !compileRx.IsMatch(l)) continue;
-                    var sp = l.IndexOf(' '); if (sp < 0 || !DateTime.TryParse(l.Substring(0, sp), U.Inv, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var lt)) continue;
-                    if (!(FlightTrim.Flown(timed, (lt - startUtc).TotalSeconds) is double s) || s < -1 || s > d.Secs + 1) continue;
-                    logEv.Add(Tuple.Create(s, Regex.Replace(l.Substring(sp).Trim(), @"^(INFO|WARN|DEBUG|ERROR)\s+\S+:\s*", "")));
+                    if (l.Length < 28 || l[4] != '-' || !ShaderLines.Work(l)) continue;
+                    if (!(part.At(TimedPart.Moment(l), 1) is double s) || s > d.Secs + 1) continue;
+                    logEv.Add(Tuple.Create(s, Regex.Replace(l.Substring(l.IndexOf(' ')).Trim(), @"^(INFO|WARN|DEBUG|ERROR)\s+\S+:\s*", "")));
                 }
             var evAt = logEv.Select(e => e.Item1).OrderBy(x => x).ToArray();   // (sorted once: each spike counts its events by two binary searches)
             d.CompileEvents = logEv.Count; d.CompileLines = logEv.Take(8).Select(e => $"{e.Item1:0.0} s: {e.Item2}").ToList();
 
-            // ---- spikes (over 2× the median, as the chart's dots) and what was going on then ----
+            // ---- spikes (Frames.Slow, as the chart's dots) and what was going on then ----
             double clkMed = clk.Count > 0 ? U.Median(clk.ToArray()) : 0;
+            var slow = Frames.Slow(ms, SavedResult.PlacesOf(label));
             for (int i = 0; i < ms.Length; i++)
             {
-                if (ms[i] <= 2 * med) continue;
+                if (!slow[i]) continue;
                 var s = new Spike { Index = i, T = at[i], Ms = ms[i] }; int sec = (int)Math.Floor(at[i]);
                 int ev = CardSeconds.Within(evAt, at[i], 1.5);
                 if (ev > 0) s.Causes.Add(ev == 1 ? "shader/pipeline work in the log" : $"{ev} shader/pipeline lines in the log");
@@ -179,6 +177,10 @@ namespace Ltl
             }
             return d;
         }
+
+        // The CPU's time in drivers (DPC and interrupts), %, over the seconds that tell; null: none does (a 0 would say the drivers did nothing).
+        internal static double? DriverPct(List<Dictionary<string, string>> activity) =>
+            activity.Select(x => Dn(x, "cpu_dpc_pct") is var dpc && Dn(x, "cpu_interrupt_pct") is var irq && dpc == null && irq == null ? (double?)null : (dpc ?? 0) + (irq ?? 0)).Average();
 
         internal static List<string> ThrottleNames(long b)
         {
@@ -203,7 +205,7 @@ namespace Ltl
         internal static Dictionary<string, string> DlssOf(string label)
         {
             var o = new Dictionary<string, string>(); string root = null;
-            try { var dir = Report.RunDir(label); var rj = dir == null ? null : Path.Combine(dir, "run.json"); if (rj != null && File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); root = Json.At(j, "source") as string; if (!Directory.Exists(root)) root = Path.GetDirectoryName(Json.At(j, "exe") as string ?? ""); } } catch { }
+            try { var dir = Report.RunDir(label); var rj = dir == null ? null : Path.Combine(dir, "run.json"); if (rj != null && File.Exists(rj)) { var j = Json.Parse(U.Read(rj)); root = Json.At(j, "source") as string; if (!Directory.Exists(root)) root = Path.GetDirectoryName(Json.At(j, "exe") as string ?? ""); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return o;
             lock (dlssCache) if (dlssCache.TryGetValue(root, out var c)) return c;
             try
@@ -214,17 +216,17 @@ namespace Ltl
                     var v = FileVersionInfo.GetVersionInfo(f); o[kind] = $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}" + (v.FilePrivatePart > 0 ? "." + v.FilePrivatePart : "");
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             lock (dlssCache) dlssCache[root] = o;
             return o;
         }
         internal static IEnumerable<string> SafeFind(string dir, string pat, int depth)
         {
             string[] here = new string[0], subs = new string[0];
-            try { here = Directory.GetFiles(dir, pat); } catch { }
+            try { here = Directory.GetFiles(dir, pat); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             foreach (var f in here) yield return f;
             if (depth <= 0) yield break;
-            try { subs = Directory.GetDirectories(dir); } catch { }
+            try { subs = Directory.GetDirectories(dir); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             foreach (var s in subs) foreach (var f in SafeFind(s, pat, depth - 1)) yield return f;
         }
     }

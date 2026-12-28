@@ -1,0 +1,19 @@
+<Project>
+  <!-- The libraries that are not .NET code (WPF's on Windows, the drawing ones on Linux) go into the program as resources, and
+       src/Ltl.Core/NativeParts.cs loads them. .NET's own way (IncludeNativeLibrariesForSelfExtract) unpacks them outside the Lab's
+       folder: into %TEMP%\.net on Windows, ~/.net on Linux. -->
+  <Target Name="LtlFindNative" DependsOnTargets="ResolvePackageAssets;ResolveRuntimePackAssets">
+    <ItemGroup>
+      <LtlNative Include="@(NativeCopyLocalItems)" />
+      <LtlNative Include="@(RuntimePackAsset)" Condition="'%(RuntimePackAsset.AssetType)' == 'native' And '%(RuntimePackAsset.NuGetPackageId)' == 'Microsoft.WindowsDesktop.App.Runtime.win-x64'" />
+    </ItemGroup>
+    <Error Condition="'@(LtlNative)' == ''" Text="NativeParts.targets found no libraries to carry: the window could not open without them." />
+  </Target>
+  <Target Name="LtlCarryNative" DependsOnTargets="LtlFindNative" BeforeTargets="AssignTargetPaths">
+    <ItemGroup><EmbeddedResource Include="@(LtlNative)" LogicalName="Ltl.native/%(Filename)%(Extension)" WithCulture="false" /></ItemGroup>
+  </Target>
+  <!-- (carried already: not beside the program as well) -->
+  <Target Name="LtlNoLooseNative" DependsOnTargets="LtlFindNative" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup><ResolvedFileToPublish Remove="@(LtlNative)" /></ItemGroup>
+  </Target>
+</Project>

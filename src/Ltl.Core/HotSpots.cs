@@ -21,7 +21,7 @@ namespace Ltl
             {
                 if (Directory.Exists(Path.Combine(d, "crates")) && File.Exists(Path.Combine(d, "Cargo.toml"))) { res[d.Substring(Paths.Bare(Lab.Builds).Length + 1)] = d; return; }
                 if (depth == 0) return;
-                try { foreach (var s in Directory.GetDirectories(d)) { var n = Path.GetFileName(s); if (n == "target" || n.StartsWith(".") || n.StartsWith("target-")) continue; walk(s, depth - 1); } } catch { }
+                try { foreach (var s in Directory.GetDirectories(d)) { var n = Path.GetFileName(s); if (n == "target" || n.StartsWith(".") || n.StartsWith("target-")) continue; walk(s, depth - 1); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             };
             walk(Paths.Bare(Lab.Builds), 4);
             return res;

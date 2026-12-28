@@ -15,14 +15,14 @@ namespace Ltl
         public class Report { public double Graphics, Compute; public List<Kind> Kinds = new List<Kind>(); public int Lines; public bool QueuesKnown; }
         static readonly Regex Item = new Regex(@"^(.+?) (\d+\.\d+) \((\d+(?:\.\d+)?), (\d+\.\d+)\)$");
         static double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
-        // The report lines in [from, to] (UTC, by the line's own time; all lines when the times are not known), averaged.
-        public static Report Read(IEnumerable<string> log, DateTime? from, DateTime? to)
+        // The report lines of the timed part, averaged (null: all of them). A report tells of the seconds before it: one up to 5 s late counts.
+        public static Report Read(IEnumerable<string> log, TimedPart timed)
         {
             var sums = new Dictionary<string, Kind>(); var rep = new Report(); int queueLines = 0;
             foreach (var l in log)
             {
                 int at = l.IndexOf("the card's time by what ran"); if (at < 0) continue;
-                if (from != null && DateTime.TryParse(l.Split(' ')[0], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) && (t < from || t > to)) continue;
+                if (timed != null && TimedPart.Moment(l) is DateTime t && (t < timed.Start || !timed.Has(t, 5))) continue;
                 // (only a whole report counts: a line cut before its list of passes adds nothing, not even its queue times)
                 var body = l.Substring(at);
                 int h = body.IndexOf("(stretches a frame, the longest stretch in ms): "); if (h < 0) continue; var list = body.Substring(h + 48);

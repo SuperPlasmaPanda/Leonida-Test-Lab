@@ -11,6 +11,10 @@ namespace Ltl
         public string Dir { get; set; } public string Exe { get; set; } public string Args { get; set; } public string[] Settings { get; set; }
         public string Folder { get; set; }   // (its own folder's name: the shader cache is kept under it)
         public bool Source { get; set; }   // (a second folder of a build, its source tree: listed last, dimmed)
+        // Is a result, a run or a Play session of this build? They carry the name the build was tested under: its name in the list,
+        // or its folder's ("popstar-rr (bin)" in the list ran as "popstar-rr"). Every page asks here. (With path tracing on or not, BuildProgram.)
+        public bool Is(string build) => !string.IsNullOrEmpty(build = BuildProgram.Bare(build)) && (string.Equals(build, Name, StringComparison.OrdinalIgnoreCase) || string.Equals(build, Tested, StringComparison.OrdinalIgnoreCase));
+        string tested, testedOf; public string Tested { get { if (testedOf != Dir + "|" + Exe) { tested = BuildProgram.Full(U.BuildName(Dir), Exe); testedOf = Dir + "|" + Exe; } return tested; } }
         public string Title => U.Pretty(Name)[0]; public string Version => U.Pretty(Name)[1];
         // The build list's order: by the name shown, the newest version of a build first.
         public static List<KnownBuild> ByName(IEnumerable<KnownBuild> builds) => builds.OrderBy(b => b.Title, StringComparer.OrdinalIgnoreCase)

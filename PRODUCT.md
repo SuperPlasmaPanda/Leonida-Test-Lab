@@ -4,7 +4,7 @@
 
 ## Platform
 
-Windows desktop app (WPF, .NET Framework 4.8). Not web, not mobile. Closest Impeccable mode: Operate.
+Desktop app for Windows (WPF) and Linux (Avalonia), both on .NET 10 and the same shared code. Not web, not mobile. Closest Impeccable mode: Operate.
 
 ## Users
 
@@ -24,11 +24,10 @@ Runs next to the game on a gaming PC (tested on Ryzen 5 5600X3D + RTX 5070 Ti, 1
 
 ## Capabilities and Constraints
 
-- Main window: build menu (BUILD), Benchmark, Play, Fair A/B test, leaderboards (with search, archive, and per-tools boards), run going on and queue, Compare (pictures with a drag divider, What differs), Share picture, notes per setup, run log, Events and This PC tabs.
+- Main window: two pages, Play (every build as a card) and Benchmark, Fair A/B test, leaderboards (with search, archive, and per-tools boards), run going on and queue, Compare (pictures with a drag divider, What differs), Share picture, notes per setup, run log, Events and This PC tabs.
 - Advanced mode: Analysis window (Summary, Frames, CPU, Memory and disk, Graphics card, Inside the frame, Picture, Problems, Setup) with hoverable charts.
 - Settings, All tools window, first-run question, Add build dialog.
-- Resizable panels with remembered sizes.
-- No NuGet packages; plain WPF in `src/Ui` (XAML + code-behind). Background deck pictures in `app/Deck`.
+- Plain WPF in `src/Ltl.App.Wpf/Ui` (XAML + code-behind); the Linux window (`src/Ltl.App.Avalonia`) uses the same files. Background deck pictures in `app/Deck`.
 - The owner's direction (10 Dec 2026): no direct complaints; wants a fresh set of eyes and better ideas. Do not remove much; reshuffling is fine; ask him how specific parts should be done.
 
 ## Brand Commitments

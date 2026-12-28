@@ -69,6 +69,17 @@ namespace Ltl
                 string At(double s) => began.ToLocalTime().AddSeconds(s).ToString("yyyy/MM/dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
                 var card = FlightTrim.CutCard(new[] { "timestamp, power.draw [W]" }.Concat(Enumerable.Range(0, 20).Select(i => $"{At(i)}, {i}")).ToList(), flew, new[] { (0.0, 5.0) });
                 if (string.Join("|", card.Skip(1).Select(l => l.Split(',')[1].Trim())) != "9|10|11|12|13") throw new Exception("card: " + string.Join("|", card));
+                // the game's threads: the flight's seconds, and the averages of those; a thread never kept by the second stays
+                var stem = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ltl-threads-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    System.IO.File.WriteAllLines(stem + "-threads.csv", new[] { "thread_id,name,average_pct_of_one_core,highest_pct,seconds_seen", "7,\"loader\",80.0,100.0,20", "9,\"main\",40.0,50.0,20", "11,\"idle\",1.0,2.0,20" });
+                    System.IO.File.WriteAllLines(stem + "-threads-by-second.csv", new[] { "second,\"loader (7)\",\"main (9)\"" }.Concat(Enumerable.Range(1, 20).Select(i => i <= 8 ? $"{i},100.0,10.0" : $"{i},2.0,{i}.0")));
+                    FlightTrim.CutThreads(stem, 8.2, new[] { (0.0, 5.0) });
+                    var got = string.Join("|", System.IO.File.ReadAllLines(stem + "-threads.csv").Skip(1)); if (got != "9,\"main\",11.0,13.0,5|7,\"loader\",2.0,2.0,5|11,\"idle\",1.0,2.0,20") throw new Exception("threads: " + got);
+                    var secs = System.IO.File.ReadAllLines(stem + "-threads-by-second.csv"); if (secs.Length != 6 || secs[1] != "1,2.0,9.0") throw new Exception("threads by second: " + string.Join("|", secs));
+                }
+                finally { System.IO.File.Delete(stem + "-threads.csv"); System.IO.File.Delete(stem + "-threads-by-second.csv"); }
                 // the window: its start and length are the flight's own, and it says so
                 var window = FlightTrim.Window(new[] { "start_utc=" + began.ToString("o"), "seconds=300", "from_s=40", "pc_locked=1" }, flew, new[] { (0.0, 5.0) });
                 if (string.Join("|", window) != $"start_utc={flew:o}|seconds=5|from_s=48|pc_locked=1|flight_only=1") throw new Exception("window: " + string.Join("|", window));
@@ -103,7 +114,7 @@ namespace Ltl
                 {
                     var s = Frames.Stats(path);
                     if (s == null || Math.Abs(Convert.ToDouble(s["fps_median"]) - 50) > 0.01) throw new Exception("fps_median: " + (s == null ? "none" : Convert.ToString(s["fps_median"], CultureInfo.InvariantCulture)));
-                    if (!s.ContainsKey("fps_01pct_low") || !s.ContainsKey("cpu_busy_ms_median")) throw new Exception("missing 0.1% low or busy times: " + string.Join(",", s.Keys));
+                    if (!s.ContainsKey("fps_1pct_low") || !s.ContainsKey("cpu_busy_ms_median")) throw new Exception("missing 1% low or busy times: " + string.Join(",", s.Keys));
                 }
                 finally { try { System.IO.File.Delete(path); } catch { } }
             });

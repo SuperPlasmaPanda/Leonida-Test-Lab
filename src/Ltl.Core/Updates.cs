@@ -88,7 +88,11 @@ namespace Ltl
         static bool Linux => Os.Name == "Linux";
         public static List<LabRelease> Releases() => LabReleases.Get(Repo, Linux ? LabReleases.IsLinuxFile : LabReleases.IsWindowsFile);
         // The newest one if it is newer than this Lab, else null.
-        public static LabRelease Newer() => Releases().FirstOrDefault() is LabRelease r && Version.TryParse(Report.Version, out var mine) && r.Version > mine ? r : null;
+        public static LabRelease Newer() => Releases().FirstOrDefault() is LabRelease r && IsNewer(r.Version) ? r : null;
+        // Newer than this Lab. A preview has the number of the version it comes before: the finished one of that number is newer than it.
+        public static bool IsNewer(Version v) => v != null && Version.TryParse(Report.Version, out var mine) && (Report.Preview ? v >= mine : v > mine);
+        // This Lab as the person is told of it.
+        public static string Mine => Report.Version + (Report.Preview ? " preview" : "");
         public static string Program => Linux ? "leonida-test-lab" : "Leonida Test Lab.exe";
         public static void Unpack(string file, string folder)
         {
@@ -97,10 +101,11 @@ namespace Ltl
             using (var f = System.IO.File.OpenRead(file)) using (var packed = new System.IO.Compression.GZipStream(f, System.IO.Compression.CompressionMode.Decompress)) System.Formats.Tar.TarFile.ExtractToDirectory(packed, folder, false);
         }
         public static string Repo => Lab.Get("UpdateRepo", Report.Repo);
-        public static string NewerVersion(out string page)
+        public static string NewerVersion(out string page) => NewerVersion(out page, Newer);
+        internal static string NewerVersion(out string page, Func<LabRelease> newer)
         {
-            page = "https://github.com/" + Repo + "/releases"; if (Report.TestCopy) return null;
-            var r = Newer(); if (r == null) return null;
+            page = "https://github.com/" + Repo + "/releases"; if (Report.TestCopy && !Report.Preview) return null;
+            var r = newer(); if (r == null) return null;
             page = r.Page ?? page; return r.Number;
         }
     }

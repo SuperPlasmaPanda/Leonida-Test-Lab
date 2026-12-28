@@ -1,0 +1,204 @@
+// Builds of the Hustler family: the game's own program, made into one Windows starts by itself. All of the build's code is in a
+// library beside it. So they differ from every other kind in four ways, each seen to here for the whole family, by what the
+// files are and never by a build's name:
+//   Library    what such a program is known by (its section .pcdata, which begins with HUSTLER), and the library with the build's
+//              settings in it. A build that renames its files or its settings is still found
+//   Make       a download can't hold that program (it is the player's own game), only the tool that makes it. The Lab runs the tool
+//   Lacks      parts that come from another download, named before a start that would fail
+//   Give       the game takes its settings files (env.ini, options.ini) over what it is started with. What the Lab sets is added
+//              to the end of env.ini while the game runs, where it counts most, and TakeBack takes it out again
+// What it is started with is in Engine (OwnProgram), GameStart.cs and TestEnv.cs. Windows only, as these builds are.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Ltl
+{
+    static class Hustler
+    {
+        // ---------------- which program is one ----------------
+        static readonly Dictionary<string, string> libraries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), prefixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The library beside a program of this family, which is all of the build's own code; null: the program is of another kind.
+        public static string Library(string exe)
+        {
+            try
+            {
+                var fi = new FileInfo(exe ?? ""); if (!fi.Exists) return null;
+                var key = fi.FullName + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; string known;
+                lock (libraries) if (libraries.TryGetValue(key, out known) && (known == null || File.Exists(known))) return known;
+                var kept = Section(fi.FullName, ".pcdata"); known = kept != null && Encoding.ASCII.GetString(kept, 0, Math.Min(7, kept.Length)) == "HUSTLER" ? Named(kept, fi.DirectoryName) : null;
+                // (a program without its library is looked at again: the library may still be unpacked)
+                if (kept == null || known != null) lock (libraries) libraries[key] = known;
+                return known;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return null; }
+        }
+        // The library beside it that these bytes name, and that reads settings (<PREFIX>_GAME_DIR).
+        static string Named(byte[] program, string folder) => Directory.GetFiles(folder, "*.dll").OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(f => program.AsSpan().IndexOf(Encoding.ASCII.GetBytes(Path.GetFileName(f))) >= 0 && new FileInfo(f).Length < 500L << 20 && PrefixOf(f) != "");
+        internal static string PrefixOf(string library)
+        {
+            var fi = new FileInfo(library); var key = fi.FullName + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; lock (prefixes) if (prefixes.TryGetValue(key, out var known)) return known;
+            var read = Engine.SettingsPrefix(Encoding.ASCII.GetString(File.ReadAllBytes(library))); lock (prefixes) return prefixes[key] = read;
+        }
+
+        // Where a Windows program's headers say what the Lab asks of them: its size in memory, and one section's bytes. Null: no such.
+        static (uint Size, uint At, uint Length)? Headers(FileStream f, string section)
+        {
+            var head = new byte[4096]; int n = f.ReadAtLeast(head, head.Length, false); uint U32(int at) => at >= 0 && at + 4 <= n ? BitConverter.ToUInt32(head, at) : 0;
+            int pe = (int)Math.Min(U32(60), 4096); if (n < 64 || head[0] != 'M' || head[1] != 'Z' || U32(pe) != 0x4550) return null;
+            int count = (int)(U32(pe + 6) & 0xFFFF), table = pe + 24 + (int)(U32(pe + 20) & 0xFFFF); uint size = U32(pe + 24 + 56);
+            for (int i = 0, at = table; section != null && i < count && at + 40 <= n; i++, at += 40)
+                if (Encoding.ASCII.GetString(head, at, 8).TrimEnd('\0') == section) return (size, U32(at + 20), U32(at + 16));
+            return section == null ? (size, 0u, 0u) : null;
+        }
+        static byte[] Section(string exe, string name)
+        {
+            using var f = File.OpenRead(exe); if (Headers(f, name) is not { } s || s.Length > 16 << 20 || s.At + (long)s.Length > f.Length) return null;
+            var b = new byte[s.Length]; f.Position = s.At; f.ReadExactly(b); return b;
+        }
+        // How much room the program takes in memory, by its headers (0: not a Windows program). The flight add-on knows the game by it.
+        public static uint ImageSize(string exe) { using var f = File.OpenRead(exe); return Headers(f, null)?.Size ?? 0; }
+
+        // How the Lab starts one: its library's settings names, everything in the environment, and the game's own argument.
+        internal static Engine Kind(string name, string env) =>
+            new Engine { OwnProgram = true, Name = Path.GetFileNameWithoutExtension(name).ToLowerInvariant(), Shown = "Hustler", Exe = name, Exes = new[] { name }, Env = env, Run = StraightIn.Argument + " {args}", Save = env + "DATA_DIR",
+                // (no question about another build's saves at the first start, and as much unpacked game data kept as its own start file says)
+                Defaults = new[] { env + "FIDELITY_DIR=none", env + "DSTORAGE_CACHE_GB=15" },
+                // (its own reading of a PlayStation pad, which the stand-in for a controller does not cover)
+                // (and no question to the internet for a newer version while a test runs)
+                InTests = new[] { env + "SKIP_BINK=1", env + "DUALSENSE=0", env + "UPDATE_CHECK=0" }, Note = "The game's own program made for Windows (Hustler), recognised from what it is (" + env + " settings)" };
+
+        // The folders and the console it is started with, all by settings: it takes no game path and no --console. home: the build's cache folder.
+        // play: only for a test, the person's Play settings of the build. Where those keep its cache, a test looks too: that is where Warm up put
+        // the shaders. Its own files are apart from Play's: a build may keep saves and settings there.
+        // The rest only for a build that knows the setting: a folder for its own files (it would be on C: otherwise), and NVIDIA's files
+        // beside the program, which the build's own launcher tells it of: some leave DLSS off without that word.
+        public static IEnumerable<(string Name, string Value)> Folders(Engine kind, string exe, string home, string console, IReadOnlyDictionary<string, string> play = null)
+        {
+            var cache = play != null && play.TryGetValue(kind.Env + "CACHE_DIR", out var own) && own != "" ? own : Path.Combine(home, "hustler");
+            bool knows(string name) => ExeWords.Names(exe, kind.Env + name, true);
+            yield return (kind.Env + "GAME_DIR", Lab.GameDir); yield return (kind.Env + "CACHE_DIR", cache);
+            if (!string.IsNullOrEmpty(console)) yield return (kind.Env + "CONSOLE", console);
+            if (knows("HOME")) yield return (kind.Env + "HOME", Path.Combine(home, play == null ? "home" : "test home"));
+            string holds(string file, params string[] folders) => folders.Select(f => Path.Combine(Path.GetDirectoryName(exe), f)).FirstOrDefault(d => File.Exists(Path.Combine(d, file)));
+            foreach (var (folder, on, path) in new[] { (holds("nvngx_dlss.dll", "dlss"), "PC_DLSS", "DLSS_PATH"), (holds("sl.interposer.dll", "streamline", "dlss"), "PC_STREAMLINE", "STREAMLINE_DIR") })
+            {
+                if (folder == null) continue;
+                if (knows(on)) yield return (kind.Env + on, "1"); if (knows(path)) yield return (kind.Env + path, folder);
+            }
+        }
+        // Its shader warm-up: with this setting it makes every shader, on so many threads (ShaderThreads.cs), and ends.
+        public static string WarmUp(Engine kind) => kind.Env + "PC_RENDER_COMPILE";
+        // What it is started with for that: also its usual log, which says how far it is (a build's own "warnings only" would leave no progress to show).
+        public static IEnumerable<(string Name, string Value)> WarmUpWith(Engine kind) => new[] { (WarmUp(kind), ShaderThreads.Fit(withGame: false).ToString()), (kind.Env + "LOG", "info") };
+        public static bool CanWarmUp(string exe) => Library(exe) != null && Engine.OfExe(exe) is { } kind && ExeWords.Has(exe, WarmUp(kind), true);
+
+        // Is this running program a warm-up? Told by what it was started with: a person can start the game without any argument too.
+        internal static bool IsWarmUp(string exe, string[] environment) => CanWarmUp(exe) && Engine.OfExe(exe) is { } kind && environment?.Any(l => l.StartsWith(WarmUp(kind) + "=", StringComparison.OrdinalIgnoreCase) && !l.EndsWith('=')) == true;
+
+        // ---------------- making the program ----------------
+        // The tool in a build's folder that makes its program, and the library it makes it for; null: there is none.
+        public static (string Tool, string Library)? Maker(string tree)
+        {
+            if (Os.Name != "Windows" && !AnySystem || !Directory.Exists(tree ?? "")) return null;
+            foreach (var f in LauncherCopy.FilesOf(tree).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && new FileInfo(f).Length < 64 << 20).OrderBy(f => f.Length))
+            {
+                var b = File.ReadAllBytes(f); if (b.AsSpan().IndexOf(Encoding.ASCII.GetBytes(MakeWord)) < 0) continue;
+                if (Named(b, Path.GetDirectoryName(f)) is string library) return (f, library);
+            }
+            return null;
+        }
+        const string MakeWord = "pc-program";
+        internal static bool AnySystem;   // (for the self-checks, which run on Linux too)
+
+        // The program's file name and its version's name, as the build's own start files give them to the tool.
+        internal static (string File, string Version) Asked(IEnumerable<string> folders)
+        {
+            foreach (var f in folders.Where(Directory.Exists).SelectMany(Directory.GetFiles).Where(f => Regex.IsMatch(f, @"\.(cmd|bat|ps1)$", RegexOptions.IgnoreCase)).OrderBy(f => f.Length).ThenBy(f => f, StringComparer.OrdinalIgnoreCase))
+                if (Regex.Match(U.Read(f), "\\b" + MakeWord + @"\s+""[^""\r\n]*""\s+""(?:[^""\r\n]*[\\/])?([\w.-]+\.exe)""(?:[ \t]+""([\w .-]*)"")?") is { Success: true } m) return (m.Groups[1].Value, m.Groups[2].Value);
+            return ("hustler.exe", "");
+        }
+
+        // Where the program goes. Never over the tool itself, which can't be written while it runs (Golden Hour: its own launcher, not a
+        // start file, knows the name): then it is larp.exe, as the family's makers call it.
+        internal static string ProgramAt(string bin, string file, string tool) => Path.Combine(bin, Path.Combine(bin, file).Equals(tool, StringComparison.OrdinalIgnoreCase) ? "larp.exe" : file);
+
+        // Makes the program from the player's own game, or leaves it as it is when nothing changed (the tool sees to that). Answers the
+        // program, or why there is none.
+        public static (string Exe, string Why) Make(string tree, (string Tool, string Library) maker)
+        {
+            var game = Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe"); if (!Lab.GameOk(Lab.GameDir)) return (null, Engine.Victory.Missing);
+            // (a build known by its program's folder has its start files one folder up)
+            var bin = Path.GetDirectoryName(maker.Library); var (file, version) = Asked(Paths.Bare(tree).Equals(Paths.Bare(bin), StringComparison.OrdinalIgnoreCase) ? new[] { bin, Path.GetDirectoryName(bin) } : LauncherCopy.FilesOf(tree).Select(Path.GetDirectoryName).Distinct());
+            var exe = ProgramAt(bin, file, maker.Tool);
+            var said = U.Run(maker.Tool, $"{MakeWord} \"{game}\" \"{exe}\"" + (version != "" ? $" \"{version}\"" : ""), Path.GetDirectoryName(maker.Tool), 180000, out var code) ?? "";
+            U.Write(Lab.R("hustler-program.log"), said);
+            if (code == 0 && Library(exe) != null) return (exe, null);
+            var last = said.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l != "") ?? "its tool said nothing";
+            return (null, $"this build makes its program from your own copy of the game, and that did not work: {(last.Length > 300 ? last.Substring(0, 300) : last)}");
+        }
+
+        // ---------------- parts from another download ----------------
+        // What the game can't start without and is not there, in words; null: nothing, or another kind of build.
+        // warmUp: what its shader warm-up can't do without. That is one part more, render.pipelines: the list of what is made from render.pack.
+        // The game plays without it, and makes its shaders as it goes.
+        public static string Lacks(string exe, bool warmUp = false)
+        {
+            if (Library(exe) == null) return null; var dir = Path.GetDirectoryName(exe);
+            var gone = new[] { "render.pack", "render.pipelines", Path.Combine("D3D12", "D3D12Core.dll") }.Where(p => !File.Exists(Path.Combine(dir, p)) && (!p.StartsWith("render.") || ExeWords.Has(exe, "render.pack", true))).ToList();
+            return gone.Count == 0 || (!warmUp && gone.Count == 1 && gone[0] == "render.pipelines") ? null : $"{(gone.Count > 1 ? string.Join(", ", gone.SkipLast(1)) + " and " : "") + gone[^1]} {(gone.Count == 1 ? "is" : "are")} not in {dir}. Some builds of this kind make them when they are first opened with their own program: do that once and close it. Others leave out parts that come from another download: the build's README says which one. Copy what is missing into that folder, and the folders dlss and streamline if that download has them (DLSS needs them), and try again";
+        }
+
+        // ---------------- the settings files ----------------
+        static readonly string[] Files = { "env.ini", "options.ini", "play-set.txt" };
+        internal const string Mark = "# Leonida Test Lab, only while it runs the game. Everything from here on is taken out again.";
+        internal const string JournalName = "env-lines-placed.txt"; static string Journal => Lab.R(JournalName);
+        static readonly object writing = new object();
+
+        // Has the game take the Lab's settings over the build's files: they go to the end of env.ini, whose last word counts. A build
+        // without any such file needs nothing: what it is started with is all there is.
+        // test: also for a VIctory fork that reads an env.ini beside its program in the same way (Beer), or the save or the settings in
+        // that file would be used in place of the test's. In Play such a file stays the person's last word.
+        public static void Give(string exe, IEnumerable<KeyValuePair<string, string>> env, bool test = false)
+        {
+            var bin = Path.GetDirectoryName(exe); bool ownProgram = Library(exe) != null;
+            if (!ownProgram && !(test && File.Exists(Path.Combine(bin ?? "", "env.ini")) && ExeWords.Has(exe, "env.ini", true)) || Engine.OfExe(exe) is not { } kind || string.IsNullOrEmpty(kind.Env)) return;
+            var folders = (ownProgram ? new[] { Path.GetDirectoryName(bin), bin } : new[] { bin }).Where(d => d != null).ToList();   // (the order in which the game looks)
+            string At(string name) => folders.Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
+            lock (writing)
+            {
+                TakeBack(); var any = Files.Select(At).FirstOrDefault(f => f != null); if (any == null) return;
+                var ini = At("env.ini") ?? Path.Combine(Path.GetDirectoryName(any), "env.ini");
+                var lines = env.Where(kv => kv.Key.StartsWith(kind.Env, StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " = " + kv.Value);
+                Directory.CreateDirectory(Path.GetDirectoryName(Journal)); File.AppendAllText(Journal, ini + "\r\n");   // (first: a Lab that is closed right after still takes them out)
+                var had = File.Exists(ini) ? File.ReadAllBytes(ini) : null; var text = LettersOf(had ?? new byte[0]);
+                using var f = new FileStream(ini, FileMode.Append); f.Write(text.GetBytes((had == null ? "" : "\r\n") + Mark + "\r\n" + string.Join("\r\n", lines) + "\r\n"));
+            }
+        }
+        // The Lab's lines out of every env.ini they were put into: the file is as it was, byte for byte, or gone when there was none.
+        // journal: another Lab's list of them (TryVersion.TakeOut).
+        public static void TakeBack(string journal = null)
+        {
+            lock (writing)
+            {
+                journal ??= Journal; if (!File.Exists(journal)) return; var left = new List<string>();
+                foreach (var ini in U.Lines(journal).Where(l => l != "").Distinct(StringComparer.OrdinalIgnoreCase))
+                    try
+                    {
+                        if (!File.Exists(ini)) continue; var all = File.ReadAllBytes(ini); if (all.AsSpan().StartsWith(LettersOf(all).GetBytes(Mark))) { File.Delete(ini); continue; }   // (the Lab made it)
+                        int at = all.AsSpan().IndexOf(LettersOf(all).GetBytes("\r\n" + Mark)); if (at >= 0) using (var f = new FileStream(ini, FileMode.Open)) f.SetLength(at);
+                    }
+                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { left.Add(ini); Diagnostics.Log("take the Lab's lines out of env.ini", e); }
+                if (left.Count > 0) File.WriteAllLines(journal, left); else File.Delete(journal);
+            }
+        }
+        // How a settings file is written, as the game tells them apart.
+        static Encoding LettersOf(byte[] file) => file.Length > 1 && file[0] == 0xFF && file[1] == 0xFE ? new UnicodeEncoding(false, false) : file.Length > 1 && file[0] == 0xFE && file[1] == 0xFF ? new UnicodeEncoding(true, false)
+            : file.All(b => b < 128) || Utf8(file) ? new UTF8Encoding(false) : Encoding.Latin1;
+        static bool Utf8(byte[] file) { try { new UTF8Encoding(false, true).GetCharCount(file); return true; } catch (DecoderFallbackException) { return false; } }
+    }
+}

@@ -305,7 +305,6 @@ namespace Ltl
         public static Rect WorkArea => Main.WorkingArea.ToRect(Main.Scaling);
         public static double VirtualScreenLeft => Whole.Left; public static double VirtualScreenTop => Whole.Top;
         public static double VirtualScreenWidth => Whole.Width; public static double VirtualScreenHeight => Whole.Height;
-        public static double MaximizedPrimaryScreenWidth => WorkArea.Width; public static double MaximizedPrimaryScreenHeight => WorkArea.Height;
         public const double MinimumHorizontalDragDistance = 4, MinimumVerticalDragDistance = 4;
         public static bool ClientAreaAnimation => Application.Animate;
     }
@@ -318,7 +317,11 @@ namespace Ltl
         public static AvaloniaObject GetChild(AvaloniaObject o, int i) => ((Visual)o).GetVisualChildren().ElementAt(i);
         public static DpiScale GetDpi(Visual v) { var s = TopLevel.GetTopLevel(v)?.RenderScaling ?? 1; return new(s, s); }
     }
-    static class LogicalTreeHelper { public static AvaloniaObject GetParent(AvaloniaObject o) => (o as StyledElement)?.Parent; }
+    static class LogicalTreeHelper
+    {
+        public static AvaloniaObject GetParent(AvaloniaObject o) => (o as StyledElement)?.Parent;
+        public static System.Collections.IEnumerable GetChildren(AvaloniaObject o) => (o as Avalonia.LogicalTree.ILogical)?.LogicalChildren ?? (System.Collections.IEnumerable)Array.Empty<object>();
+    }
 
     static class ToolTipService
     {
@@ -327,5 +330,5 @@ namespace Ltl
         public static void SetBetweenShowDelay(AvaloniaObject c, int ms) => Avalonia.Controls.ToolTip.SetBetweenShowDelay((UIElement)c, ms);
         public static void SetShowDuration(AvaloniaObject c, int ms) { }   // (Avalonia keeps a tooltip up until the pointer leaves)
     }
-    static class AutomationProperties { public static void SetName(UIElement c, string n) => Avalonia.Automation.AutomationProperties.SetName(c, n); }
+    static class AutomationProperties { public static void SetName(UIElement c, string n) => Avalonia.Automation.AutomationProperties.SetName(c, n); public static string GetName(UIElement c) => Avalonia.Automation.AutomationProperties.GetName(c); }
 }

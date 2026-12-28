@@ -21,7 +21,7 @@ namespace Ltl
         {
             var main = XScreens.Main(); var sizes = new HashSet<(int, int)>(); if (main == null) return sizes;
             bool mine = false;
-            foreach (var line in (Sys.Ask("xrandr", "--current") ?? "").Split('\n'))
+            foreach (var line in XScreens.Said())
             {
                 if (Regex.IsMatch(line, @"^\S")) { mine = line.StartsWith(main.Name + " "); continue; }
                 var m = Regex.Match(line, @"^\s+(\d+)x(\d+)\s"); if (mine && m.Success) sizes.Add((int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)));
@@ -32,6 +32,34 @@ namespace Ltl
         public List<string> CardNames() => cards.All().Select(c => c.Name).Distinct().ToList();
         public double? CardMemoryGb(string name) { var mb = cards.All().Where(c => c.Name == name).Select(c => c.VramMb).DefaultIfEmpty(0).Max(); return mb > 0 ? mb / 1024 : null; }
 
+        // (the wastebasket says itself whether it takes a folder: it never deletes one it can't keep)
+        public string BinRefuses(string dir, long bytes) => null;
+        // (gio is part of GLib, which every desktop has; it says itself why it could not)
+        public string ToBin(string dir)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("gio") { UseShellExecute = false, RedirectStandardError = true }; foreach (var a in new[] { "trash", "--", dir }) psi.ArgumentList.Add(a);
+            System.Diagnostics.Process p; try { p = System.Diagnostics.Process.Start(psi); } catch (System.ComponentModel.Win32Exception) { return "this PC has no program for the wastebasket (gio)"; }
+            using (p) { var said = p.StandardError.ReadToEnd(); p.WaitForExit(); return p.ExitCode == 0 ? null : "the wastebasket does not take it (" + Regex.Replace(said.Trim(), @"^gio: \S+: ", "") + ")"; }
+        }
+
+        // Where a person keeps everything: the home folder, the folders xdg-user-dirs keeps the places of (their names are in the
+        // person's own language, and they may be on another disk), and the top of each plugged-in or added drive.
+        public List<(string Dir, string Name)> PersonFolders()
+        {
+            var home = Environment.GetEnvironmentVariable("HOME"); var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"); if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+            return PersonFolders(home, Sys.Lines(Path.Combine(config, "user-dirs.dirs")), DriveInfo.GetDrives().Select(d => d.Name));
+        }
+        internal static List<(string Dir, string Name)> PersonFolders(string home, IEnumerable<string> userDirs, IEnumerable<string> mounts)
+        {
+            var words = new Dictionary<string, string> { ["DESKTOP"] = "your desktop", ["DOWNLOAD"] = "your Downloads folder", ["DOCUMENTS"] = "your Documents folder", ["PICTURES"] = "your Pictures folder", ["MUSIC"] = "your Music folder", ["VIDEOS"] = "your Videos folder", ["PUBLICSHARE"] = "your public folder", ["TEMPLATES"] = "your Templates folder" };
+            var told = userDirs.Select(l => Regex.Match(l, "^XDG_([A-Z]+)_DIR=\"(.*)\"")).Where(m => m.Success && words.ContainsKey(m.Groups[1].Value)).GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => g.Last().Groups[2].Value.Replace("$HOME", home));
+            var all = new List<(string, string)> { (home, "your home folder"), ("/home", "the folder of everyone's home folders"), ("/tmp", "the system's folder for temporary files") };
+            foreach (var (key, name) in new[] { ("DESKTOP", "Desktop"), ("DOWNLOAD", "Downloads"), ("DOCUMENTS", "Documents") }) if (!told.ContainsKey(key)) told[key] = Path.Combine(home, name);   // (no xdg-user-dirs here: the names desktops use then)
+            all.AddRange(told.Where(t => t.Value.StartsWith("/")).Select(t => (t.Value, words[t.Key])));
+            all.AddRange(mounts.Where(m => Regex.IsMatch(m, "^/(media|mnt|run/media)/.")).Select(m => (m, "the top of the drive " + m)));
+            return all;
+        }
+
         // The desktop's folder has the person's own language in its name: xdg-user-dirs keeps where it is.
         static string DesktopDir()
         {
@@ -41,7 +69,7 @@ namespace Ltl
         }
         public void Shortcut(string name, string program, string arguments, string about)
         {
-            Icon(); Entry(Path.Combine(DesktopDir(), name + ".desktop"), name, program, OfFolder(program, arguments), about);
+            Lab.Set(KeepMenu, "1"); Icon(); Entry(Path.Combine(DesktopDir(), name + ".desktop"), name, program, OfFolder(program, arguments), about);
         }
         // (a Lab whose folder is not the program's own is started with that folder named)
         static string OfFolder(string program, string arguments) => Path.GetFullPath(Lab.Root).TrimEnd('/') == Path.GetDirectoryName(program) ? arguments : ("--lab " + U.Quote(Lab.Root) + " " + arguments).Trim();
@@ -53,10 +81,23 @@ namespace Ltl
             Icon(); var file = Path.Combine(Data(), "applications", Name + ".desktop"); if (guest && Taken(File.Exists(file) ? File.ReadAllLines(file) : null, program, File.Exists)) return;
             Entry(file, "Leonida Test Lab", program, OfFolder(program, ""), "Plays and measures builds", guest, true);
         }
+        // The Lab closes: its entries and pictures go again, so that nothing of it stays outside its folder. A person who asked for a
+        // shortcut keeps them (its picture is one of them); an entry that is another Lab's stays.
+        const string KeepMenu = "LinuxMenuEntry";
+        internal static void OutOfMenu(string program)
+        {
+            if (Lab.Get(KeepMenu, "0") == "1") return;
+            foreach (var n in new[] { Name, PortalShortcut.AppId }) { var f = Path.Combine(Data(), "applications", n + ".desktop"); if (File.Exists(f) && Program(File.ReadAllLines(f)) == program) File.Delete(f); }
+            if (File.Exists(Path.Combine(Data(), "applications", Name + ".desktop"))) return;
+            foreach (var f in Sizes.Select(IconFile).Where(File.Exists)) File.Delete(f);
+        }
+        static readonly int[] Sizes = { 16, 24, 32, 48, 64, 128, 256 };
+        static string IconFile(int size) => Path.Combine(Data(), $"icons/hicolor/{size}x{size}/apps", Name + ".png");
         // The desktop's services know a program by an entry whose name has a dot in it: a second one, in no menu.
         internal static void ForPortals(string program) { try { Icon(); Entry(Path.Combine(Data(), "applications", PortalShortcut.AppId + ".desktop"), "Leonida Test Lab", program, "", "Plays and measures builds", true); } catch (Exception ex) { Runner.Event("overlay: the Test Lab's entry for the desktop's services could not be written: " + ex.Message); } }
         // Does the entry belong to another Lab that is still there? (one whose program is gone is free: desktops skip it)
-        internal static bool Taken(string[] entry, string program, Func<string, bool> there) { var p = entry?.FirstOrDefault(l => l.StartsWith("TryExec="))?.Substring(8).Replace("\\\\", "\\"); return p != null && p != program && there(p); }
+        internal static bool Taken(string[] entry, string program, Func<string, bool> there) { var p = Program(entry); return p != null && p != program && there(p); }
+        static string Program(string[] entry) => entry?.FirstOrDefault(l => l.StartsWith("TryExec="))?.Substring(8).Replace("\\\\", "\\");
         const string Name = "leonida-test-lab";
         static string Data() { var d = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); return string.IsNullOrEmpty(d) ? Path.Combine(Environment.GetEnvironmentVariable("HOME"), ".local/share") : d; }
         static void Entry(string file, string name, string program, string arguments, string about, bool hidden = false, bool window = false)
@@ -75,7 +116,7 @@ namespace Ltl
             var ico = new byte[s.Length]; s.ReadExactly(ico);
             foreach (var (size, png) in Pictures(ico))
             {
-                var file = Path.Combine(Data(), $"icons/hicolor/{size}x{size}/apps", Name + ".png"); if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(png)) continue;
+                var file = IconFile(size); if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(png)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllBytes(file, png);
             }
         }
@@ -84,7 +125,7 @@ namespace Ltl
             for (int i = 0, n = BitConverter.ToUInt16(ico, 4); i < n; i++)
             {
                 int e = 6 + 16 * i, size = ico[e] == 0 ? 256 : ico[e], len = BitConverter.ToInt32(ico, e + 8), at = BitConverter.ToInt32(ico, e + 12);
-                if (new[] { 16, 24, 32, 48, 64, 128, 256 }.Contains(size) && ico[at] == 0x89 && ico[at + 1] == 'P') yield return (size, ico.AsSpan(at, len).ToArray());
+                if (Sizes.Contains(size) && ico[at] == 0x89 && ico[at + 1] == 'P') yield return (size, ico.AsSpan(at, len).ToArray());
             }
         }
         // Does the person want things to move? Asked of the desktop's portal: its reduced motion (Portal 1.21 and later), else the

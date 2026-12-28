@@ -14,6 +14,7 @@ namespace Ltl
         public IGameMeter Meter() => new WindowsGameMeter();
         public Thread Record(int pid, int seconds, string outFile, Func<bool> stop, Func<long> shaderBytes) => PcCounters.Start(pid, seconds, outFile, stop, shaderBytes);
         public Thread RecordWaits(int pid, int seconds, string outFile, Func<bool> stop) => PcCounters.StartWaits(pid, seconds, outFile, stop);
+        public List<GameThread> Threads(int pid) => PcCounters.Threads(pid);
     }
 
     sealed class WindowsGameMeter : IGameMeter
@@ -24,7 +25,7 @@ namespace Ltl
         [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long create, out long exit, out long kernel, out long user);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
-        readonly Dictionary<string, PerformanceCounter> gpu = new Dictionary<string, PerformanceCounter>();
+        readonly GpuEngines gpu = new GpuEngines();
         public bool Used(int pid, out GameUse use)
         {
             use = default(GameUse);
@@ -39,16 +40,12 @@ namespace Ltl
         public double GpuBusy(int pid) => PcCounters.GameGpuBusy(pid, gpu);
         public double VramMb(int pid) => PcCounters.GameVramMb(pid);
         // (Windows' own counters)
-        readonly List<PerformanceCounter> cpus = new List<PerformanceCounter>();
+        readonly KindsOfCounters pc = new KindsOfCounters();
         public double[] CpuLoads()
         {
-            try
-            {
-                if (cpus.Count == 0) for (int i = 0; i < Environment.ProcessorCount; i++) { var pc = new PerformanceCounter("Processor", "% Processor Time", i.ToString()); pc.NextValue(); cpus.Add(pc); }
-                return cpus.Select(pc => (double)Math.Min(100, pc.NextValue())).ToArray();
-            }
-            catch { cpus.Clear(); return null; }
+            pc.Again(); var l = Enumerable.Range(0, Environment.ProcessorCount).Select(i => pc.Value("Processor", "% Processor Time", i.ToString())).ToList();
+            return l.Any(v => v == null) ? null : l.Select(v => Math.Min(100, v.Value)).ToArray();
         }
-        public void Dispose() { foreach (var c in gpu.Values.Concat(cpus)) { try { c.Dispose(); } catch { } } gpu.Clear(); cpus.Clear(); }
+        public void Dispose() { }
     }
 }

@@ -1,6 +1,7 @@
 // Leonida Test Lab: one program.
 //   Leonida Test Lab.exe                 the window
 //   Leonida Test Lab.exe --helper        the frame-timer helper (the only part with administrator rights)
+//   Leonida Test Lab.exe --card-says     what Direct3D says each graphics card can do, for a bug report
 //   Leonida Test Lab.exe agent ...       the AI-agent interface (MCP server or command line)
 using System;
 using System.Linq;
@@ -15,15 +16,32 @@ namespace Ltl
 #if TESTCOPY
             Report.TestCopy = true;
 #endif
+#if PREVIEW
+            Report.Preview = true;
+#endif
             U.OneLanguage();
-            Os.Use(new WindowsPlatform()); LabScreen.Now = new WindowScreen(); NotOnThisSystem.Told = Diagnostics.Missing;
+            if (args.Length > 0 && args[0] == DirectXSays.Word) return DirectXSays.Tell();   // (before the folder is touched: another Lab is open)
+            Os.Use(new WindowsPlatform()); NotOnThisSystem.Told = Diagnostics.Missing;
             // (a folder that cannot be written, such as one inside Program Files, or a results folder on a drive that is gone)
-            try { Lab.Init(); }
-            catch (Exception e) when (args.Length > 0 && (args[0] == "agent" || args[0] == "--helper")) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }   // (no window to answer a box: an agent or the helper is told on its error stream)
-            catch (Exception e) { System.Windows.MessageBox.Show("The Test Lab cannot use its folder: " + e.Message + "\n\nUnzip it somewhere you can write to, such as a folder on your games drive.", "Leonida Test Lab"); return 1; }
-            if (args.Length > 0 && args[0] == "--helper") return Helper.Main(args);
+            bool helper = args.Length > 0 && args[0] == "--helper";
+            try { Lab.Init(); if (!helper) { OwnTemp.Use(); NativeParts.Load(typeof(Program).Assembly); } }
+            catch (Exception e) when (helper || args.Length > 0 && args[0] == "agent") { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }   // (no window to answer a box: an agent or the helper is told on its error stream)
+            catch (Exception e) { MessageBoxW(IntPtr.Zero, "The Test Lab cannot use its folder: " + e.Message + "\n\nUnzip it somewhere you can write to, such as a folder on your games drive.", "Leonida Test Lab", 0x10); return 1; }
+            return helper ? Helper.Main(args) : Start(args);
+        }
+        // (Windows' own box: WPF's needs the libraries that could not be loaded)
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int MessageBoxW(IntPtr owner, string words, string title, uint kind);
+        // (on its own, so that nothing of WPF is touched before its libraries are loaded)
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int Start(string[] args)
+        {
+            LabScreen.Now = new WindowScreen();
+#if CHECKS
             if (args.Length > 0 && args[0] == "--regression") return MainUi.RegressionTest();
-            if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest();
+            if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest(new ChecksAsked(args.Skip(1)));
+#else
+            if (args.Length > 0 && (args[0] == "--regression" || args[0] == "--selftest")) return TryVersion.NoChecks();
+#endif
             if (args.Length > 0 && args[0] == "agent") { Native.ToConsole(); return Agent.Main(args.Skip(1).ToArray()); }
             int pi = Array.IndexOf(args, "--play"); if (pi >= 0 && pi + 1 < args.Length) Runner.PlayAsked = MainUi.PlayArg = args[pi + 1];
             // (LTL_PREVIEW=<name>: a preview copy that may open beside the Test Lab in use)
@@ -34,7 +52,7 @@ namespace Ltl
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); Native.BringToFront(); return 0; }
                 Lab.MoveIntoData(); Engine.WriteList();
                 // (started: the version an update replaced is not needed any more)
-                MainUi.ForgetOld(); MainUi.FinishUpdate();
+                MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
                 new MainUi().Run();
             }
             return 0;

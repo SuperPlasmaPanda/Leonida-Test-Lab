@@ -25,6 +25,25 @@ namespace Ltl
             return null;
         }
 
+        // The game froze before the test ended. A test does not count when the game went more than 2 s (or ten of its own usual frames, if
+        // that is longer) without starting a frame, and that silence reached into the last 2 s of the time asked. (Until then a freeze in the
+        // last fifth of a test went unseen: its frames still covered 80 % of the seconds. A freeze that was over earlier is in the frame
+        // times, and counts as any stutter does; 2 s, since a timer's file may end a moment early.)
+        // began: when each frame began, in seconds from the timing's start, any order; empty: the timer did not tell, so nothing is said.
+        // sorted: the frames' lengths (ms), shortest first. asked: the seconds timed (a flight's: its own).
+        internal static string Froze(double[] began, double[] sorted, double asked)
+        {
+            if (began == null || began.Length == 0 || sorted == null || sorted.Length == 0) return null;
+            double most = Math.Max(2, 10 * sorted[sorted.Length / 2] / 1000), next = asked;
+            foreach (var at in began.Where(b => b <= asked).OrderByDescending(b => b))
+            {
+                if (next < asked - 2) return null;
+                if (next - at > most) return $"the game froze before the test ended: {U.F(next - at, "0.0")} s without a frame from second {U.F(at, "0")} of {U.F(asked, "0")}";
+                next = at;
+            }
+            return null;
+        }
+
         // The game's window in front: the Test Lab gives the keyboard back to the person once the game's window opens
         // (the game stays visible on top), so a game timed while the person uses the PC is a window in the background.
         // Some builds slow themselves down then (LarpMoreBetter's background_fps: 30 fps, 20 Dec 2026). A run is refused
@@ -46,6 +65,9 @@ namespace Ltl
             return $"the game was not the window in front for {U.F(notInFrontS, "0")} s while timed and its frames were held at {U.F(held.Value, "0")} fps, a rate the test did not ask for (a build's own cap for a window in the background)";
         }
 
+        // The runs each side needs before a gap may be called real: two can agree by luck.
+        internal const int Enough = 3;
+
         // Independent repeated runs. Conservative t critical values using the smaller
         // sample's degrees of freedom, rounded down to a tabulated row.
         static double Critical(int df)
@@ -65,21 +87,13 @@ namespace Ltl
         internal static string Verdict(double[] a, double[] b, out bool real)
         {
             real = false;
-            if (a == null || b == null || Math.Min(a.Length, b.Length) < 3)
+            if (a == null || b == null || Math.Min(a.Length, b.Length) < Enough)
                 return "Too few repeats for a confidence interval. Use at least three runs per setup.";
             double sa = Data.Sd(a).Value, sb = Data.Sd(b).Value;
             double diff = b.Average() - a.Average();
             double margin = Critical(Math.Min(a.Length, b.Length) - 1) * Math.Sqrt(sa * sa / a.Length + sb * sb / b.Length);
             if (margin == 0) return "No measurable run-to-run variation. Confidence cannot be estimated.";
             real = Math.Abs(diff) > margin;
-            // (the Lab shows the gap between the medians of the runs; a winner is named only when the medians point the same
-            // way as the means, so a shown "-3%" never stands beside "B faster")
-            double midDiff = U.Median(b) - U.Median(a);
-            if (real && Math.Sign(midDiff) != Math.Sign(diff))
-            {
-                real = false;
-                return $"Mixed. Mean B minus A {U.F(diff, "0.00")} fps (approx. 95% interval {U.F(diff - margin, "0.00")} to {U.F(diff + margin, "0.00")}), but the median B minus A is {U.F(midDiff, "0.00")} fps: no clear winner.";
-            }
             string direction = !real ? "Inconclusive" : diff > 0 ? "B faster" : "B slower";
             return $"{direction}. Mean B minus A {U.F(diff, "0.00")} fps (approx. 95% interval {U.F(diff - margin, "0.00")} to {U.F(diff + margin, "0.00")}).";
         }

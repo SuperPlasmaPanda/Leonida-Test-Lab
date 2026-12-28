@@ -7,6 +7,10 @@
 #include <cstdint>
 #include <cstring>
 
+// The Test Lab's game_cars.cpp: the value the game has for an outfit of a model (3 numbers); 0 when it has none.
+extern "C" int32_t ltl_outfit(uint64_t model, uint32_t outfit, uint32_t* out);
+extern "C" uint64_t* ltl_task_holder();
+
 namespace vise::core {
 namespace {
 
@@ -53,17 +57,10 @@ void call_handler_thunk(void* user)
     call.handler(&call.ctx);
 }
 
-// The create call returns an async task object. Keep a bounded set of strong
-// handles alive for the life of the process: a spawn is rare, and an early
-// unpin is worse than a leaked handle (the collector must not free the task
-// while the game's spawn still uses it). The title's own menu keeps one holder
-// per task and unpins on completion; we never do, which is bounded by the
-// number of spawns.
-constexpr std::size_t kPinHolders = 32u;
-std::array<std::array<uint64_t, 4>, kPinHolders> g_pin_holders{};
-std::size_t g_pin_next = 0u;
-
+// The create call returns an async task object, which has to be held on to while the game makes the person. The holds are given
+// back, the oldest first, or the game runs out of them (Test Lab: game_cars.cpp).
 struct PinCall {
+    void (*give_back)(void*) = nullptr;
     void (*fn)(void*, void*) = nullptr;
     void* holder = nullptr;
     void* task = nullptr;
@@ -72,17 +69,18 @@ struct PinCall {
 void pin_thunk(void* user)
 {
     auto& call = *static_cast<PinCall*>(user);
-    call.fn(call.holder, call.task);
+    auto* holder = static_cast<uint64_t*>(call.holder);
+    if (holder[0] != 0u && call.give_back)
+        call.give_back(holder);
+    holder[0] = holder[1] = 0u;
+    call.fn(holder, call.task);
 }
 
 bool pin_task_guarded(const PedSpawnNative& native, const char* step, void* task) noexcept
 {
     if (!native.pin_task || !task)
         return true;
-    auto& holder = g_pin_holders[g_pin_next % kPinHolders];
-    ++g_pin_next;
-    std::memset(holder.data(), 0, sizeof(holder));
-    PinCall call{native.pin_task, holder.data(), task};
+    PinCall call{native.unpin_task, native.pin_task, ltl_task_holder(), task};
     const FaultReport report = invoke_guarded(pin_thunk, &call);
     if (report.faulted) {
         if (native.on_fault)
@@ -168,17 +166,21 @@ vise_status_t ped_spawn_native(void* user, NativeCallContext& ctx) noexcept
             ctx.set_return_i32(0);
             return VISE_OK;
         }
+        // (Test Lab: a fifth value, the outfit's hash. Without one, or one the model has not, the game picks at random.)
+        uint32_t outfit[3]{};
+        const bool dressed = ctx.arg_count > ped_spawn_native_args && ctx.arg_u64(4) != 0u &&
+                             ltl_outfit(model, static_cast<uint32_t>(ctx.arg_u64(4)), outfit) != 0;
         NativeCallContext inner{};
         inner.push_u64(model);
         inner.push_u64(pos_lo);
         inner.push_u64(pos_hi);
         inner.push_f32(heading);
-        inner.push_u64(1u);
+        inner.push_u64(0u); // (Test Lab: 1 makes them hidden)
         inner.push_u64(0u);
         inner.push_u64(1u);
         inner.push_u64(0u);
-        inner.push_u64(0u);
-        inner.push_u64(static_cast<uint64_t>(static_cast<uint32_t>(-15793149)));
+        inner.push_u64(dressed ? outfit[0] | static_cast<uint64_t>(outfit[1]) << 32u : 0u);
+        inner.push_u64(dressed ? outfit[2] : static_cast<uint64_t>(static_cast<uint32_t>(-15793149)));
         inner.push_u64(1u);
         inner.push_u64(0u);
         inner.push_u64(0u);
@@ -197,6 +199,7 @@ vise_status_t ped_spawn_native(void* user, NativeCallContext& ctx) noexcept
             return VISE_ERR_INTERNAL;
         }
         ctx.set_return_i32(task != 0u ? 1 : 0);
+        ctx.set_return_i32(dressed ? 1 : 0, 1u);
         return VISE_OK;
     }
 

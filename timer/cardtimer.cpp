@@ -2,8 +2,8 @@
 //
 // The Lab loads this into a game it starts (before the game's own code runs). It hooks the few D3D12 and DXGI calls
 // that say what the card is about to do, and while the Lab reads it in detail (its block's level 2), on one frame in
-// four, it puts a timestamp into the game's command lists wherever the work changes kind: another set of render
-// targets (named as the larp builds name them, "draws 1712x960, 6 targets and depth"), a compute program, copies.
+// eight, it puts a timestamp into the game's command lists wherever the work changes kind: another set of render
+// targets (named as the larp builds name them, "draws 1712x960, 6 targets and depth"), compute, copies.
 // The timestamps are read back after the card ran them and summed; four times a second the sums go to a block of
 // shared memory, Local\LTL-timer-<pid>, laid out as the Lab hook's (hook\SPEC.md), which the Lab already reads.
 //
@@ -35,7 +35,7 @@ constexpr size_t SIZE = 131072, PID_AT = 12, WRITER_AT = 16, READER_AT = 24, SEQ
 constexpr size_t SNAP_AT = 4096, ENTRIES_AT = SNAP_AT + 64, ENTRY = 80, NAME = 64, MAX_ENTRIES = 1024;
 constexpr uint16_t WORK = 2, PLOT = 4, NO_PHASE = 0xFFFF;
 constexpr size_t MSGS_AT = ENTRIES_AT + ENTRY * MAX_ENTRIES, MSG = 128, MAX_MSGS = 64;
-constexpr uint64_t STALE_MS = 1000, PUBLISH_MS = 250, SAMPLE_EVERY = 4;
+constexpr uint64_t STALE_MS = 1000, PUBLISH_MS = 250, SAMPLE_EVERY = 8;
 
 uint8_t* g_block = nullptr;
 std::atomic<int> g_level{0};          // 0 not read, 1 frames, 2 detail (kept by the publishing thread)
@@ -131,13 +131,15 @@ struct Rec
     uint32_t key = UINT32_MAX;                                // the kind of work now
     // what the list draws into now (as the larp builds name it)
     int targets = 0; Target first{}; bool depth = false; bool targetsKnown = false; uint32_t targetsKey = UINT32_MAX;
-    ID3D12PipelineState* pso = nullptr;
-    uint64_t fence = 0; ID3D12Fence* fenceObj = nullptr; double tickMs = 0;
+    uint64_t frame = 0;   // the frame it was begun in
 };
 
 SRWLOCK g_recsLock = SRWLOCK_INIT;
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_open;     // recording now
 std::unordered_map<ID3D12GraphicsCommandList*, Rec*> g_closed;   // closed, not yet run
+// How many there are of either. Most frames are not timed: then there are none, and a call that sees so is done, with no lock taken and
+// nothing looked up. (The game hands a list from one thread to another in step, so the thread that has it sees its record counted.)
+std::atomic<int> g_openN{0}, g_closedN{0};
 // Goes up each time g_open changes for a list. One count for a group of lists, not one for all: with one, every list a game began or
 // closed made all its threads look theirs up again, behind the lock, at every draw.
 struct alignas(64) Gen { std::atomic<uint64_t> n{0}; };
@@ -149,6 +151,7 @@ thread_local ID3D12GraphicsCommandList* t_list = nullptr; thread_local Rec* t_re
 
 Rec* RecOf(ID3D12GraphicsCommandList* l)
 {
+    if (!g_openN.load(std::memory_order_acquire)) return nullptr;
     if (t_list == l && t_gen == GenOf(l).load(std::memory_order_acquire)) return t_rec;
     AcquireSRWLockShared(&g_recsLock); uint64_t gen = GenOf(l).load(std::memory_order_relaxed);
     auto it = g_open.find(l); Rec* r = it == g_open.end() ? nullptr : it->second;
@@ -158,13 +161,14 @@ Rec* RecOf(ID3D12GraphicsCommandList* l)
 
 void FreeRec(Rec* r) { for (auto& c : r->chunks) GiveChunk(c.idx); delete r; }
 
+constexpr uint32_t KEY_END = UINT32_MAX - 1;
 // A timestamp of `r` now, the start of work of kind `key`.
 typedef void(STDMETHODCALLTYPE* EndQuery_t)(ID3D12GraphicsCommandList*, ID3D12QueryHeap*, D3D12_QUERY_TYPE, UINT);
 constexpr size_t s_EndQuery = offsetof(ID3D12GraphicsCommandList6Vtbl, EndQuery) / sizeof(void*);
 void Mark(Rec* r, uint32_t key)
 {
     if (!r->stamped || r->key == key) return;
-    if (r->chunks.empty() || r->chunks.back().used >= CHUNK)
+    if (r->chunks.empty() || r->chunks.back().used >= (key == KEY_END ? CHUNK : CHUNK - 1))   // (the last place is the end's: without it the last kind's time would be lost)
     {
         if (r->chunks.size() >= 8) return;   // (a very long list: the rest is the last kind's)
         int c = TakeChunk(); if (c < 0) return; r->chunks.push_back({c, 0});
@@ -174,7 +178,7 @@ void Mark(Rec* r, uint32_t key)
     r->marks.push_back(key); r->key = key;
 }
 
-uint32_t g_keyCopies = 0, g_keyStart = 0;
+uint32_t g_keyCompute = 0, g_keyCopies = 0, g_keyStart = 0, g_keyRays = 0, g_keyBuilds = 0;
 uint32_t TargetsKey(Rec* r)
 {
     if (r->targetsKey != UINT32_MAX) return r->targetsKey;
@@ -184,25 +188,44 @@ uint32_t TargetsKey(Rec* r)
     else snprintf(s, sizeof s, "draws %llux%u, %d target%s%s", (unsigned long long)r->first.w, r->first.h, r->targets, r->targets == 1 ? "" : "s", r->depth ? " and depth" : "");
     return r->targetsKey = NameIdx(s);
 }
-std::mutex g_psoLock; std::unordered_map<ID3D12PipelineState*, uint32_t> g_psoKey;
-uint32_t ComputeKey(Rec* r)
+
+// ---- light breadcrumbs: a mark where the work changes kind ----
+// Windows' breadcrumbs after every draw, compute call, copy and barrier cost the card about 5% of its time in every frame. So Windows is asked to
+// keep only those at markers, and the timer sets the markers: one at each new set of targets, one at each change between draws, compute, copies and rays.
+bool g_lightCrumbs = false;   // (set once, before the game has a device)
+enum Crumb : uint64_t { CRUMB_START = 1, CRUMB_DRAWS, CRUMB_COMPUTE, CRUMB_COPIES, CRUMB_RAYS, CRUMB_BUILDS, CRUMB_INDIRECT, CRUMB_TARGETS };   // (CRUMB_TARGETS + how many * 2 + depth)
+const wchar_t* CrumbName(uint64_t kind)
 {
-    std::lock_guard<std::mutex> l(g_psoLock);
-    auto it = g_psoKey.find(r->pso); if (it != g_psoKey.end()) return it->second;
-    char s[64]; snprintf(s, sizeof s, "compute program %zu", g_psoKey.size() + 1);
-    uint32_t k = NameIdx(s); g_psoKey.emplace(r->pso, k); return k;
+    static const wchar_t* n[] = { L"", L"the start of the list", L"more draws into the same targets", L"compute work", L"copies", L"rays", L"ray tracing structure builds", L"work the card itself counts out",
+        L"draws without a target", L"draws into depth only", L"draws into 1 target", L"draws into 1 target and depth", L"draws into 2 targets", L"draws into 2 targets and depth",
+        L"draws into 3 targets", L"draws into 3 targets and depth", L"draws into 4 targets", L"draws into 4 targets and depth", L"draws into 5 targets", L"draws into 5 targets and depth",
+        L"draws into 6 targets", L"draws into 6 targets and depth", L"draws into 7 targets", L"draws into 7 targets and depth", L"draws into 8 targets", L"draws into 8 targets and depth" };
+    return kind < sizeof n / sizeof *n ? n[kind] : L"draws";
+}
+// The last mark of each list: its address and the kind in one number. Lists that share a place only mark a little more often; no lock.
+struct alignas(64) LastCrumb { std::atomic<uint64_t> v{0}; };
+LastCrumb g_lastCrumbs[1024];
+void SetCrumb(ID3D12GraphicsCommandList* l, uint64_t kind, std::atomic<uint64_t>& last)
+{
+    last.store((uint64_t)(uintptr_t)l | kind << 48, std::memory_order_relaxed);
+    if (ID3D12GraphicsCommandList_GetType(l) == D3D12_COMMAND_LIST_TYPE_BUNDLE) return;
+    const wchar_t* name = CrumbName(kind);
+    ID3D12GraphicsCommandList_SetMarker(l, 0, name, (UINT)((wcslen(name) + 1) * sizeof(wchar_t)));   // (0: the text is UTF-16)
+}
+inline std::atomic<uint64_t>& LastCrumbOf(ID3D12GraphicsCommandList* l) { return g_lastCrumbs[((uintptr_t)l * 0x9E3779B97F4A7C15ull) >> 54].v; }
+// Work of this kind comes next in the list. (start and new targets: always a mark)
+inline void Crumb(ID3D12GraphicsCommandList* l, uint64_t kind)
+{
+    if (!g_lightCrumbs) return;
+    auto& last = LastCrumbOf(l); uint64_t was = last.load(std::memory_order_relaxed), k = was >> 48;
+    if ((was & 0xFFFFFFFFFFFFull) == (uint64_t)(uintptr_t)l && kind != CRUMB_START && kind < CRUMB_TARGETS && (k == kind || (kind == CRUMB_DRAWS && k >= CRUMB_TARGETS))) return;
+    SetCrumb(l, kind, last);
 }
 
 // ---- the hooks ----
-// Originals by vtable: objects of different classes (a build's own wrappers, another device) keep their own.
-struct VtOrig { void** vt; void* orig[256]; };
-VtOrig g_vts[64]; std::atomic<int> g_nvt{0}; std::mutex g_vtLock;
-inline void* Orig(const void* obj, size_t slot)
-{
-    void** vt = *(void***)obj; int n = g_nvt.load(std::memory_order_acquire);
-    for (int i = 0; i < n; i++) if (g_vts[i].vt == vt) return g_vts[i].orig[slot];
-    return vt[slot];   // (not patched: the vtable's own)
-}
+}   // namespace
+#include "vtable.h"
+namespace {
 #define ORIG(name, ret, ...) typedef ret(STDMETHODCALLTYPE* name##_t)(__VA_ARGS__); size_t s_##name = 0; void* tr_##name = nullptr;
 // The original: its trampoline where the function itself is hooked (command lists), else the vtable's.
 #define o_(name, obj) ((name##_t)(tr_##name ? tr_##name : Orig((obj), s_##name)))
@@ -216,7 +239,6 @@ ORIG(ExecuteIndirect, void, ID3D12GraphicsCommandList*, ID3D12CommandSignature*,
 ORIG(CopyBufferRegion, void, ID3D12GraphicsCommandList*, ID3D12Resource*, UINT64, ID3D12Resource*, UINT64, UINT64)
 ORIG(CopyTextureRegion, void, ID3D12GraphicsCommandList*, const D3D12_TEXTURE_COPY_LOCATION*, UINT, UINT, UINT, const D3D12_TEXTURE_COPY_LOCATION*, const D3D12_BOX*)
 ORIG(CopyResource, void, ID3D12GraphicsCommandList*, ID3D12Resource*, ID3D12Resource*)
-ORIG(SetPipelineState, void, ID3D12GraphicsCommandList*, ID3D12PipelineState*)
 ORIG(OMSetRenderTargets, void, ID3D12GraphicsCommandList*, UINT, const D3D12_CPU_DESCRIPTOR_HANDLE*, BOOL, const D3D12_CPU_DESCRIPTOR_HANDLE*)
 ORIG(ExecuteCommandLists, void, ID3D12CommandQueue*, UINT, ID3D12CommandList* const*)
 ORIG(CreateRenderTargetView, void, ID3D12Device*, ID3D12Resource*, const D3D12_RENDER_TARGET_VIEW_DESC*, D3D12_CPU_DESCRIPTOR_HANDLE)
@@ -229,19 +251,22 @@ ORIG(CreateSwapChain, HRESULT, IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, 
 HRESULT STDMETHODCALLTYPE H_Reset(ID3D12GraphicsCommandList* l, ID3D12CommandAllocator* a, ID3D12PipelineState* p)
 {
     HRESULT hr = o_(Reset, l)(l, a, p);
+    if (SUCCEEDED(hr)) Crumb(l, CRUMB_START);
     g_resets.fetch_add(1, std::memory_order_relaxed);
     bool want = g_level.load(std::memory_order_relaxed) == 2 && g_sampled.load(std::memory_order_relaxed);
+    if (!want && !g_openN.load(std::memory_order_acquire) && !g_closedN.load(std::memory_order_acquire)) return hr;   // (nothing recorded of any list)
     Rec* old = nullptr; Rec* r = nullptr;
     if (SUCCEEDED(hr) && want)
     {
         D3D12_COMMAND_LIST_TYPE type = ID3D12GraphicsCommandList_GetType(l);
-        if ((type == D3D12_COMMAND_LIST_TYPE_DIRECT || type == D3D12_COMMAND_LIST_TYPE_COMPUTE) && (g_heap || [&] { ID3D12Device* d = nullptr; bool ok = SUCCEEDED(ID3D12GraphicsCommandList_GetDevice(l, IID_ID3D12Device, (void**)&d)) && MakeStamps(d); if (d) ID3D12Device_Release(d); return ok; }()))
-        { g_stampedLists.fetch_add(1, std::memory_order_relaxed); r = new Rec(); r->list = l; r->stamped = true; r->compute = type == D3D12_COMMAND_LIST_TYPE_COMPUTE; r->pso = p; }
+        if ((type == D3D12_COMMAND_LIST_TYPE_DIRECT || type == D3D12_COMMAND_LIST_TYPE_COMPUTE) && [&] { ID3D12Device* d = nullptr; bool ok = SUCCEEDED(ID3D12GraphicsCommandList_GetDevice(l, IID_ID3D12Device, (void**)&d)) && (g_heap ? d == g_device : MakeStamps(d)); if (d) ID3D12Device_Release(d); return ok; }())   // (a list of another device than the stamps': its card would refuse them, and the device be lost)
+        { g_stampedLists.fetch_add(1, std::memory_order_relaxed); r = new Rec(); r->list = l; r->stamped = true; r->compute = type == D3D12_COMMAND_LIST_TYPE_COMPUTE; r->frame = g_frame.load(std::memory_order_relaxed); }
     }
     AcquireSRWLockExclusive(&g_recsLock);
     auto it = g_open.find(l); if (it != g_open.end()) { old = it->second; g_open.erase(it); }
     auto ct = g_closed.find(l); Rec* oldClosed = nullptr; if (ct != g_closed.end()) { oldClosed = ct->second; g_closed.erase(ct); }   // closed and never run
     if (r) g_open[l] = r;
+    g_openN.store((int)g_open.size(), std::memory_order_release); g_closedN.store((int)g_closed.size(), std::memory_order_release);
     uint64_t gen = old || r ? GenOf(l).fetch_add(1, std::memory_order_release) + 1 : GenOf(l).load(std::memory_order_relaxed);
     ReleaseSRWLockExclusive(&g_recsLock);
     if (old) FreeRec(old); if (oldClosed) FreeRec(oldClosed);
@@ -255,9 +280,9 @@ HRESULT STDMETHODCALLTYPE H_Close(ID3D12GraphicsCommandList* l)
     Rec* r = RecOf(l);
     if (r)
     {
-        Mark(r, UINT32_MAX - 1);   // the end
+        Mark(r, KEY_END);
         for (auto& c : r->chunks) ID3D12GraphicsCommandList_ResolveQueryData(l, g_heap, D3D12_QUERY_TYPE_TIMESTAMP, (UINT)c.idx * CHUNK, c.used, g_back, (UINT64)c.idx * CHUNK * 8);
-        AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; GenOf(l).fetch_add(1, std::memory_order_release); ReleaseSRWLockExclusive(&g_recsLock);
+        AcquireSRWLockExclusive(&g_recsLock); g_open.erase(l); g_closed[l] = r; g_openN.store((int)g_open.size(), std::memory_order_release); g_closedN.store((int)g_closed.size(), std::memory_order_release); GenOf(l).fetch_add(1, std::memory_order_release); ReleaseSRWLockExclusive(&g_recsLock);
         t_list = nullptr; t_rec = nullptr;
     }
     return o_(Close, l)(l);
@@ -265,13 +290,15 @@ HRESULT STDMETHODCALLTYPE H_Close(ID3D12GraphicsCommandList* l)
 
 inline void Draw(ID3D12GraphicsCommandList* l)
 {
+    Crumb(l, CRUMB_DRAWS);
     if (g_level.load(std::memory_order_relaxed) != 2) return;
     if (Rec* r = RecOf(l)) Mark(r, TargetsKey(r));
 }
 inline void Compute(ID3D12GraphicsCommandList* l)
 {
+    Crumb(l, CRUMB_COMPUTE);
     if (g_level.load(std::memory_order_relaxed) != 2) return;
-    if (Rec* r = RecOf(l)) Mark(r, ComputeKey(r));
+    if (Rec* r = RecOf(l)) Mark(r, g_keyCompute);
 }
 void STDMETHODCALLTYPE H_DrawInstanced(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c, UINT d) { Draw(l); o_(DrawInstanced, l)(l, a, b, c, d); }
 void STDMETHODCALLTYPE H_DrawIndexedInstanced(ID3D12GraphicsCommandList* l, UINT a, UINT b, UINT c, INT d, UINT e) { Draw(l); o_(DrawIndexedInstanced, l)(l, a, b, c, d, e); }
@@ -279,22 +306,20 @@ void STDMETHODCALLTYPE H_Dispatch(ID3D12GraphicsCommandList* l, UINT a, UINT b, 
 void STDMETHODCALLTYPE H_DispatchMesh(ID3D12GraphicsCommandList6* l, UINT a, UINT b, UINT c) { Draw((ID3D12GraphicsCommandList*)l); o_(DispatchMesh, l)(l, a, b, c); }
 void STDMETHODCALLTYPE H_ExecuteIndirect(ID3D12GraphicsCommandList* l, ID3D12CommandSignature* s, UINT n, ID3D12Resource* a, UINT64 ao, ID3D12Resource* c, UINT64 co)
 {
-    if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, r->targetsKnown && !r->compute ? TargetsKey(r) : ComputeKey(r));
+    Crumb(l, CRUMB_INDIRECT);
+    if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, r->targetsKnown && !r->compute ? TargetsKey(r) : g_keyCompute);
     o_(ExecuteIndirect, l)(l, s, n, a, ao, c, co);
 }
-inline void Copy(ID3D12GraphicsCommandList* l) { if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, g_keyCopies); }
+inline void Rays(ID3D12GraphicsCommandList* l, uint32_t key) { Crumb(l, key == g_keyBuilds ? CRUMB_BUILDS : CRUMB_RAYS); if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, key); }
+inline void Copy(ID3D12GraphicsCommandList* l) { Crumb(l, CRUMB_COPIES); if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) Mark(r, g_keyCopies); }
 void STDMETHODCALLTYPE H_CopyBufferRegion(ID3D12GraphicsCommandList* l, ID3D12Resource* d, UINT64 a, ID3D12Resource* s, UINT64 b, UINT64 n) { Copy(l); o_(CopyBufferRegion, l)(l, d, a, s, b, n); }
 void STDMETHODCALLTYPE H_CopyTextureRegion(ID3D12GraphicsCommandList* l, const D3D12_TEXTURE_COPY_LOCATION* d, UINT x, UINT y, UINT z, const D3D12_TEXTURE_COPY_LOCATION* s, const D3D12_BOX* b) { Copy(l); o_(CopyTextureRegion, l)(l, d, x, y, z, s, b); }
 void STDMETHODCALLTYPE H_CopyResource(ID3D12GraphicsCommandList* l, ID3D12Resource* d, ID3D12Resource* s) { Copy(l); o_(CopyResource, l)(l, d, s); }
-void STDMETHODCALLTYPE H_SetPipelineState(ID3D12GraphicsCommandList* l, ID3D12PipelineState* p)
-{
-    if (g_level.load(std::memory_order_relaxed) == 2) if (Rec* r = RecOf(l)) r->pso = p;
-    o_(SetPipelineState, l)(l, p);
-}
 void NoteRenderSize(UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* rt, bool depth);
 void STDMETHODCALLTYPE H_OMSetRenderTargets(ID3D12GraphicsCommandList* l, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE* rt, BOOL range, const D3D12_CPU_DESCRIPTOR_HANDLE* ds)
 {
     if (n >= 3 && rt && !range) NoteRenderSize(n, rt, ds != nullptr);
+    if (n || ds) Crumb(l, CRUMB_TARGETS + std::min(n, 8u) * 2 + (ds ? 1 : 0));
     if (g_level.load(std::memory_order_relaxed) == 2)
         if (Rec* r = RecOf(l))
         {
@@ -330,7 +355,7 @@ std::mutex g_fencesLock; std::unordered_map<ID3D12CommandQueue*, std::pair<ID3D1
 void STDMETHODCALLTYPE H_ExecuteCommandLists(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists)
 {
     std::vector<Rec*> mine;
-    if (n && !g_closed.empty())
+    if (n && g_closedN.load(std::memory_order_acquire))
     {
         AcquireSRWLockExclusive(&g_recsLock);
         for (UINT i = 0; i < n; i++)
@@ -338,6 +363,7 @@ void STDMETHODCALLTYPE H_ExecuteCommandLists(ID3D12CommandQueue* q, UINT n, ID3D
             auto it = g_closed.find((ID3D12GraphicsCommandList*)lists[i]);
             if (it != g_closed.end()) { mine.push_back(it->second); g_closed.erase(it); }
         }
+        g_closedN.store((int)g_closed.size(), std::memory_order_release);
         ReleaseSRWLockExclusive(&g_recsLock);
     }
     LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
@@ -382,13 +408,16 @@ void Land()
         if (f.tickMs > 0 && t.size() >= 2)
         {
             std::lock_guard<std::mutex> l(g_sumsLock);
+            // (a timed frame counts once its work is read back, some frames later: counted as it was shown, a reading could hold the frame
+            //  without its work and the next one the work without its frame)
+            static uint64_t newest = 0; if (r->frame > newest) { newest = r->frame; g_sums.sampled++; }
             for (size_t i = 0; i + 1 < t.size() && i < r->marks.size(); i++)
             {
                 if (t[i + 1] < t[i]) continue;
                 double ms = (double)(t[i + 1] - t[i]) * f.tickMs;
                 std::string name = r->marks[i] == g_keyStart ? std::string("before the list's first work (barriers, clears)") : NameOf(r->marks[i]);
                 if (name.compare(0, 6, "draws ") == 0) last = name;
-                else if (name.compare(0, 16, "compute program ") == 0) name = r->compute ? std::string("async compute") : "compute after " + (last.empty() ? std::string("the frame's start") : last);
+                else if (r->marks[i] == g_keyCompute) name = r->compute ? std::string("async compute") : "compute after " + (last.empty() ? std::string("the frame's start") : last);
                 if (r->compute && name != "async compute") name += " (compute queue)";
                 auto& a = g_sums.works[name]; a.ms += ms; a.n++; if (ms > a.longest) a.longest = ms;
             }
@@ -406,7 +435,7 @@ void Presented(IDXGISwapChain* sc)
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
     {
         std::lock_guard<std::mutex> l(g_sumsLock);
-        g_sums.presents++; if (g_sampled.load(std::memory_order_relaxed)) g_sums.sampled++;
+        g_sums.presents++;
         if (g_lastPresent.QuadPart)
         {
             double ms = (double)(now.QuadPart - g_lastPresent.QuadPart) * 1000.0 / (double)g_qpf.QuadPart;
@@ -441,31 +470,7 @@ HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* s, UINT a, UINT b, const D
     return hr;
 }
 
-// ---- putting hooks into vtables ----
-void PatchSlot(void** vt, size_t slot, void* hook)
-{
-    std::lock_guard<std::mutex> l(g_vtLock);
-    if (vt[slot] == hook) return;
-    int n = g_nvt.load(std::memory_order_relaxed), i = 0;
-    for (; i < n; i++) if (g_vts[i].vt == vt) break;
-    if (i == n)
-    {
-        if (n >= 64) { Log("too many vtables"); return; }
-        g_vts[n].vt = vt; for (size_t k = 0; k < 256; k++) g_vts[n].orig[k] = nullptr;
-    }
-    DWORD was; if (!VirtualProtect(&vt[slot], sizeof(void*), PAGE_READWRITE, &was)) { Log("a vtable slot could not be written"); return; }
-    g_vts[i].orig[slot] = vt[slot];
-    if (i == n)
-    {
-        g_nvt.store(n + 1, std::memory_order_release);
-        auto mod = [](void* at) { static thread_local char name[MAX_PATH]; HMODULE m = nullptr; name[0] = 0;
-            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m)) { GetModuleFileNameA(m, name, MAX_PATH); char* b = strrchr(name, '\\'); return std::string(b ? b + 1 : name); }
-            return std::string("(heap)"); };
-        Log("vtable %p in %s hooked, slot %zu was %p in %s", (void*)vt, mod(vt).c_str(), slot, vt[slot], mod(vt[slot]).c_str());
-    }
-    vt[slot] = hook;
-    VirtualProtect(&vt[slot], sizeof(void*), was, &was);
-}
+// ---- putting hooks into vtables (vtable.h) ----
 #define PATCH(obj, Vtbl, member, name) do { s_##name = offsetof(Vtbl, member) / sizeof(void*); PatchSlot(*(void***)(obj), s_##name, (void*)H_##name); } while (0)
 
 void HookSwapChain(IDXGISwapChain* s)
@@ -474,16 +479,17 @@ void HookSwapChain(IDXGISwapChain* s)
     IDXGISwapChain1* s1 = nullptr;
     if (SUCCEEDED(IDXGISwapChain_QueryInterface(s, IID_IDXGISwapChain1, (void**)&s1))) { PATCH(s1, IDXGISwapChain1Vtbl, Present1, Present1); IDXGISwapChain1_Release(s1); }
 }
+void DrawsWith(IUnknown* queue);
 HRESULT STDMETHODCALLTYPE H_CreateSwapChainForHwnd(IDXGIFactory2* f, IUnknown* d, HWND w, const DXGI_SWAP_CHAIN_DESC1* a, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* b, IDXGIOutput* o, IDXGISwapChain1** s)
 {
     HRESULT hr = o_(CreateSwapChainForHwnd, f)(f, d, w, a, b, o, s);
-    if (SUCCEEDED(hr) && s && *s) { HookSwapChain((IDXGISwapChain*)*s); Log("swap chain hooked"); }
+    if (SUCCEEDED(hr) && s && *s) { HookSwapChain((IDXGISwapChain*)*s); DrawsWith(d); Log("swap chain hooked"); }
     return hr;
 }
 HRESULT STDMETHODCALLTYPE H_CreateSwapChain(IDXGIFactory* f, IUnknown* d, DXGI_SWAP_CHAIN_DESC* a, IDXGISwapChain** s)
 {
     HRESULT hr = o_(CreateSwapChain, f)(f, d, a, s);
-    if (SUCCEEDED(hr) && s && *s) { HookSwapChain(*s); Log("swap chain hooked"); }
+    if (SUCCEEDED(hr) && s && *s) { HookSwapChain(*s); DrawsWith(d); Log("swap chain hooked"); }
     return hr;
 }
 void HookFactory(void* factory)
@@ -499,98 +505,11 @@ void HookFactory(void* factory)
 
 
 // ---- hooks in the function itself (command lists: the runtime gives each list a vtable of its own, so the functions
-// they all point at are hooked, not the vtables) ----
-uint8_t* g_near = nullptr; size_t g_nearUsed = 0; std::mutex g_nearLock;
-uint8_t* NearAlloc(uint8_t* to, size_t n)
-{
-    std::lock_guard<std::mutex> l(g_nearLock);
-    if (g_near && g_nearUsed + n <= 65536 && llabs((long long)(g_near - to)) < 0x70000000LL) { auto* at = g_near + g_nearUsed; g_nearUsed += (n + 15) & ~15ull; return at; }
-    SYSTEM_INFO si; GetSystemInfo(&si);
-    for (long long off = 0x10000; off < 0x70000000LL; off += 0x10000)
-        for (int dir = -1; dir <= 1; dir += 2)
-        {
-            auto* at = (uint8_t*)(((uintptr_t)to + dir * off) & ~0xFFFFull);
-            if ((uintptr_t)at < (uintptr_t)si.lpMinimumApplicationAddress || (uintptr_t)at > (uintptr_t)si.lpMaximumApplicationAddress) continue;
-            if (void* m = VirtualAlloc(at, 65536, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) { g_near = (uint8_t*)m; g_nearUsed = (n + 15) & ~15ull; return g_near; }
-        }
-    return nullptr;
-}
-// The length of the instruction at p (the common ones of a function's start); 0 if not known. rip: where a
-// RIP-relative 32-bit displacement is in it (or -1).
-int InsnLen(const uint8_t* p, int& rip)
-{
-    rip = -1; int i = 0; bool w = false, opsz = false;
-    while (p[i] == 0x66 || p[i] == 0xF2 || p[i] == 0xF3 || p[i] == 0xF0) { if (p[i] == 0x66) opsz = true; i++; }
-    if ((p[i] & 0xF0) == 0x40) { w = (p[i] & 8) != 0; i++; }
-    uint8_t op = p[i++]; int imm = 0; bool modrm = false;
-    if (op >= 0x50 && op <= 0x5F) return i;
-    if (op == 0x90) return i;
-    if (op >= 0xB8 && op <= 0xBF) return i + (w ? 8 : 4);
-    if (op == 0x6A) return i + 1;
-    if (op == 0x68) return i + 4;
-    switch (op)
-    {
-    case 0x88: case 0x89: case 0x8A: case 0x8B: case 0x8D: case 0x84: case 0x85: case 0x31: case 0x33: case 0x29: case 0x2B:
-    case 0x01: case 0x03: case 0x39: case 0x3B: case 0x21: case 0x23: case 0x09: case 0x0B: case 0x87: case 0x63: case 0x38: case 0x3A:
-        modrm = true; break;
-    case 0x80: case 0x83: case 0xC6: modrm = true; imm = 1; break;
-    case 0x81: case 0xC7: modrm = true; imm = opsz ? 2 : 4; break;
-    case 0xF6: modrm = true; imm = ((p[i] >> 3) & 7) < 2 ? 1 : 0; break;
-    case 0xF7: modrm = true; imm = ((p[i] >> 3) & 7) < 2 ? (opsz ? 2 : 4) : 0; break;
-    case 0xFF: { int r = (p[i] >> 3) & 7; if (r == 2 || r == 4) return 0; modrm = true; break; }   // (no calls or jumps)
-    case 0x0F:
-    {
-        uint8_t o2 = p[i++];
-        if (o2 == 0xC1 || o2 == 0xB1 || o2 == 0xB6 || o2 == 0xB7 || o2 == 0xBE || o2 == 0xBF || o2 == 0x1F || o2 == 0x10 || o2 == 0x11 || o2 == 0x28 || o2 == 0x29 || o2 == 0x57 || o2 == 0x18 || o2 == 0x0D || (o2 >= 0x40 && o2 <= 0x4F)) { modrm = true; break; }
-        return 0;
-    }
-    default: return 0;
-    }
-    if (modrm)
-    {
-        uint8_t m = p[i++]; int mod = m >> 6, rm = m & 7;
-        if (mod != 3 && rm == 4) { uint8_t sib = p[i++]; if (mod == 0 && (sib & 7) == 5) i += 4; }
-        if (mod == 1) i += 1; else if (mod == 2) i += 4; else if (mod == 0 && rm == 5) { rip = i; i += 4; }
-    }
-    return i + imm;
-}
-// Hooks the function at `target` to go to `hook`; *was: how to call the function as it was (null: not hooked). It is
-// written before the function is changed: another thread may call the function, and so the hook, at that very moment.
-void InlineHook(uint8_t* target, void* hook, const char* name, void** was)
-{
-    static std::mutex one; std::lock_guard<std::mutex> g(one);   // (one at a time: two functions can share a page, and its protection)
-    for (int hops = 0; hops < 4; hops++)   // (a jump at the start: hook where it goes)
-    {
-        if (target[0] == 0xE9) target = target + 5 + *(int32_t*)(target + 1);
-        else if (target[0] == 0xEB) target = target + 2 + (int8_t)target[1];
-        else if (target[0] == 0xFF && target[1] == 0x25) target = *(uint8_t**)(target + 6 + *(int32_t*)(target + 2));
-        else break;
-    }
-    int len = 0, rips[8], nrip = 0;
-    while (len < 5)
-    {
-        int rip; int n = InsnLen(target + len, rip);
-        if (!n) { Log("%s: its start is not known (%02X %02X %02X %02X %02X %02X %02X %02X): not hooked", name, target[0], target[1], target[2], target[3], target[4], target[5], target[6], target[7]); return; }
-        if (rip >= 0) rips[nrip++] = len + rip;
-        len += n;
-    }
-    uint8_t* stub = NearAlloc(target, len + 14 + 14);
-    if (!stub) { Log("%s: no room near it: not hooked", name); return; }
-    // the trampoline: the moved instructions, then a jump back
-    memcpy(stub, target, len);
-    for (int k = 0; k < nrip; k++) { int at = rips[k]; int32_t d = *(int32_t*)(target + at); long long abs = (long long)(target + at + 4) + d; long long nd = abs - (long long)(stub + at + 4); if (nd != (int32_t)nd) { Log("%s: too far to move: not hooked", name); return; } *(int32_t*)(stub + at) = (int32_t)nd; }
-    uint8_t* back = stub + len; back[0] = 0xFF; back[1] = 0x25; *(int32_t*)(back + 2) = 0; *(uint8_t**)(back + 6) = target + len;
-    // the relay: a jump to the hook (anywhere)
-    uint8_t* relay = back + 14; relay[0] = 0xFF; relay[1] = 0x25; *(int32_t*)(relay + 2) = 0; *(void**)(relay + 6) = hook;
-    FlushInstructionCache(GetCurrentProcess(), stub, len + 28);
-    DWORD had; if (!VirtualProtect(target, 16, PAGE_EXECUTE_READWRITE, &had)) return;
-    *was = stub; std::atomic_thread_fence(std::memory_order_seq_cst);
-    // (the jump, and the three bytes after it as they are, in one write: a thread that calls the function now sees the old start or the new one, never half of each)
-    LONG64 start; memcpy(&start, target, 8); auto* patch = (uint8_t*)&start; patch[0] = 0xE9; int32_t to = (int32_t)(relay - (target + 5)); memcpy(patch + 1, &to, 4);
-    InterlockedExchange64((LONG64*)target, start);
-    VirtualProtect(target, 16, had, &had); FlushInstructionCache(GetCurrentProcess(), target, len);
-    Log("%s hooked in the function (%d bytes moved)", name, len);
-}
+// they all point at are hooked, not the vtables): hook.h ----
+}   // namespace
+#include "hook.h"
+namespace {
+// (made ready: it goes in with the next HooksIn)
 #define INLINE(obj, Vtbl, member, name) do { if (!tr_##name) { s_##name = offsetof(Vtbl, member) / sizeof(void*); InlineHook((uint8_t*)(*(void***)(obj))[s_##name], (void*)H_##name, #name, &tr_##name); } } while (0)
 std::mutex g_listHookLock;
 void HookList(ID3D12GraphicsCommandList* l)
@@ -604,9 +523,10 @@ void HookList(ID3D12GraphicsCommandList* l)
     ID3D12GraphicsCommandList6* l6 = nullptr;
     if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(l, IID_ID3D12GraphicsCommandList6, (void**)&l6))) { INLINE(l6, V, DispatchMesh, DispatchMesh); ID3D12GraphicsCommandList6_Release(l6); }
     INLINE(l, V, CopyBufferRegion, CopyBufferRegion); INLINE(l, V, CopyTextureRegion, CopyTextureRegion); INLINE(l, V, CopyResource, CopyResource);
-    INLINE(l, V, SetPipelineState, SetPipelineState); INLINE(l, V, OMSetRenderTargets, OMSetRenderTargets);
+    INLINE(l, V, OMSetRenderTargets, OMSetRenderTargets);
     HookRays(l);
-    INLINE(l, V, Reset, Reset);   // (last: it says the list hooks are in)
+    INLINE(l, V, Reset, Reset);   // (last: it says the list hooks are made)
+    HooksIn();
 }
 void HookQueue(ID3D12CommandQueue* q) { PATCH(q, ID3D12CommandQueueVtbl, ExecuteCommandLists, ExecuteCommandLists); }
 
@@ -764,7 +684,7 @@ void NoteResource(void* obj, const D3D12_RESOURCE_DESC* d, bool cpu, D3D12_RESOU
     auto& e = g_res[obj]; if (e.second) g_kindBytes[e.first] -= (int64_t)e.second;
     e = {k, b}; g_kindBytes[k] += (int64_t)b;
     ReleaseSRWLockExclusive(&g_memLock);
-    if (committed) Add(&Counts::madeBytes, b);
+    if (committed && !cpu) Add(&Counts::madeBytes, b);
     HookRelease(obj);
 }
 void NotePool(void* obj, const D3D12_HEAP_DESC* d)
@@ -772,7 +692,7 @@ void NotePool(void* obj, const D3D12_HEAP_DESC* d)
     if (!obj || !d) return;
     bool cpu = CpuSide(&d->Properties);
     AcquireSRWLockExclusive(&g_memLock); g_pools[obj] = {d->SizeInBytes, cpu}; if (!cpu) g_poolBytes += (int64_t)d->SizeInBytes; ReleaseSRWLockExclusive(&g_memLock);
-    Add(&Counts::madeBytes, d->SizeInBytes);
+    if (!cpu) Add(&Counts::madeBytes, d->SizeInBytes);
     HookRelease(obj);
 }
 bool PoolCpu(ID3D12Heap* h) { AcquireSRWLockShared(&g_memLock); auto it = g_pools.find(h); bool c = it != g_pools.end() && it->second.second; ReleaseSRWLockShared(&g_memLock); return c; }
@@ -799,6 +719,7 @@ void HookRelease(void* obj)
     n = g_relN.load(); for (int i = 0; i < n; i++) if (g_relAt[i] == fn) return;
     if (n >= 4) return;
     InlineHook((uint8_t*)fn, g_relHooks[n], "Release", &g_relTr[n]);
+    HooksIn();
     g_relAt[n] = fn;   // (not hooked: remembered all the same, not tried again)
     g_relN.store(n + 1, std::memory_order_release);
 }
@@ -834,9 +755,9 @@ HRESULT STDMETHODCALLTYPE H_CreatePlacedResource2(ID3D12Device10* d, ID3D12Heap*
 // ---- ray tracing: structures built and rays sent, from the lists (in the function, as the other list calls) ----
 ORIG(DispatchRays, void, ID3D12GraphicsCommandList4*, const D3D12_DISPATCH_RAYS_DESC*)
 ORIG(BuildRaytracingAccelerationStructure, void, ID3D12GraphicsCommandList4*, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC*, UINT, const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC*)
-void STDMETHODCALLTYPE H_DispatchRays(ID3D12GraphicsCommandList4* l, const D3D12_DISPATCH_RAYS_DESC* d) { g_pd.rays.fetch_add(1, std::memory_order_relaxed); o_(DispatchRays, l)(l, d); }
+void STDMETHODCALLTYPE H_DispatchRays(ID3D12GraphicsCommandList4* l, const D3D12_DISPATCH_RAYS_DESC* d) { g_pd.rays.fetch_add(1, std::memory_order_relaxed); Rays((ID3D12GraphicsCommandList*)l, g_keyRays); o_(DispatchRays, l)(l, d); }
 void STDMETHODCALLTYPE H_BuildRaytracingAccelerationStructure(ID3D12GraphicsCommandList4* l, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC* d, UINT n, const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC* p)
-{ g_pd.builds.fetch_add(1, std::memory_order_relaxed); o_(BuildRaytracingAccelerationStructure, l)(l, d, n, p); }
+{ g_pd.builds.fetch_add(1, std::memory_order_relaxed); Rays((ID3D12GraphicsCommandList*)l, g_keyBuilds); o_(BuildRaytracingAccelerationStructure, l)(l, d, n, p); }
 
 // ---- waiting for the card: the game's waits on events its fences set ----
 ORIG(CreateFence, HRESULT, ID3D12Device*, UINT64, D3D12_FENCE_FLAGS, REFIID, void**)
@@ -857,15 +778,19 @@ inline bool CardEvent(HANDLE h)
     if (!g_cardEventsN.load(std::memory_order_relaxed)) return false;
     AcquireSRWLockShared(&g_evLock); bool k = g_cardEvents.count(h) != 0; ReleaseSRWLockShared(&g_evLock); return k;
 }
+// (Windows gives the number of a closed event to something else: a wait that ended forgets it, the next SetEventOnCompletion puts it back)
+inline void ForgetEvent(HANDLE h) { AcquireSRWLockExclusive(&g_evLock); g_cardEvents.erase(h); g_cardEventsN = (int)g_cardEvents.size(); ReleaseSRWLockExclusive(&g_evLock); }
 typedef DWORD(WINAPI* Wait1_t)(HANDLE, DWORD); typedef DWORD(WINAPI* Wait1Ex_t)(HANDLE, DWORD, BOOL); typedef DWORD(WINAPI* WaitN_t)(DWORD, const HANDLE*, BOOL, DWORD);
 Wait1_t r_Wait1 = nullptr; Wait1Ex_t r_Wait1Ex = nullptr; WaitN_t r_WaitN = nullptr;
-DWORD WINAPI I_WaitForSingleObject(HANDLE h, DWORD ms) { if (!CardEvent(h)) return r_Wait1(h, ms); double t = NowMs(); DWORD r = r_Wait1(h, ms); Waited(NowMs() - t); return r; }
-DWORD WINAPI I_WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { if (!CardEvent(h)) return r_Wait1Ex(h, ms, a); double t = NowMs(); DWORD r = r_Wait1Ex(h, ms, a); Waited(NowMs() - t); return r; }
+DWORD WINAPI I_WaitForSingleObject(HANDLE h, DWORD ms) { if (!CardEvent(h)) return r_Wait1(h, ms); double t = NowMs(); DWORD r = r_Wait1(h, ms); Waited(NowMs() - t); if (r == WAIT_OBJECT_0) ForgetEvent(h); return r; }
+DWORD WINAPI I_WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { if (!CardEvent(h)) return r_Wait1Ex(h, ms, a); double t = NowMs(); DWORD r = r_Wait1Ex(h, ms, a); Waited(NowMs() - t); if (r == WAIT_OBJECT_0) ForgetEvent(h); return r; }
 DWORD WINAPI I_WaitForMultipleObjects(DWORD n, const HANDLE* hs, BOOL all, DWORD ms)
 {
     bool card = false; for (DWORD i = 0; i < n && !card; i++) card = CardEvent(hs[i]);
     if (!card) return r_WaitN(n, hs, all, ms);
-    double t = NowMs(); DWORD r = r_WaitN(n, hs, all, ms); Waited(NowMs() - t); return r;
+    double t = NowMs(); DWORD r = r_WaitN(n, hs, all, ms); Waited(NowMs() - t);
+    if (r < WAIT_OBJECT_0 + n) { if (all) for (DWORD i = 0; i < n; i++) ForgetEvent(hs[i]); else ForgetEvent(hs[r - WAIT_OBJECT_0]); }
+    return r;
 }
 HRESULT STDMETHODCALLTYPE H_CreateFence(ID3D12Device* d, UINT64 v, D3D12_FENCE_FLAGS fl, REFIID i, void** o)
 {
@@ -873,18 +798,28 @@ HRESULT STDMETHODCALLTYPE H_CreateFence(ID3D12Device* d, UINT64 v, D3D12_FENCE_F
     if (SUCCEEDED(hr) && o && *o && !tr_SetEventOnCompletion)
     {
         ID3D12Fence* f = nullptr;
-        if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)*o, IID_ID3D12Fence, (void**)&f))) { std::lock_guard<std::mutex> g(g_listHookLock); INLINE(f, ID3D12FenceVtbl, SetEventOnCompletion, SetEventOnCompletion); ID3D12Fence_Release(f); }
+        if (SUCCEEDED(IUnknown_QueryInterface((IUnknown*)*o, IID_ID3D12Fence, (void**)&f))) { std::lock_guard<std::mutex> g(g_listHookLock); INLINE(f, ID3D12FenceVtbl, SetEventOnCompletion, SetEventOnCompletion); HooksIn(); ID3D12Fence_Release(f); }
     }
     return hr;
 }
 
 // ---- the card's crash: Windows' own breadcrumbs (DRED), turned on before the game makes its device ----
 bool g_dred = false;
+// Only marks, no breadcrumb after every draw (newer Windows, or a newer Direct3D that the game brings). Written out here: older headers don't have it.
+void LightCrumbs(HRESULT(WINAPI* gdi)(REFIID, void**))
+{
+    static const GUID settings2 = { 0x61552388, 0x01ab, 0x4008, { 0xa4, 0x36, 0x83, 0xdb, 0x18, 0x95, 0x66, 0xea } };   // ID3D12DeviceRemovedExtendedDataSettings2
+    typedef void(STDMETHODCALLTYPE* MarkersOnly_t)(IUnknown*, BOOL);
+    IUnknown* s2 = nullptr; if (FAILED(gdi(settings2, (void**)&s2)) || !s2) return;
+    ((MarkersOnly_t)(*(void***)s2)[7])(s2, TRUE);   // UseMarkersOnlyAutoBreadcrumbs: after IUnknown's three, the two of Settings, Watson's and Settings1's one
+    IUnknown_Release(s2); g_lightCrumbs = true;
+}
 void TurnOnBreadcrumbs(HMODULE d3d12)
 {
     wchar_t v[8]; if (GetEnvironmentVariableW(L"LTL_DRED", v, 8) && v[0] == L'0') { Log("card crash breadcrumbs: off (DRED=0)"); return; }
     typedef HRESULT(WINAPI* GetDebugInterface_t)(REFIID, void**);
     auto gdi = (GetDebugInterface_t)GetProcAddress(d3d12, "D3D12GetDebugInterface"); if (!gdi) return;
+    LightCrumbs(gdi);
     ID3D12DeviceRemovedExtendedDataSettings1* s1 = nullptr; ID3D12DeviceRemovedExtendedDataSettings* s = nullptr;
     if (SUCCEEDED(gdi(IID_ID3D12DeviceRemovedExtendedDataSettings1, (void**)&s1)))
     {
@@ -899,26 +834,12 @@ void TurnOnBreadcrumbs(HMODULE d3d12)
         ID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement(s, D3D12_DRED_ENABLEMENT_FORCED_ON);
         ID3D12DeviceRemovedExtendedDataSettings_Release(s); g_dred = true;
     }
-    Log("card crash breadcrumbs: %s", g_dred ? "on" : "not available");
+    if (!g_dred) g_lightCrumbs = false;
+    Log("card crash breadcrumbs: %s", !g_dred ? "not available" : g_lightCrumbs ? "on, one where the work changes kind" : "on, one after every step (this Direct3D has no lighter ones: a few % of the fps)");
 }
-const char* OpName(int op)
-{
-    static const char* n[] = { "a marker", "an event start", "an event end", "a draw", "an indexed draw", "indirect work (ExecuteIndirect)", "compute work (Dispatch)",
-        "a buffer copy", "a texture copy", "a resource copy", "a tile copy", "a resolve", "a render target clear", "a clear of a writable view", "a depth clear",
-        "a barrier", "a bundle", "a present", "a query read-back", "the start of a submission", "the end of a submission", "video decode", "video processing",
-        "an atomic copy", "an atomic copy", "a resolve", "a buffer write", "video decode", "a protected session", "video decode", "video processing",
-        "a ray tracing structure build", "a ray tracing structure size query", "a ray tracing structure copy", "rays sent (DispatchRays)",
-        "a driver command start", "a driver command (meta command)", "motion estimation", "motion vector resolve", "a pipeline switch",
-        "a driver extension start", "a driver extension command (upscaler or driver feature)", "a mesh draw", "video encode", "video encode", "a barrier",
-        "the start of a list", "a work graph", "a program switch" };
-    return op >= 0 && op < (int)(sizeof n / sizeof *n) ? n[op] : "another step";
-}
-std::string Narrow(const char* a, const wchar_t* w)
-{
-    if (a && *a) return a;
-    if (w && *w) { char b[256]{}; WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b - 1, nullptr, nullptr); return b; }   // (a longer name: its start)
-    return "";
-}
+}   // namespace
+#include "crumbs.h"
+namespace {
 void CardLost(HRESULT why)
 {
     static std::mutex one; static bool done = false;
@@ -939,39 +860,18 @@ void CardLost(HRESULT why)
         D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 bc{};
         if (SUCCEEDED(ID3D12DeviceRemovedExtendedData1_GetAutoBreadcrumbsOutput1(d1, &bc)))
         {
-            int shown = 0, lists = 0;
-            for (auto* n = bc.pHeadAutoBreadcrumbNode; n; n = n->pNext)
-            {
-                lists++;
-                UINT last = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
-                if (last >= n->BreadcrumbCount || shown >= 4) continue;   // (finished lists, or enough shown)
-                shown++;
-                std::string name = Narrow(n->pCommandListDebugNameA, n->pCommandListDebugNameW), queue = Narrow(n->pCommandQueueDebugNameA, n->pCommandQueueDebugNameW);
-                snprintf(b, sizeof b, "\nA list the card had not finished%s%s%s%s: %u of its %u steps done. The step it was on: %s.\n",
-                    name.empty() ? "" : " (", name.c_str(), name.empty() ? "" : ")", queue.empty() ? "" : (" on queue " + queue).c_str(), last, n->BreadcrumbCount, OpName(n->pCommandHistory[last]));
-                out += b;
-                out += "Steps before it:";
-                for (UINT i = last >= 6 ? last - 6 : 0; i < last; i++) { out += " "; out += OpName(n->pCommandHistory[i]); out += (i + 1 < last ? "," : "."); }
-                out += "\n";
-                for (UINT c = 0; c < n->BreadcrumbContextsCount; c++)
-                    if (n->pBreadcrumbContexts[c].BreadcrumbIndex <= last && n->pBreadcrumbContexts[c].BreadcrumbIndex + 8 >= last)
-                    { std::string t = Narrow(nullptr, n->pBreadcrumbContexts[c].pContextString); if (!t.empty()) { out += "Marked by the game near there: " + t + "\n"; } }
-            }
-            if (lists == 0) out += "\nWindows recorded no work in progress on the card: it was lost between pieces of work (as a test removal is), not while running one.\n";
-            else { snprintf(b, sizeof b, "\n%d lists were still known to the card; %d of them unfinished are shown.\n", lists, shown); out += b; }
+            out += CrumbText(bc.pHeadAutoBreadcrumbNode, g_lightCrumbs);
         }
         D3D12_DRED_PAGE_FAULT_OUTPUT1 pf{};
         if (SUCCEEDED(ID3D12DeviceRemovedExtendedData1_GetPageFaultAllocationOutput1(d1, &pf)) && pf.PageFaultVA)
         {
-            snprintf(b, sizeof b, "\nThe card read or wrote memory it should not have (a page fault at 0x%llX).\n", (unsigned long long)pf.PageFaultVA); out += b;
-            int k = 0; for (auto* a = pf.pHeadExistingAllocationNode; a && k < 4; a = a->pNext, k++) { std::string nm = Narrow(a->ObjectNameA, a->ObjectNameW); snprintf(b, sizeof b, "There: a live object (kind %d)%s%s\n", (int)a->AllocationType, nm.empty() ? "" : ": ", nm.c_str()); out += b; }
-            k = 0; for (auto* a = pf.pHeadRecentFreedAllocationNode; a && k < 4; a = a->pNext, k++) { std::string nm = Narrow(a->ObjectNameA, a->ObjectNameW); snprintf(b, sizeof b, "There: an object the game had just let go (kind %d)%s%s: memory used after it was freed\n", (int)a->AllocationType, nm.empty() ? "" : ": ", nm.c_str()); out += b; }
+            out += FaultText((unsigned long long)pf.PageFaultVA, pf.pHeadExistingAllocationNode, pf.pHeadRecentFreedAllocationNode);
         }
         ID3D12DeviceRemovedExtendedData1_Release(d1);
     }
     Say(std::string("the graphics card crashed: ") + what);
     wchar_t path[MAX_PATH];
-    if (GetEnvironmentVariableW(L"LTL_GPU_CRASH", path, MAX_PATH)) if (FILE* f = _wfopen(path, L"w")) { fputs(out.c_str(), f); fclose(f); }
+    if (DWORD n = GetEnvironmentVariableW(L"LTL_GPU_CRASH", path, MAX_PATH); n && n < MAX_PATH) if (FILE* f = _wfopen(path, L"w")) { fputs(out.c_str(), f); fclose(f); }
     Log("%s", out.c_str());
 }
 
@@ -1001,22 +901,39 @@ void HookRays(ID3D12GraphicsCommandList* l)
     }
 }
 
+void WatchDevice(ID3D12Device* dev)
+{
+    g_dev = dev; ID3D12Device_AddRef(dev);   // (kept: the card's crash is read from it, and sizes asked of it)
+    // Told at once when the card is lost: a removed device completes every fence to its highest value. (The game may close
+    // within moments of a crash, so the breadcrumbs are read then, not when the Lab next looks.)
+    ID3D12Fence* f = nullptr; HANDLE e = CreateEventW(nullptr, FALSE, FALSE, nullptr); HANDLE w = nullptr;
+    if (e && SUCCEEDED(ID3D12Device_CreateFence(dev, 0, D3D12_FENCE_FLAG_NONE, IID_ID3D12Fence, (void**)&f)) && SUCCEEDED(ID3D12Fence_SetEventOnCompletion(f, UINT64_MAX, e)))
+        RegisterWaitForSingleObject(&w, e, [](void* of, BOOLEAN) { if (of == g_dev) CardLost(DXGI_ERROR_DEVICE_REMOVED); }, dev, INFINITE, WT_EXECUTEONLYONCE);
+    Log("card loss watch: %s", w ? "on" : "not set");
+}
+// The device whose picture goes to the screen is the one to watch: a game may first make one on each card of the PC to compare them.
+// (the earlier one is kept too: another thread may be asking it something right now)
+void DrawsWith(IUnknown* queue)
+{
+    ID3D12CommandQueue* q = nullptr; ID3D12Device* d = nullptr;
+    if (!queue || FAILED(IUnknown_QueryInterface(queue, IID_ID3D12CommandQueue, (void**)&q))) return;
+    if (SUCCEEDED(ID3D12CommandQueue_GetDevice(q, IID_ID3D12Device, (void**)&d)))
+    {
+        // (a member function's struct comes back through a pointer to it: called as it is, whichever way the header writes it)
+        auto card = [](ID3D12Device* x) { LUID l{}; typedef LUID*(STDMETHODCALLTYPE* Get)(ID3D12Device*, LUID*); ((Get)(*(void***)x)[offsetof(ID3D12DeviceVtbl, GetAdapterLuid) / sizeof(void*)])(x, &l); return ((uint64_t)(uint32_t)l.HighPart << 32) | l.LowPart; };
+        if (g_dev && card(d) != card(g_dev)) { Log("the game draws on another card than the first it asked: that one is watched"); WatchDevice(d); }
+        ID3D12Device_Release(d);
+    }
+    ID3D12CommandQueue_Release(q);
+}
+
 void HookDevice(ID3D12Device* dev)
 {
     PATCH(dev, ID3D12DeviceVtbl, CreateRenderTargetView, CreateRenderTargetView);
     PATCH(dev, ID3D12DeviceVtbl, CreateDepthStencilView, CreateDepthStencilView);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommandList, CreateCommandList);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommandQueue, CreateCommandQueue);
-    if (!g_dev)
-    {
-        g_dev = dev; ID3D12Device_AddRef(dev);   // (kept: the card's crash is read from it, and sizes asked of it)
-        // Told at once when the card is lost: a removed device completes every fence to its highest value. (The game may close
-        // within moments of a crash, so the breadcrumbs are read then, not when the Lab next looks.)
-        ID3D12Fence* f = nullptr; HANDLE e = CreateEventW(nullptr, FALSE, FALSE, nullptr); HANDLE w = nullptr;
-        if (e && SUCCEEDED(ID3D12Device_CreateFence(dev, 0, D3D12_FENCE_FLAG_NONE, IID_ID3D12Fence, (void**)&f)) && SUCCEEDED(ID3D12Fence_SetEventOnCompletion(f, UINT64_MAX, e)))
-            RegisterWaitForSingleObject(&w, e, [](void*, BOOLEAN) { CardLost(DXGI_ERROR_DEVICE_REMOVED); }, nullptr, INFINITE, WT_EXECUTEONLYONCE);
-        Log("card loss watch: %s", w ? "on" : "not set");
-    }
+    if (!g_dev) WatchDevice(dev);
     PATCH(dev, ID3D12DeviceVtbl, CreateGraphicsPipelineState, CreateGraphicsPipelineState);
     PATCH(dev, ID3D12DeviceVtbl, CreateComputePipelineState, CreateComputePipelineState);
     PATCH(dev, ID3D12DeviceVtbl, CreateCommittedResource, CreateCommittedResource);
@@ -1044,8 +961,17 @@ typedef HRESULT(WINAPI* CreateFactory1_t)(REFIID, void**);
 typedef HRESULT(WINAPI* CreateFactory2_t)(UINT, REFIID, void**);
 CreateDevice_t r_CreateDevice = nullptr; CreateFactory1_t r_CreateFactory1 = nullptr; CreateFactory2_t r_CreateFactory2 = nullptr;
 
+// Direct3D 12 is never loaded by the timer. As it loads, Windows reads from the program which version of it the program brings (its
+// D3D12SDKVersion). Visix chooses that in its own first lines and only then loads it: loaded before those, it asked for a version that isn't
+// there, and got no card (0x887E0003, 27 Dec 2026). So a program that hasn't loaded it yet does so itself, with its first call.
+void FindCreateDevice()
+{
+    if (r_CreateDevice) return;
+    if (HMODULE d3d12 = LoadLibraryW(L"d3d12.dll")) r_CreateDevice = (CreateDevice_t)GetProcAddress(d3d12, "D3D12CreateDevice");
+}
 HRESULT WINAPI I_D3D12CreateDevice(IUnknown* a, D3D_FEATURE_LEVEL fl, REFIID riid, void** out)
 {
+    FindCreateDevice(); if (!r_CreateDevice) return DXGI_ERROR_UNSUPPORTED;
     static bool once = false; if (!once) { once = true; TurnOnBreadcrumbs(GetModuleHandleW(L"d3d12.dll")); }
     HRESULT hr = r_CreateDevice(a, fl, riid, out);
     if (SUCCEEDED(hr) && out && *out)
@@ -1058,8 +984,8 @@ HRESULT WINAPI I_D3D12CreateDevice(IUnknown* a, D3D_FEATURE_LEVEL fl, REFIID rii
 HRESULT WINAPI I_CreateDXGIFactory1(REFIID riid, void** out) { HRESULT hr = r_CreateFactory1(riid, out); if (SUCCEEDED(hr) && out && *out) HookFactory(*out); return hr; }
 HRESULT WINAPI I_CreateDXGIFactory2(UINT flags, REFIID riid, void** out) { HRESULT hr = r_CreateFactory2(flags, riid, out); if (SUCCEEDED(hr) && out && *out) HookFactory(*out); return hr; }
 
-// Points `name` of `dll` in the program's import tables (plain and delay-loaded) at `to`.
-int PatchImport(HMODULE exe, const char* dll, const char* name, void* to)
+// Points `name` of `dll` in one module's import tables (plain and delay-loaded) at `to`.
+int PatchImportOf(HMODULE exe, const char* dll, const char* name, void* to)
 {
     auto* base = (uint8_t*)exe; auto* dos = (IMAGE_DOS_HEADER*)base; auto* nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
     int n = 0;
@@ -1084,6 +1010,23 @@ int PatchImport(HMODULE exe, const char* dll, const char* name, void* to)
         }
     return n;
 }
+// The program, and the libraries beside it that it names in its import table: Windows has loaded those by now. In Hustler and
+// what comes of it the program is the game's own, and the build's code, which opens the graphics card, is all in such a library.
+std::vector<HMODULE> OwnModules()
+{
+    HMODULE exe = GetModuleHandleW(nullptr); std::vector<HMODULE> all{ exe };
+    auto folder = [](HMODULE m) { wchar_t p[1024]; DWORD n = GetModuleFileNameW(m, p, 1024); std::wstring s(p, n < 1024 ? n : 0); auto cut = s.find_last_of(L"\\/"); return cut == std::wstring::npos ? std::wstring() : s.substr(0, cut); };
+    auto* base = (uint8_t*)exe; auto* nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew); auto& imp = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    std::wstring home = folder(exe); if (!imp.VirtualAddress || home.empty()) return all;
+    for (auto* d = (IMAGE_IMPORT_DESCRIPTOR*)(base + imp.VirtualAddress); d->Name; d++)
+    {
+        HMODULE m = GetModuleHandleA((char*)(base + d->Name));
+        if (m && std::find(all.begin(), all.end(), m) == all.end() && _wcsicmp(folder(m).c_str(), home.c_str()) == 0) all.push_back(m);
+    }
+    return all;
+}
+std::vector<HMODULE> g_own;
+int PatchImport(const char* dll, const char* name, void* to) { int n = 0; for (HMODULE m : g_own) n += PatchImportOf(m, dll, name, to); return n; }
 
 // ---- the block's thread: the level the Lab asks for, the sums four times a second, the read-back ----
 DWORD WINAPI Keep(void*)
@@ -1117,7 +1060,13 @@ DWORD WINAPI Keep(void*)
         if (now - lastLog >= 5000) { lastLog = now; Log("frames %llu, list resets %llu, timed %llu, run %llu, read back %llu", (unsigned long long)g_frame.load(), (unsigned long long)g_resets.load(), (unsigned long long)g_stampedLists.load(), (unsigned long long)g_executed.load(), (unsigned long long)g_landed.load()); }
         if (is == 0 || elapsed < PUBLISH_MS) continue;
         Sums s; { std::lock_guard<std::mutex> l(g_sumsLock); s = std::move(g_sums); g_sums = Sums(); } since = t;
-        double frames = (double)(s.presents ? s.presents : 1), timed = s.sampled ? (double)s.sampled : frames / SAMPLE_EVERY;   // (none timed among so few frames: the work read back is that of an earlier one)
+        if (!s.sampled && !s.works.empty())   // (the rest of an earlier frame's work: it goes with the next timed one)
+        {
+            std::lock_guard<std::mutex> l(g_sumsLock);
+            for (auto& [name, a] : s.works) { auto& to = g_sums.works[name]; to.ms += a.ms; to.n += a.n; to.longest = std::max(to.longest, a.longest); }
+            s.works.clear();
+        }
+        double timed = s.sampled ? (double)s.sampled : 1;
         std::vector<std::pair<std::string, Acc>> w(s.works.begin(), s.works.end());
         std::sort(w.begin(), w.end(), [](auto& a, auto& b) { return a.second.ms > b.second.ms; });
         if (w.size() > 512) w.resize(512);
@@ -1174,7 +1123,7 @@ DWORD WINAPI Keep(void*)
 void Start()
 {
     QueryPerformanceFrequency(&g_qpf);
-    wchar_t logPath[MAX_PATH]; if (GetEnvironmentVariableW(L"LTL_TIMER_LOG", logPath, MAX_PATH)) g_log = _wfopen(logPath, L"a");
+    wchar_t logPath[MAX_PATH]; if (DWORD n = GetEnvironmentVariableW(L"LTL_TIMER_LOG", logPath, MAX_PATH); n && n < MAX_PATH) g_log = _wfopen(logPath, L"a");
     DWORD pid = GetCurrentProcessId();
     wchar_t name[64]; swprintf(name, 64, L"Local\\LTL-timer-%lu", pid);
     HANDLE m = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, (DWORD)SIZE, name);
@@ -1183,25 +1132,25 @@ void Start()
     if (!g_block) { Log("no block view"); return; }
     memcpy(g_block, "LTLHOOK1", 8); uint32_t ver = 1; memcpy(g_block + 8, &ver, 4); memcpy(g_block + PID_AT, &pid, 4);
     const char* build = "card timer"; memcpy(g_block + BUILD_AT, build, strlen(build));
-    g_keyCopies = NameIdx("copies"); g_keyStart = NameIdx("(start)");
-    HMODULE exe = GetModuleHandleW(nullptr);
-    HMODULE d3d12 = LoadLibraryW(L"d3d12.dll"), dxgi = LoadLibraryW(L"dxgi.dll");
-    r_CreateDevice = (CreateDevice_t)GetProcAddress(d3d12, "D3D12CreateDevice");
+    g_keyCompute = NameIdx("compute"); g_keyCopies = NameIdx("copies"); g_keyRays = NameIdx("rays sent"); g_keyBuilds = NameIdx("ray tracing structure builds"); g_keyStart = NameIdx("(start)");
+    g_own = OwnModules();
+    HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll"), dxgi = LoadLibraryW(L"dxgi.dll");
+    if (d3d12) r_CreateDevice = (CreateDevice_t)GetProcAddress(d3d12, "D3D12CreateDevice");
     r_CreateFactory1 = (CreateFactory1_t)GetProcAddress(dxgi, "CreateDXGIFactory1");
     r_CreateFactory2 = (CreateFactory2_t)GetProcAddress(dxgi, "CreateDXGIFactory2");
-    int a = r_CreateDevice ? PatchImport(exe, "d3d12.dll", "D3D12CreateDevice", (void*)I_D3D12CreateDevice) : 0;
-    int b = r_CreateFactory1 ? PatchImport(exe, "dxgi.dll", "CreateDXGIFactory1", (void*)I_CreateDXGIFactory1) : 0;
-    int c = r_CreateFactory2 ? PatchImport(exe, "dxgi.dll", "CreateDXGIFactory2", (void*)I_CreateDXGIFactory2) : 0;
-    Log("card timer in pid %lu: imports patched: device %d, factory1 %d, factory2 %d", pid, a, b, c);
+    int a = PatchImport("d3d12.dll", "D3D12CreateDevice", (void*)I_D3D12CreateDevice);
+    int b = r_CreateFactory1 ? PatchImport("dxgi.dll", "CreateDXGIFactory1", (void*)I_CreateDXGIFactory1) : 0;
+    int c = r_CreateFactory2 ? PatchImport("dxgi.dll", "CreateDXGIFactory2", (void*)I_CreateDXGIFactory2) : 0;
+    Log("card timer in pid %lu: imports patched: device %d, factory1 %d, factory2 %d, in the program and %d of its own libraries%s", pid, a, b, c, (int)g_own.size() - 1, d3d12 ? "" : "; Direct3D 12 not loaded yet");
     g_startMs = NowMs();
     HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
     r_Wait1 = (Wait1_t)GetProcAddress(k32, "WaitForSingleObject"); r_Wait1Ex = (Wait1Ex_t)GetProcAddress(k32, "WaitForSingleObjectEx"); r_WaitN = (WaitN_t)GetProcAddress(k32, "WaitForMultipleObjects");
     int w = 0;
     for (const char* dll : { "kernel32.dll", "kernelbase.dll", "api-ms-win-core-synch-l1-1-0.dll", "api-ms-win-core-synch-l1-2-0.dll" })
     {
-        if (r_Wait1) w += PatchImport(exe, dll, "WaitForSingleObject", (void*)I_WaitForSingleObject);
-        if (r_Wait1Ex) w += PatchImport(exe, dll, "WaitForSingleObjectEx", (void*)I_WaitForSingleObjectEx);
-        if (r_WaitN) w += PatchImport(exe, dll, "WaitForMultipleObjects", (void*)I_WaitForMultipleObjects);
+        if (r_Wait1) w += PatchImport(dll, "WaitForSingleObject", (void*)I_WaitForSingleObject);
+        if (r_Wait1Ex) w += PatchImport(dll, "WaitForSingleObjectEx", (void*)I_WaitForSingleObjectEx);
+        if (r_WaitN) w += PatchImport(dll, "WaitForMultipleObjects", (void*)I_WaitForMultipleObjects);
     }
     Log("waits watched: %d imports", w);
     // A game that finds its card lost may close at once, before the Lab looks: its way out reads the crash first.
@@ -1209,8 +1158,8 @@ void Start()
     r_TerminateProcess = (TerminateProcess_t)GetProcAddress(k32, "TerminateProcess");
     int x = 0; for (const char* dll : { "kernel32.dll", "api-ms-win-core-processthreads-l1-1-0.dll" })
     {
-        if (r_ExitProcess) x += PatchImport(exe, dll, "ExitProcess", (void*)I_ExitProcess);
-        if (r_TerminateProcess) x += PatchImport(exe, dll, "TerminateProcess", (void*)I_TerminateProcess);
+        if (r_ExitProcess) x += PatchImport(dll, "ExitProcess", (void*)I_ExitProcess);
+        if (r_TerminateProcess) x += PatchImport(dll, "TerminateProcess", (void*)I_TerminateProcess);
     }
     Log("way out watched: %d imports", x);
     CloseHandle(CreateThread(nullptr, 0, Keep, nullptr, 0, nullptr));
