@@ -49,6 +49,26 @@ namespace Ltl
             var bytes = Bytes(b, new PixelRect(x, y, width, height)); var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
             try { return new Bitmap(b.Format.Value, b.AlphaFormat ?? AlphaFormat.Opaque, pin.AddrOfPinnedObject(), new PixelSize(width, height), b.Dpi, width * 4); } finally { pin.Free(); }
         }
+        // A picture from such pixels, this many a row.
+        public static BitmapSource Of(int[] px, int width)
+        {
+            // (whole: the top byte is drawn as how see-through a pixel is, also in a picture called opaque: it came out white)
+            px = Array.ConvertAll(px, p => p | unchecked((int)0xFF000000)); var pin = GCHandle.Alloc(px, GCHandleType.Pinned);
+            try { return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Opaque, pin.AddrOfPinnedObject(), new PixelSize(width, px.Length / width), new Vector(96, 96), width * 4); } finally { pin.Free(); }
+        }
+        // A picture that changes: put its pixels in again, from column `from` up to `to` only. on: where it is shown (told to draw it again).
+        public sealed class Live
+        {
+            readonly WriteableBitmap b; public BitmapSource Source => b;
+            public Live(int width, int height) { b = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque); }
+            public void Put(int[] px, int from, int to, Image on = null)
+            {
+                int w = b.PixelSize.Width; if (to <= from) return; var row = new int[to - from];
+                // (whole: the top byte is drawn as how see-through a pixel is, also in a picture called opaque)
+                using (var f = b.Lock()) for (int y = 0; y < b.PixelSize.Height; y++) { for (int x = 0; x < row.Length; x++) row[x] = px[y * w + from + x] | unchecked((int)0xFF000000); Marshal.Copy(row, 0, f.Address + y * f.RowBytes + from * 4, row.Length); }
+                on?.InvalidateVisual();
+            }
+        }
         // What an element looks like now, at this scale, on a colour (null: see-through).
         public static BitmapSource Snapshot(FrameworkElement e, double scale, Color? behind)
         {
@@ -62,10 +82,6 @@ namespace Ltl
         public static void SavePng(BitmapSource b, string file) { using var s = File.Create(file); b.Save(s, new PngBitmapEncoderOptions()); }
 
         // ---------------- shapes and text ----------------
-        public static Geometry Dots(IEnumerable<Point> at, double radius)
-        {
-            var g = new GeometryGroup { FillRule = FillRule.NonZero }; foreach (var p in at) g.Children.Add(new EllipseGeometry(new Rect(p.X - radius, p.Y - radius, radius * 2, radius * 2))); return g;
-        }
         public static Geometry Rounded(double width, double height, double radius) => new RectangleGeometry(new Rect(0, 0, width, height), radius, radius);
         // A sheet of this size with a rounded opening in it.
         public static Geometry WithOpening(double width, double height, Rect opening, double radius)

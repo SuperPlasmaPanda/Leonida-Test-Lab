@@ -20,7 +20,7 @@ namespace Ltl
     static class Stats
     {
         public const int MaxPerDay = 200, Batch = 50;
-        public static bool On => Lab.Get("ShareStats", "0") == "1";
+        public static bool On => !Report.Preview && Lab.Get("ShareStats", "0") == "1";
         static string Dir => Lab.R("stats");
         public static string Outbox => Path.Combine(Dir, "outbox");
         public static string SentLog => Path.Combine(Dir, "sent.jsonl");
@@ -37,7 +37,7 @@ namespace Ltl
             {
                 var kv = (l ?? "").Split(new[] { '=' }, 2); if (kv.Length != 2) continue;
                 string k = kv[0].Trim(), v = kv[1].Trim();
-                if (knob.IsMatch(k) && Regex.IsMatch(k, @"^[A-Za-z0-9_]{1,40}$") && Regex.IsMatch(v, @"^[\w.+-]{1,16}$") && o.Count < 20) o["set " + k] = v;
+                if (knob.IsMatch(k) && !Community.IsPrivate(k) && Regex.IsMatch(k, @"^[A-Za-z0-9_]{1,40}$") && Regex.IsMatch(v, @"^[\w.+-]{1,16}$") && o.Count < 20) o["set " + k] = v;
             }
             return o;
         }
@@ -65,7 +65,7 @@ namespace Ltl
         // ---------------- events ----------------
         public static Dictionary<string, object> Make(string kind, string build, Dictionary<string, object> data)
         {
-            if (pc == null) { var h = new Dictionary<string, object>(); try { h = Os.Pc.Hardware(); } catch { } pc = h; }
+            if (pc == null) { var h = new Dictionary<string, object>(); try { h = Os.Pc.Hardware(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } pc = h; }
             string hw(string k) => pc.TryGetValue(k, out var v) && v != null ? Convert.ToString(v) : "";
             var p = U.Pretty(build ?? "");
             var e = new Dictionary<string, object>
@@ -76,7 +76,8 @@ namespace Ltl
                 ["cpu"] = hw("cpu"), ["cpu_threads"] = pc.TryGetValue("cpu_threads", out var ct) ? ct : null, ["ram_gb"] = pc.TryGetValue("ram_gb", out var rg) ? rg : null,
                 ["data"] = (data ?? new Dictionary<string, object>()).Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value is string s ? (object)BugReport.Scrub(s) : kv.Value),
             };
-            foreach (var k in new[] { "build_name", "build_version", "gpu", "cpu", "driver" }) e[k] = BugReport.Scrub((string)e[k]);
+            foreach (var k in new[] { "build_name", "gpu", "cpu", "driver" }) e[k] = BugReport.Scrub((string)e[k]);
+            e["build_version"] = BugReport.ScrubVersion((string)e["build_version"]);
             return e;
         }
         public static void Add(string kind, string build, Dictionary<string, object> data)
@@ -98,8 +99,8 @@ namespace Ltl
             if (!On) return;
             try
             {
-                Crashed("run", runDir, label, build);
-                if (rejection != null) Problem("run not counted", rejection, build);
+                var asked = BugReport.AskedOf(label ?? ""); Crashed("run", runDir, label, build, asked);
+                if (rejection != null) Problem("run not counted", BugReport.Without(asked, new[] { rejection }).First(), build);
                 var hk = HookRecord.Load(label ?? ""); if (hk == null) return;
                 var d = StutterCauses((Json.At(hk, "events") as List<object> ?? new List<object>()).Select(x => Json.S(x, "text")));
                 d["seconds"] = Json.N(hk, "seconds");
@@ -123,16 +124,16 @@ namespace Ltl
                 d["seconds"] = secs; d["end"] = PlayRecord.NormalEnd(code) ? "normal" : "crash";
                 if (check != null) d["settings applied"] = check.Ok == null ? "unknown" : check.Ok == true ? "yes" : "no";
                 Add("play", build, d);
-                Crashed("play", dir, null, build);
+                Crashed("play", dir, null, build, settings);
             }
             catch (Exception ex) { Diagnostics.Log("stats", ex, build); }
         }
-        static void Crashed(string where, string dir, string label, string build)
+        static void Crashed(string where, string dir, string label, string build, IEnumerable<string> asked)
         {
             var f = Path.Combine(dir ?? "", "crash.txt"); var gpu = label == null ? null : Lab.R(label + "-gpu-crash.txt");
             bool game = File.Exists(f) && BugReport.Worth(U.Lines(f)), card = gpu != null && File.Exists(gpu);
             if (!game && !card) return;
-            var d = new Dictionary<string, object> { ["where"] = where, ["cause"] = game ? Same(Regex.Replace(BugReport.CrashCause(U.Lines(f)), @"\(.*", "")) : "" };
+            var d = new Dictionary<string, object> { ["where"] = where, ["cause"] = game ? Same(Regex.Replace(BugReport.CrashCause(BugReport.Without(asked, U.Lines(f)).ToArray()), @"\(.*", "")) : "" };
             if (card) d["card crash"] = Same(U.Lines(gpu).FirstOrDefault(l => l.Trim() != "") ?? "yes");
             Add("crash", build, d);
         }
@@ -162,7 +163,7 @@ namespace Ltl
                     var files = Directory.GetFiles(Outbox, "*.json").OrderBy(x => x).Take(Math.Min(Batch, room)).ToList();
                     if (files.Count == 0) return 0;
                     var events = Events(files);
-                    if (events.Count == 0) { foreach (var f in files) try { File.Delete(f); } catch { } return 0; }
+                    if (events.Count == 0) { foreach (var f in files) try { File.Delete(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return 0; }
                     var body = Encoding.UTF8.GetBytes(Json.Write(new Dictionary<string, object> { ["schema"] = 1, ["events"] = events }));
                     var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                     bool refused = false;
@@ -170,12 +171,12 @@ namespace Ltl
                     catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode == 400) { refused = true; }   // (refused for good: not tried again)
                     var day = DateTime.Now.ToString("yyyy-MM-dd");
                     File.AppendAllLines(SentLog, events.Select(e => Json.Write(new Dictionary<string, object> { ["sent"] = day + (refused ? " refused" : ""), ["event"] = e }, false)));
-                    foreach (var f in files) try { File.Delete(f); } catch { }
+                    foreach (var f in files) try { File.Delete(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     n = files.Count;
                     var all = U.Lines(SentLog); if (all.Length > 2000) File.WriteAllLines(SentLog, all.Skip(all.Length - 1000));
                 }
             }
-            catch (Exception e) { try { U.Log(Path.Combine(Dir, "stats-log.txt"), $"{DateTime.Now:s} not sent (kept): {e.Message}"); } catch { } }
+            catch (Exception e) { try { U.Log(Path.Combine(Dir, "stats-log.txt"), $"{DateTime.Now:s} not sent (kept): {e.Message}"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             return n;
         }
         // A sample event, for "What's in them".

@@ -12,7 +12,8 @@ namespace Ltl
     sealed class WaylandStandIn : IDisposable
     {
         readonly Socket door = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified); readonly (string What, uint Version)[] offers;
-        public readonly string File = Path.Combine(Path.GetTempPath(), "ltl-desk-" + Guid.NewGuid().ToString("N").Substring(0, 8)); public volatile string Wrong; public volatile int Open;
+        public readonly string File = Path.Combine(Path.GetTempPath(), "ltl-desk-" + Guid.NewGuid().ToString("N").Substring(0, 8)); public volatile string Wrong; public volatile bool KeepsOn;   // (KeepsOn: a program keeps the screen on)
+        public volatile int Open;
         public WaylandStandIn(params (string What, uint Version)[] offers)
         {
             this.offers = offers; door.Bind(new UnixDomainSocketEndPoint(File)); door.Listen();
@@ -29,7 +30,7 @@ namespace Ltl
                 if (id == 1 && op == 0) { var done = r.U(); if (!New(done, "callback")) return; Say(done, 0, 0u); }
                 else if (id == 1) { var list = r.U(); if (!New(list, "registry")) return; for (int i = 0; i < offers.Length; i++) Say(list, 0, (uint)i + 1, offers[i].What, offers[i].Version); }
                 else if (kind == "registry") { r.U(); var what = r.S(); r.U(); if (!New(r.U(), what)) return; }
-                else if (kind == "ext_idle_notifier_v1" && op > 0) { var idle = r.U(); if (!New(idle, "idle")) return; Say(idle, 0); }   // (nobody has used the PC for a while)
+                else if (kind == "ext_idle_notifier_v1" && op > 0) { var idle = r.U(); if (!New(idle, "idle")) return; if (op == 2 || !KeepsOn) Say(idle, 0); }   // (nobody has used the PC for a while)
             }
         }
         public void Dispose() { door.Dispose(); System.IO.File.Delete(File); }

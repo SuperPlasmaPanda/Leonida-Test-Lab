@@ -9,13 +9,14 @@
 // maker, so every page reads one file:
 //   NVIDIA: nvidia-smi itself, told which card (its PCI bus id).
 //   AMD:    AMD's display library (atiadlxx.dll, part of every AMD driver): board or chip power in watts, temperatures,
-//           clocks, fan, activity and why the card held its clock back; for older cards its Overdrive 5/6 calls.
+//           clocks, fan, activity and why the card held its clock back, from the driver's own log; for older cards its
+//           Overdrive 5/6 calls. Which sensor is which: AmdCard.cs.
 //   Intel:  Intel's Graphics Control Library (ControlLib.dll, part of every Intel Arc / Iris Xe driver): chip or board
 //           power in watts (from its energy counters), temperatures, clocks, fan, activity and why the card held its clock back.
 //   Any:    Windows' graphics kernel (temperature, fan, clocks, power as a share of the card's limit) and its counters
 //           (how busy the 3D engine is, memory in use), for a card whose maker gives nothing more.
 // Power is not the same thing on every card: "board" (the whole card, as nvidia-smi and newer AMD cards give it), "chip"
-// (the graphics chip alone, older AMD cards: less than board power) or "share" (a percent of the card's limit). Each run
+// (the graphics chip alone, older AMD cards: less than board power), "processor" (graphics and CPU in one) or "share" (a percent of the card's limit). Each run
 // records which (power.kind), and fps per watt is only compared between runs whose power is of the same kind.
 using System;
 using System.Collections.Generic;
@@ -37,7 +38,7 @@ namespace Ltl
         static List<Card> cards; static DateTime cardsAt;
         public static List<Card> Cards()
         {
-            if (cards != null && (DateTime.UtcNow - cardsAt).TotalMinutes < 5) return cards;
+            var known = cards; if (known != null && (DateTime.UtcNow - cardsAt).TotalMinutes < 5) return known;
             var list = new List<Card>();
             try
             {
@@ -52,7 +53,7 @@ namespace Ltl
                     list.Add(c);
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // (an entry Windows gives without a bus, of the same kind as exactly one card with a bus, is that card again)
             foreach (var c in list.Where(x => x.Bus < 0 && x.VendorId != 0).ToList())
             {
@@ -72,16 +73,18 @@ namespace Ltl
                     var m = wmi.Where(w => w["pnp"].IndexOf(ids, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                     if (m.Count > 1) m = m.Where(w => BusOf(w["pnp"]) == c.Bus).DefaultIfEmpty(m[0]).ToList();
                     var w0 = m.FirstOrDefault(); if (w0 == null) continue;
-                    c.Name = w0["name"]; c.Pnp = w0["pnp"]; c.Driver = w0["drv"];
+                    c.Name = AmdCard.Name(w0["name"]); c.Pnp = w0["pnp"]; c.Driver = w0["drv"];
                 }
+                // (the entry its device names; without one, any of its kind: an older driver's entry can be left beside it)
+                var own = list.ToDictionary(c => c, c => DriverKey(c.Pnp));
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
-                    foreach (var sk in k?.GetSubKeyNames() ?? new string[0])
+                    foreach (var sk in (k?.GetSubKeyNames() ?? new string[0]).Where(n => n.All(char.IsAsciiDigit)))   // (0000, 0001...: a card each; "Properties" beside them is closed to everyone)
                         try
                         {
                             using (var s = k.OpenSubKey(sk))
                             {
                                 var id = s?.GetValue("MatchingDeviceId") as string; if (id == null) continue;
-                                foreach (var c in list.Where(x => id.IndexOf($"ven_{x.VendorId:x4}&dev_{x.DeviceId:x4}", StringComparison.OrdinalIgnoreCase) >= 0))
+                                foreach (var c in list.Where(x => own[x] != null ? own[x] == sk : id.IndexOf($"ven_{x.VendorId:x4}&dev_{x.DeviceId:x4}", StringComparison.OrdinalIgnoreCase) >= 0))
                                 {
                                     var mb = CardFacts.Bytes(s.GetValue("HardwareInformation.qwMemorySize")) ?? CardFacts.Bytes(s.GetValue("HardwareInformation.MemorySize"));
                                     if (mb > 0) c.VramMb = mb.Value / 1048576;
@@ -89,31 +92,46 @@ namespace Ltl
                                 }
                             }
                         }
-                        catch { }
+                        catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             foreach (var c in list)
             {
                 if (c.Name == "") c.Name = c.Software ? "Microsoft Basic Render Driver" : $"{c.Vendor} card {c.VendorId:X4}:{c.DeviceId:X4}";
                 if (c.DriverShown == "") c.DriverShown = c.Vendor == "nvidia" ? (CardFacts.NvVersion(c.Driver) ?? c.Driver) : c.Driver;
                 if (Regex.IsMatch(c.Name, "Basic Render|Basic Display|Virtual|Parsec|Remote|Meta|Mirror|IddCx", RegexOptions.IgnoreCase)) c.Software = true;
+                if (c.Vendor == "amd" && !c.Software) c.Integrated = Adl.Integrated(c.Bus);
             }
             cardsAt = DateTime.UtcNow; return cards = list;
         }
+        static string DriverKey(string pnp)
+        {
+            try { if (pnp == "") return null; using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + pnp)) { var m = Regex.Match(k?.GetValue("Driver") as string ?? "", @"\\(\d{4})$"); return m.Success ? m.Groups[1].Value : null; } }
+            catch { return null; }
+        }
         static int BusOf(string pnp)
         {
-            try { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + pnp)) { var m = Regex.Match(k?.GetValue("LocationInformation") as string ?? "", @"bus (\d+)"); return m.Success ? int.Parse(m.Groups[1].Value) : -1; } }
+            try { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + pnp)) { var at = k?.GetValue("LocationInformation") as string ?? ""; var m = Regex.Match(at, @"\((\d+),\d+,\d+\)\s*$"); if (!m.Success) m = Regex.Match(at, @"bus (\d+)"); return m.Success ? int.Parse(m.Groups[1].Value) : -1; } }
             catch { return -1; }
+        }
+        // A card gets a new LUID when its driver is updated or switched off and on: who still holds the card reads it by the new one.
+        static long foundAt;
+        static void FindAgain(Card c)
+        {
+            if (Environment.TickCount64 - foundAt < 5000) return; foundAt = Environment.TickCount64;
+            var same = Kmt.Adapters().Where(a => a.Bus >= 0 && a.Bus == c.Bus && a.Vendor == c.VendorId && a.Device == c.DeviceId).Select(a => a.Luid).ToList(); if (same.Count == 0 || same.Contains(c.Luid)) return;
+            c.Luid = same[0]; c.Luids = same; cards = null; CardNotes.Say($"{c.Name}: its driver was started anew while the Lab was open");
         }
         public static Card ByLuid(string luid) => Cards().FirstOrDefault(c => c.Luids.Any(l => string.Equals(l, luid, StringComparison.OrdinalIgnoreCase)));
 
         // The card games draw on before one has run: the one the last run drew on; else the real card with the most memory
+        // (one inside the processor comes last: some PCs lend it more memory than a small card has)
         // (what Windows gives a game that does not ask for a card).
         public static Card Main()
         {
             var real = Cards().Where(c => !c.Software).ToList();
             var last = Lab.Get("GameCard", ""); var byLast = real.FirstOrDefault(c => c.Pnp != "" && c.Pnp == last);
-            return byLast ?? real.OrderByDescending(c => c.VramMb).FirstOrDefault() ?? Cards().FirstOrDefault();
+            return byLast ?? real.OrderBy(c => c.Integrated).ThenByDescending(c => c.VramMb).FirstOrDefault() ?? Cards().FirstOrDefault();
         }
 
         // The card a running game draws on: where its memory for graphics is. (its own and the PC's together: a chip in the CPU
@@ -121,28 +139,22 @@ namespace Ltl
         public static Card GameCard(int pid)
         {
             var tag = $"pid_{pid}_"; var by = new Dictionary<string, double>();
-            try
-            {
-                var cat = new PerformanceCounterCategory("GPU Process Memory");
-                foreach (var n in cat.GetInstanceNames().Where(n => n.StartsWith(tag)))
-                    foreach (var kind in new[] { "Dedicated Usage", "Shared Usage" })
-                        try { using (var c = new PerformanceCounter("GPU Process Memory", kind, n, true)) { var l = LuidIn(n); if (l != null) by[l] = (by.TryGetValue(l, out var v) ? v : 0) + c.RawValue; } } catch { }
-            }
-            catch { }
+            foreach (var k in GpuCounters.Memory(n => n.StartsWith(tag))) { var l = LuidIn(k.Key); if (l != null) by[l] = (by.TryGetValue(l, out var v) ? v : 0) + k.Value.Dedicated + k.Value.Shared; }
             var best = by.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).Select(kv => ByLuid(kv.Key)).FirstOrDefault(c => c != null);
-            if (best != null) { try { Lab.Set("GameCard", best.Pnp); } catch { } return best; }
+            if (best != null) { try { Lab.Set("GameCard", best.Pnp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return best; }
             return Main();
         }
         internal static string LuidIn(string instance) { var m = Regex.Match(instance ?? "", @"luid_(0x[0-9a-fA-F]{8}_0x[0-9a-fA-F]{8})"); return m.Success ? m.Groups[1].Value : null; }
 
         // ---------------- readings ----------------
-        public static CardReading Read(Card c, Dictionary<string, PerformanceCounter> keep = null)
+        public static CardReading Read(Card c, GpuEngines keep = null)
         {
             var r = new CardReading();
             if (c == null) return r;
             try
             {
-                var p = Kmt.Perf(c.Luid);
+                var p = Kmt.Perf(c.Luid); if (p == null && !c.Software) { FindAgain(c); p = Kmt.Perf(c.Luid); }
+                if (p == null && !c.Software) CardNotes.Say($"{c.Name}: Windows' graphics kernel gives no readings");
                 if (p != null)
                 {
                     if (p.Temp > 0) r.Temp = p.Temp; if (p.FanRpm > 0) r.FanRpm = p.FanRpm;
@@ -150,25 +162,21 @@ namespace Ltl
                     r.CoreMhz = p.CoreMhz; r.MemMhz = p.MemMhz; if (p.MilliVolts > 0) r.Volts = p.MilliVolts / 1000.0;
                 }
             }
-            catch { }
-            if (c.Vendor == "amd") try { Adl.Read(c, r); } catch { }
-            if (c.Vendor == "intel") try { Igcl.Read(c, r); } catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            if (c.Vendor == "amd") try { Adl.Read(c, r); if (Adl.Refused(c.Bus) is string no) CardNotes.Say($"{c.Name}: {no}"); } catch (Exception skipped) { CardNotes.Say($"{c.Name}: AMD's display library: {skipped.GetType().Name}: {skipped.Message}"); Diagnostics.Skipped(skipped); }
+            if (c.Vendor == "intel") try { Igcl.Read(c, r); if (Igcl.Problem != null) CardNotes.Say($"{c.Name}: {Igcl.Problem}"); } catch (Exception skipped) { CardNotes.Say($"{c.Name}: Intel's library: {skipped.GetType().Name}: {skipped.Message}"); Diagnostics.Skipped(skipped); }
+            AmdCard.OnlyPossible(r, what => CardNotes.Say($"{c.Name}: an impossible {what} was left out"));
             // how busy its 3D engine is (every process), and its memory in use: Windows' counters for this card
             if (keep != null)
                 try
                 {
-                    foreach (var n in Instances("GPU Engine")) if (n.EndsWith("engtype_3D") && c.Luids.Any(l => n.Contains(l)) && !keep.ContainsKey(n)) try { var pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", n, true); pc.NextValue(); keep[n] = pc; } catch { }
-                    foreach (var n in Instances("GPU Adapter Memory")) if (c.Luids.Any(l => n.Contains(l)) && !keep.ContainsKey("mem:" + n)) try { keep["mem:" + n] = new PerformanceCounter("GPU Adapter Memory", "Dedicated Usage", n, true); } catch { }
-                    double busy = 0, mem = 0; bool anyB = false, anyM = false;
-                    foreach (var kv in keep.ToList())
-                        try { if (kv.Key.StartsWith("mem:")) { mem += kv.Value.RawValue; anyM = true; } else { busy += kv.Value.NextValue(); anyB = true; } } catch { keep.Remove(kv.Key); }
-                    if (r.Busy == null && anyB) r.Busy = Math.Min(100, busy);
-                    if (anyM) r.MemUsedMb = mem / 1048576;
+                    if (r.Busy == null) { var busy = keep.Read(n => n.EndsWith("engtype_3D") && c.Luids.Any(l => n.Contains(l))); if (busy.Count > 0) r.Busy = Math.Min(100, busy.Sum(k => k.Value)); }
+                    var mem = GpuCounters.Bytes("GPU Adapter Memory", "Dedicated Usage", n => c.Luids.Any(l => n.Contains(l))); if (mem.Count > 0) r.MemUsedMb = mem.Values.Sum() / 1048576.0;
+                    CardNotes.Missing(c, r);
                 }
-                catch { }
+                catch (Exception skipped) { CardNotes.Say($"{c.Name}: Windows' counters: {skipped.Message}"); Diagnostics.Skipped(skipped); }
             return r;
         }
-        static string[] Instances(string cat) { try { return new PerformanceCounterCategory(cat).GetInstanceNames(); } catch { return new string[0]; } }
 
         // Readings of one card once a second (or every ms) into a file of the columns above, until stop or seconds.
         public static Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop)
@@ -177,7 +185,7 @@ namespace Ltl
             {
                 try
                 {
-                    var keep = new Dictionary<string, PerformanceCounter>(); Read(c, keep);
+                    var keep = new GpuEngines(); Read(c, keep);
                     using (var w = new StreamWriter(file, false, new UTF8Encoding(false)) { AutoFlush = true })
                     {
                         w.WriteLine(CardFacts.Columns);
@@ -189,7 +197,7 @@ namespace Ltl
                         }
                     }
                 }
-                catch (Exception e) { try { File.AppendAllText(Path.ChangeExtension(file, ".err"), DateTime.Now.ToString("s") + " " + e + "\r\n"); } catch { } }   // (beside the readings, as nvidia-smi's errors are)
+                catch (Exception e) { try { File.AppendAllText(Path.ChangeExtension(file, ".err"), DateTime.Now.ToString("s") + " " + e + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (beside the readings, as nvidia-smi's errors are)
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start(); return t;
         }
@@ -270,6 +278,13 @@ namespace Ltl
             delegate IntPtr Malloc(int size);
             static readonly Malloc alloc = n => Marshal.AllocCoTaskMem(n);   // (kept: the library calls it later)
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Main_Control_Create(Malloc cb, int connectedOnly, out IntPtr ctx);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Main_Control_Destroy(IntPtr ctx);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Adapter_ASICFamilyType_Get(IntPtr ctx, int adapter, out int types, out int valid);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Device_PMLog_Device_Create(IntPtr ctx, int adapter, out uint device);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Device_PMLog_Device_Destroy(IntPtr ctx, uint device);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Adapter_PMLog_Support_Get(IntPtr ctx, int adapter, IntPtr info);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Adapter_PMLog_Start(IntPtr ctx, int adapter, IntPtr ask, IntPtr got, uint device);
+            [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Adapter_PMLog_Stop(IntPtr ctx, int adapter, uint device);
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Adapter_NumberOfAdapters_Get(IntPtr ctx, out int n);
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Adapter_AdapterInfo_Get(IntPtr ctx, IntPtr info, int size);
             [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)] static extern int ADL2_Overdrive_Caps(IntPtr ctx, int adapter, out int supported, out int enabled, out int version);
@@ -289,47 +304,84 @@ namespace Ltl
             [StructLayout(LayoutKind.Sequential)] struct Fan { public int Size, SpeedType, Speed, Flags; }
             const int InfoSize = 1572, PmSensors = 256;   // (AdapterInfo: 4 ints, 6 strings of 256, 4 ints and 2 at the start)
 
-            static IntPtr ctx; static bool tried; static readonly object gate = new object();
-            static readonly Dictionary<int, int> byBus = new Dictionary<int, int>(); static readonly Dictionary<int, int> odVersion = new Dictionary<int, int>();
+            static IntPtr ctx; static readonly object gate = new object(); static long askAgain; static int pause;
+            static readonly Dictionary<int, int> byBus = new Dictionary<int, int>(); static readonly Dictionary<int, int> odVersion = new Dictionary<int, int>(); static readonly Dictionary<int, bool> inside = new Dictionary<int, bool>();
             public static string Problem;   // (why AMD's library could not be used, for the run's events)
-            public static readonly Dictionary<int, string> Diag = new Dictionary<int, string>();   // (per PCI bus: Overdrive version and supported PMLog sensor ids)
-            static bool Ready()
+            public static readonly Dictionary<int, string> Diag = new Dictionary<int, string>();   // (per PCI bus: Overdrive version, and what each of its two ways to ask gave)
+            // What it refused for this card; null: it answers. (its sensors' values are not kept: they change every time)
+            internal static string Refused(int bus) { lock (gate) return Problem ?? (Diag.TryGetValue(bus, out var d) && (d.Contains("_rc=") || d.Contains("not in ADL") || d == "od=0") ? "AMD's display library: " + Regex.Replace(d, @"=\[[^\]]*\]", "=answers") : null); }
+            // Ready to ask about this card. Asked again after a while when it is not: a driver that is being updated or restarted comes back.
+            static bool Ready(int bus)
             {
-                if (tried) return ctx != IntPtr.Zero; tried = true;
+                if (ctx != IntPtr.Zero && byBus.ContainsKey(bus)) return true;
+                if (Environment.TickCount64 < askAgain) return false;
+                pause = Math.Min(60000, Math.Max(2000, pause * 2)); askAgain = Environment.TickCount64 + pause;
+                Leave(); Problem = null;
                 try
                 {
                     if (ADL2_Main_Control_Create(alloc, 0, out ctx) != 0) { ctx = IntPtr.Zero; Problem = "AMD's display library did not start"; return false; }
-                    if (ADL2_Adapter_NumberOfAdapters_Get(ctx, out int n) != 0 || n <= 0) return true;
+                    if (ADL2_Adapter_NumberOfAdapters_Get(ctx, out int n) != 0 || n <= 0) return false;
                     var buf = Marshal.AllocHGlobal(InfoSize * n);
                     try
                     {
                         for (int i = 0; i < InfoSize * n; i += 4) Marshal.WriteInt32(buf, i, 0);
                         for (int i = 0; i < n; i++) Marshal.WriteInt32(buf, i * InfoSize, InfoSize);
-                        if (ADL2_Adapter_AdapterInfo_Get(ctx, buf, InfoSize * n) != 0) return true;
-                        for (int i = 0; i < n; i++)
-                        {
-                            var at = buf + i * InfoSize; int index = Marshal.ReadInt32(at, 4), bus = Marshal.ReadInt32(at, 8 + 256);
-                            if (!byBus.ContainsKey(bus)) byBus[bus] = index;
-                        }
+                        if (ADL2_Adapter_AdapterInfo_Get(ctx, buf, InfoSize * n) != 0) return false;
+                        // (a card has several entries, some left from before: one that is present counts first)
+                        foreach (var present in new[] { true, false })
+                            for (int i = 0; i < n; i++)
+                            {
+                                var at = buf + i * InfoSize; int index = Marshal.ReadInt32(at, 4), on = Marshal.ReadInt32(at, 8 + 256);
+                                if (Marshal.ReadInt32(at, 792) != 0 == present && !byBus.ContainsKey(on)) byBus[on] = index;
+                            }
                     }
                     finally { Marshal.FreeHGlobal(buf); }
-                    return true;
+                    return byBus.ContainsKey(bus);
                 }
                 catch (DllNotFoundException) { ctx = IntPtr.Zero; Problem = "AMD's display library (atiadlxx.dll) is not on this PC"; return false; }
-                catch (Exception e) { ctx = IntPtr.Zero; Problem = "AMD's display library: " + e.Message; return false; }
+                catch (Exception e) { Problem = "AMD's display library: " + e.Message; return false; }
             }
+            static void Leave()
+            {
+                foreach (var l in logs.Values) Stop(l); logs.Clear(); byBus.Clear(); odVersion.Clear();
+                if (ctx != IntPtr.Zero) try { ADL2_Main_Control_Destroy(ctx); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                ctx = IntPtr.Zero;
+            }
+            // Graphics inside the processor? (kept once told)
+            public static bool Integrated(int bus)
+            {
+                lock (gate)
+                {
+                    if (inside.TryGetValue(bus, out var known)) return known;
+                    try { if (Ready(bus) && ADL2_Adapter_ASICFamilyType_Get(ctx, byBus[bus], out int types, out int valid) == 0) return inside[bus] = (types & valid & 0x22) != 0; }   // (ADL_ASIC_INTEGRATED, ADL_ASIC_FUSION)
+                    catch (EntryPointNotFoundException) { }
+                    return false;
+                }
+            }
+            static int silent;
             public static void Read(Card c, CardReading r)
             {
                 lock (gate)
                 {
-                    if (!Ready() || !byBus.TryGetValue(c.Bus, out int a)) { Diag[c.Bus] = Problem ?? $"bus {c.Bus} not in ADL ({string.Join(",", byBus.Keys)})"; return; }
+                    if (!Ready(c.Bus)) { Diag[c.Bus] = Problem ?? (ctx == IntPtr.Zero ? "opened anew soon" : $"bus {c.Bus} not in ADL ({string.Join(",", byBus.Keys)})"); return; }
+                    var of = new CardReading { Temp = r.Temp, CoreMhz = r.CoreMhz, MemMhz = r.MemMhz, FanRpm = r.FanRpm, Volts = r.Volts, PowerShare = r.PowerShare, PowerKind = r.PowerKind };
+                    try { Ask(c, r); } catch (EntryPointNotFoundException e) { Diag[c.Bus] += " " + e.Message; }   // (a call that a driver no longer has)
+                    // (nothing new three times: the driver went away under it, so it is opened anew)
+                    bool said = r.PowerW != null || r.Busy != null || r.FanPct != null || r.Temp != of.Temp || r.CoreMhz != of.CoreMhz; silent = said ? 0 : silent + 1;
+                    if (said) pause = 0; else if (silent >= 3) { silent = 0; Leave(); }
+                }
+            }
+            static void Ask(Card c, CardReading r)
+            {
+                {
+                    int a = byBus[c.Bus];
                     if (!odVersion.TryGetValue(a, out int ver)) { if (ADL2_Overdrive_Caps(ctx, a, out _, out _, out ver) == 0) odVersion[a] = ver; else ver = 0; }   // (kept only once it was told: asked while the driver restarts it fails, and a new card read as an old one gives nothing)
                     Diag[c.Bus] = $"od={ver}";
-                    // Overdrive 8 and later (Vega and newer, every card since 2017): one call gives every sensor
-                    if (ver >= 8 && PmLog(a, c.Bus, r)) return;
+                    // Overdrive 8 and later (Vega and newer, every card since 2017), and chips in processors that name no version
+                    if ((ver >= 8 || ver == 0) && PmLog(a, ver, c, r)) return;
                     // OverdriveN (version 7: Polaris RX 400/500 and Vega 56/64), as AMD's OverdriveN sample reads it: clocks in
                     // units of 10 kHz, temperature in thousandths of a degree (type 1: the core), fan in percent or RPM
-                    if (ver == 7 && OverdriveN(a, r)) { ChipPower(a, r); return; }
+                    if (ver == 7 && OverdriveN(a, r)) { ChipPower(a, c, r); return; }
                     // Overdrive 5 and 6 (older cards): temperature, clocks, activity, fan; power where the card gives it
                     var t = new Temperature { Size = 8 }; if (ADL2_Overdrive5_Temperature_Get(ctx, a, 0, ref t) == 0 && t.MilliC > 0) r.Temp = t.MilliC / 1000.0;
                     var act = new Activity { Size = Marshal.SizeOf(typeof(Activity)) };
@@ -339,13 +391,13 @@ namespace Ltl
                         r.Busy = act.ActivityPercent; if (act.Vddc > 0) r.Volts = act.Vddc / 1000.0;
                     }
                     var f = new Fan { Size = 16, SpeedType = 1 }; if (ADL2_Overdrive5_FanSpeed_Get(ctx, a, 0, ref f) == 0 && f.Speed >= 0 && f.Speed <= 100) r.FanPct = f.Speed;
-                    if (ver >= 6) ChipPower(a, r);
+                    if (ver >= 6) ChipPower(a, c, r);
                 }
             }
             // Overdrive 6's power reading: the graphics chip's (ASIC) power in 1/256 W, not the whole card's
-            static void ChipPower(int a, CardReading r)
+            static void ChipPower(int a, Card c, CardReading r)
             {
-                try { if (ADL2_Overdrive6_CurrentPower_Get(ctx, a, 0, out int pw) == 0 && pw > 0) { var w = pw / 256.0; if (w > 0.5 && w < 1500) { r.PowerW = w; r.PowerKind = "chip"; } } } catch (EntryPointNotFoundException) { }
+                try { if (ADL2_Overdrive6_CurrentPower_Get(ctx, a, 0, out int pw) == 0 && pw > 0) { var w = pw / 256.0; if (w > 0.5 && w < 1500) { r.PowerW = w; r.PowerKind = c.Integrated ? "processor" : "chip"; } } } catch (EntryPointNotFoundException) { }
             }
             static bool OverdriveN(int a, CardReading r)
             {
@@ -363,7 +415,55 @@ namespace Ltl
                 }
                 catch (EntryPointNotFoundException) { return false; }
             }
-            static bool PmLog(int a, int bus, CardReading r)
+            // ---- every sensor of a newer card. AMD has two ways: the driver's log (it writes its sensors into memory this program may
+            // read, at a pace asked for) and one call that asks for all of them. AMD advises against the second, and with it RX 9000 cards
+            // lost their power reading from Adrenalin 25.6.1 on. So the log is read, and the call only gives what the log lacks.
+            sealed class DriverLog { public int Adapter, Rc; public uint Device; public IntPtr At; public ulong Written; public long Since; public bool? AskToo; public string Step = ""; }
+            static readonly Dictionary<int, DriverLog> logs = new Dictionary<int, DriverLog>(); static long lastRead; static Timer unread;
+            const int LogPace = 500, SupportSize = 576, StartSize = 576, OutSize = 64;   // (adl_structures.h: ADLPMLogSupportInfo, ADLPMLogStartInput, ADLPMLogStartOutput)
+            static DriverLog Start(int a)
+            {
+                var l = new DriverLog { Adapter = a, Since = Environment.TickCount64 }; IntPtr can = Marshal.AllocHGlobal(SupportSize), ask = Marshal.AllocHGlobal(StartSize), got = Marshal.AllocHGlobal(OutSize);
+                try
+                {
+                    foreach (var (at, size) in new[] { (can, SupportSize), (ask, StartSize), (got, OutSize) }) for (int i = 0; i < size; i += 4) Marshal.WriteInt32(at, i, 0);
+                    l.Step = "device"; if ((l.Rc = ADL2_Device_PMLog_Device_Create(ctx, a, out l.Device)) != 0) return l;
+                    l.Step = "support"; if ((l.Rc = ADL2_Adapter_PMLog_Support_Get(ctx, a, can)) == 0)
+                    {
+                        for (int i = 0; i < 255 && Marshal.ReadInt16(can, i * 2) is not 0 and var id; i++) Marshal.WriteInt16(ask, i * 2, id);   // (all it has; the list ends with a 0)
+                        Marshal.WriteInt32(ask, 512, LogPace);
+                        l.Step = "start"; if ((l.Rc = ADL2_Adapter_PMLog_Start(ctx, a, ask, got, l.Device)) == 0) l.At = Marshal.ReadIntPtr(got);
+                    }
+                    if (l.At == IntPtr.Zero) { ADL2_Device_PMLog_Device_Destroy(ctx, l.Device); l.Device = 0; }
+                }
+                catch (EntryPointNotFoundException) { l.Step = "not in this driver"; l.At = IntPtr.Zero; }
+                finally { Marshal.FreeHGlobal(can); Marshal.FreeHGlobal(ask); Marshal.FreeHGlobal(got); }
+                // (it stops when nobody reads for a while, and when the Lab closes)
+                if (unread == null) { unread = new Timer(_ => { lock (gate) if (Environment.TickCount64 - lastRead > 30000) StopLogs(); }, null, 15000, 15000); AppDomain.CurrentDomain.ProcessExit += (s, e) => { if (Monitor.TryEnter(gate, 500)) try { StopLogs(); } finally { Monitor.Exit(gate); } }; }
+                return l;
+            }
+            static void Stop(DriverLog l)
+            {
+                if (l.At == IntPtr.Zero) return; l.At = IntPtr.Zero;
+                try { ADL2_Adapter_PMLog_Stop(ctx, l.Adapter, l.Device); ADL2_Device_PMLog_Device_Destroy(ctx, l.Device); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            }
+            static void StopLogs() { foreach (var l in logs.Values) Stop(l); logs.Clear(); }
+            // The log's memory is the driver's, and can be gone when the driver restarts: Windows copies it, which then fails instead of ending the Lab.
+            [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+            [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr process, IntPtr from, byte[] to, IntPtr size, out IntPtr read);
+            static Dictionary<int, double> FromLog(int a, out DriverLog l)
+            {
+                lastRead = Environment.TickCount64;
+                if (logs.TryGetValue(a, out l) && l.At != IntPtr.Zero && l.Written == 0 && lastRead - l.Since > 5000) { Stop(l); l.Step = "never written"; l.Since = lastRead; }
+                if (l != null && lastRead - l.Since > (l.At == IntPtr.Zero ? 60000 : 5000)) { Stop(l); logs.Remove(a); l = null; }   // (not written for 5 seconds, or refused a minute ago: started anew)
+                if (l == null) logs[a] = l = Start(a);
+                if (l.At == IntPtr.Zero) return null;
+                var b = new byte[AmdCard.LogSize]; if (!ReadProcessMemory(GetCurrentProcess(), l.At, b, (IntPtr)b.Length, out _)) { l.Step = "memory gone"; Stop(l); return null; }
+                var v = AmdCard.Log(b, out var written); if (written == 0) return null;
+                if (written != l.Written) { l.Written = written; l.Since = lastRead; }
+                return v.Count > 0 ? v : null;
+            }
+            static Dictionary<int, double> FromCall(int a, out int rc)
             {
                 var buf = Marshal.AllocHGlobal(4 + PmSensors * 8);
                 try
@@ -371,23 +471,23 @@ namespace Ltl
                     // (zeroed first, as AMD's own sample does: an entry the driver does not fill must read "not supported", not leftovers)
                     for (int i = 0; i < 4 + PmSensors * 8; i += 4) Marshal.WriteInt32(buf, i, 0);
                     Marshal.WriteInt32(buf, 0, 4 + PmSensors * 8);
-                    int rc = ADL2_New_QueryPMLogData_Get(ctx, a, buf);
-                    if (rc != 0) { Diag[bus] = $"od={odVersion[a]} pmlog_rc={rc}"; return false; }
-                    double? s(int i) { int on = Marshal.ReadInt32(buf, 4 + i * 8), v = Marshal.ReadInt32(buf, 8 + i * 8); return on != 0 ? v : (double?)null; }
-                    var active = new List<string>(); for (int i = 0; i < PmSensors; i++) { var v = s(i); if (v != null) active.Add($"{i}={v.Value:0}"); }
-                    Diag[bus] = $"od={odVersion[a]} pmlog=[{string.Join(",", active)}]";
-                    double? deg(params int[] ids) { foreach (var i in ids) { var v = s(i); if (v > 0) return v; } return null; }   // (0 degrees: not read)
-                    // (a sensor this card does not give keeps what Windows' graphics kernel read: APUs give fewer)
-                    r.CoreMhz = s(1) ?? r.CoreMhz; r.MemMhz = s(2) ?? r.MemMhz; r.Temp = deg(8, 28) ?? r.Temp; r.MemTemp = deg(9); r.Hotspot = deg(27, 50);
-                    r.FanRpm = s(14) ?? r.FanRpm; r.FanPct = s(15); r.Busy = s(19); r.MemBusy = s(20);
-                    var gv = s(21); if (gv > 0) r.Volts = gv / 1000.0;
-                    // board power where the card gives it (RX 7000 and newer), else the chip's (older cards: less than the board)
-                    var board = s(73); var chip = s(23);
-                    if (board > 0) { r.PowerW = board; r.PowerKind = "board"; } else if (chip > 0) { r.PowerW = chip; r.PowerKind = "chip"; }
-                    var th = s(35); if (th != null) { int b = (int)th.Value, o = 0; if ((b & 1) != 0) o |= 0x4; if ((b & 2) != 0) o |= 0x20; if ((b & 4) != 0) o |= 0x8; r.Throttle = o; }
-                    return r.CoreMhz != null || r.Temp != null || r.PowerW != null;
+                    var o = new Dictionary<int, double>(); if ((rc = ADL2_New_QueryPMLogData_Get(ctx, a, buf)) != 0) return o;
+                    for (int i = 0; i < PmSensors; i++) if (Marshal.ReadInt32(buf, 4 + i * 8) != 0) o[i] = (uint)Marshal.ReadInt32(buf, 8 + i * 8);
+                    return o;
                 }
+                catch (EntryPointNotFoundException) { rc = -999; return new Dictionary<int, double>(); }
                 finally { Marshal.FreeHGlobal(buf); }
+            }
+            static readonly int[] Needed = { 1, 2, 8, 9, 14, 15, 19, 20, 21, 23, 27, 35, 73 };
+            static bool PmLog(int a, int ver, Card c, CardReading r)
+            {
+                var log = FromLog(a, out var l); Dictionary<int, double> call = null; int rc = 0;
+                if (log == null || l.AskToo != false) { call = FromCall(a, out rc); if (log != null) l.AskToo ??= Needed.Any(i => !log.ContainsKey(i) && call.TryGetValue(i, out var v) && v > 0); }
+                string all(Dictionary<int, double> v) => "[" + string.Join(",", v.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value:0}")) + "]";
+                Diag[c.Bus] = $"od={ver} log" + (log != null ? "=" + all(log) : l.At != IntPtr.Zero ? "=waiting" : $" {l.Step}_rc={l.Rc}") + (call == null ? "" : rc != 0 ? $" call_rc={rc}" : " call=" + all(call));
+                if ((log?.Count ?? 0) == 0 && (call?.Count ?? 0) == 0) return false;
+                AmdCard.Sensors(i => log != null && log.TryGetValue(i, out var v) ? v : call != null && call.TryGetValue(i, out v) ? v : (double?)null, r, c.Integrated);
+                return r.CoreMhz != null || r.Temp != null || r.PowerW != null;
             }
         }
 
@@ -543,7 +643,7 @@ namespace Ltl
         }
         public static long DriverCacheBytes(Card c)
         {
-            long n = 0; foreach (var d in DriverCacheDirs(c)) try { n += new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => { try { return f.Length; } catch { return 0L; } }); } catch { }
+            long n = 0; foreach (var d in DriverCacheDirs(c)) try { n += new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => { try { return f.Length; } catch { return 0L; } }); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return n;
         }
 
@@ -553,13 +653,13 @@ namespace Ltl
             var o = new List<Dictionary<string, object>>();
             foreach (var c in Cards())
             {
-                var keep = new Dictionary<string, PerformanceCounter>(); Read(c, keep); Thread.Sleep(300); var r = Read(c, keep);
+                var keep = new GpuEngines(); Read(c, keep); Thread.Sleep(300); var r = Read(c, keep);
                 o.Add(new Dictionary<string, object>
                 {
                     ["name"] = c.Name, ["maker"] = c.Vendor, ["luids"] = c.Luids.Cast<object>().ToList(), ["pci_bus"] = c.Bus, ["software"] = c.Software,
-                    ["driver_windows"] = c.Driver, ["driver"] = c.DriverShown, ["vram_mb"] = Math.Round(c.VramMb),
+                    ["driver_windows"] = c.Driver, ["driver"] = c.DriverShown, ["vram_mb"] = Math.Round(c.VramMb), ["in_processor"] = c.Integrated,
                     ["now"] = new Dictionary<string, object> { ["power_w"] = r.PowerW, ["power_kind"] = r.PowerKind, ["power_share_pct"] = r.PowerShare, ["temperature_c"] = r.Temp, ["hotspot_c"] = r.Hotspot,
-                        ["core_mhz"] = r.CoreMhz, ["memory_mhz"] = r.MemMhz, ["busy_pct"] = r.Busy, ["memory_used_mb"] = r.MemUsedMb == null ? null : (object)Math.Round(r.MemUsedMb.Value), ["fan_pct"] = r.FanPct, ["fan_rpm"] = r.FanRpm, ["volts"] = r.Volts, ["throttle"] = r.Throttle },
+                        ["memory_c"] = r.MemTemp, ["core_mhz"] = r.CoreMhz, ["memory_mhz"] = r.MemMhz, ["busy_pct"] = r.Busy, ["memory_used_mb"] = r.MemUsedMb == null ? null : (object)Math.Round(r.MemUsedMb.Value), ["fan_pct"] = r.FanPct, ["fan_rpm"] = r.FanRpm, ["volts"] = r.Volts, ["throttle"] = r.Throttle },
                     ["amd_adl"] = c.Vendor == "amd" && Adl.Diag.TryGetValue(c.Bus, out var dg) ? dg : null,
                     ["intel_igcl"] = c.Vendor == "intel" && Igcl.Diag.TryGetValue(c.Luid, out var ig) ? ig : null,
                 });

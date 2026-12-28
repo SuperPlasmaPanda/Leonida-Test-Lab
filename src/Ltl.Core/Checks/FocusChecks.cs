@@ -46,6 +46,8 @@ namespace Ltl
             {
                 foreach (var k in new[] { "LARP_UNFOCUSED_FPS", "BEER_BACKGROUND_FPS", "VICTORY_UNFOCUSED_FPS", "darner_background_frame_cap" })
                     if (!Runner.BackgroundCapKey(k)) throw new Exception("kept: " + k);
+                var caps = string.Join(" ", Runner.BackgroundCaps("BEER_", w => w == "BEER_UNFOCUSED_FPS"));
+                if (caps != "BEER_UNFOCUSED_FPS=1000" || Runner.BackgroundCaps("LARP_", w => false).Any()) throw new Exception("a build's own background cap: " + caps);
                 foreach (var k in new[] { "LARP_FRAME_CAP", "LARP_FRAME_RATE", "LARP_UNFOCUSED", "LARP_RESOLUTION" })
                     if (Runner.BackgroundCapKey(k)) throw new Exception("left out: " + k);
             });

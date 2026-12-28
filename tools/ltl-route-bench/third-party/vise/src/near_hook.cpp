@@ -1,5 +1,7 @@
 #include <vise/near_hook.hpp>
 
+#include "other_hook.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -487,5 +489,80 @@ bool NearHook::installed() const noexcept
 {
     return installed_;
 }
+
+#if VISE_NEAR_HOOK_WIN64
+
+namespace {
+
+bool try_read(const void* from, void* into, std::size_t n) noexcept
+{
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), from, into, n, &got) && got == n;
+}
+
+} // namespace
+
+std::uintptr_t hooked_by_another(const void* target) noexcept
+{
+    uint8_t bytes[ltl::hook_bytes];
+    if (!try_read(target, bytes, sizeof(bytes)))
+        return 0u;
+    const std::uintptr_t to = ltl::other_hook(bytes, reinterpret_cast<std::uintptr_t>(target),
+        [](std::uintptr_t at, void* into, std::size_t n) { return try_read(reinterpret_cast<const void*>(at), into, n); });
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (to == 0u || VirtualQuery(reinterpret_cast<const void*>(to), &mbi, sizeof(mbi)) == 0 || mbi.State != MEM_COMMIT)
+        return 0u;
+    constexpr DWORD runs = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    return (mbi.Protect & runs) != 0u && (mbi.Protect & PAGE_GUARD) == 0u ? to : 0u;
+}
+
+bool install_in_front(void* target, void* detour, std::atomic<void*>& out_original, std::string* out_error)
+{
+    const auto at = reinterpret_cast<std::uintptr_t>(target);
+    if (at % 8u != 0u) {
+        set_error(out_error, "the function does not start at a whole 8 bytes");
+        return false;
+    }
+    void* block = alloc_near(at);
+    if (block == nullptr) {
+        set_error(out_error, "no memory near the function");
+        return false;
+    }
+    write_abs_jmp64(static_cast<uint8_t*>(block), reinterpret_cast<std::uintptr_t>(detour));
+    DWORD old_prot = 0;
+    bool done = VirtualProtect(block, block_size, PAGE_EXECUTE_READ, &old_prot) != 0;
+    if (!done)
+        set_error(out_error, "VirtualProtect failed for the jump to the detour");
+    if (done) {
+        (void)FlushInstructionCache(GetCurrentProcess(), block, block_size);
+        // (the word first: if the other program changes its hook meanwhile, the word is another and nothing is written)
+        const uint64_t word = read_code_word(at);
+        const std::uintptr_t original = hooked_by_another(target);
+        out_original.store(reinterpret_cast<void*>(original), std::memory_order_release);
+        done = original != 0u && swap_code_word(at, word, ltl::front_jump(word, at, reinterpret_cast<std::uintptr_t>(block)));
+        if (!done) {
+            out_original.store(nullptr, std::memory_order_release);
+            set_error(out_error, "the other hook changed or its code could not be written");
+        }
+    }
+    if (!done)
+        (void)VirtualFree(block, 0, MEM_RELEASE);
+    return done;
+}
+
+#else
+
+std::uintptr_t hooked_by_another(const void*) noexcept
+{
+    return 0u;
+}
+
+bool install_in_front(void*, void*, std::atomic<void*>&, std::string* out_error)
+{
+    set_error(out_error, "only supported on Windows x64");
+    return false;
+}
+
+#endif // VISE_NEAR_HOOK_WIN64
 
 } // namespace vise::core

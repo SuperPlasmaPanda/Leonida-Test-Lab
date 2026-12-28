@@ -81,6 +81,7 @@ namespace Ltl
         {
             if (bugForm != null) { bugForm.Activate(); return; }
             var w = LabFrame("Report a bug or request", 560, 0, false); bugForm = w; w.Closed += (s, e) => bugForm = null;
+            CardReport.Prepare();   // (asks the card's driver while the person writes)
             var (build, exe, _) = BugReport.LastUsed(); var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
             var sp = new StackPanel { Margin = new Thickness(24) };
 
@@ -102,7 +103,7 @@ namespace Ltl
             var logsOn = new CheckBox { Style = (Style)win.FindResource("Switch"), VerticalAlignment = VerticalAlignment.Center, IsChecked = false };
             var logsMark = Glyph("\uE73E", 14, GoodC);
             var logsHead = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            var logsWhat = Gap(Meta("Logs: the Lab's recent events and errors, the last buttons pressed in it, and the end of the game's log from the last Play" + (pretty != null ? $" of {pretty[0]}" : "") + " and the last benchmark. In every report: the build, this PC's graphics card, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
+            var logsWhat = Gap(Meta("Logs: what your graphics card and its driver can do and refused, the Lab's recent events and errors, the last buttons pressed in it, and the end of the game's log from the last Play" + (pretty != null ? $" of {pretty[0]}" : "") + " and the last benchmark. In every report: the build, this PC's graphics card, processor, memory, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
             var logsRow = new StackPanel { Orientation = Orientation.Horizontal }; var markHost = new Grid { MinWidth = 14 }; markHost.Children.Add(logsMark); markHost.Children.Add(logsOn);
             logsRow.Children.Add(markHost); logsRow.Children.Add(logsHead);
             sp.Children.Add(Gap(Card(Stack(logsRow, logsWhat)), 16));
@@ -141,11 +142,11 @@ namespace Ltl
             send.Click += (s, e) =>
             {
                 send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
-                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true, refused = false;
-                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) { issue = BugReport.SendNow(f, out why); refused = issue == 0 && File.Exists(Path.Combine(BugReport.Refused, Path.GetFileName(f))); } })
+                var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true, refused = false; string copy = null;
+                System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) { issue = BugReport.SendNow(f, out why); refused = issue == 0 && File.Exists(Path.Combine(BugReport.Refused, Path.GetFileName(f))); } if (issue == 0 && Report.Preview) copy = BugReport.SaveForHand(r); })
                     .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        if (saved && !refused) { SetFrameContent(w, BugSent(w, issue, why)); return; }
+                        if (saved && !refused) { SetFrameContent(w, BugSent(w, issue, why, copy)); return; }
                         pubText.Text = refused ? $"It was not taken: {why}. What you wrote is still here: change it and press Send again." : "It could not be saved, so it was not sent. Is the Test Lab's drive full? What you wrote is still here: try again."; pubText.Foreground = Brush(BadC);
                         send.Content = "Send"; cancel.IsEnabled = true; ready();
                     })));
@@ -153,7 +154,7 @@ namespace Ltl
             SetFrame(w, sp); w.Show(); title.Focus();
         }
         static void SetFrameContent(Window w, UIElement content) { var d = (DockPanel)w.Content; d.Children.RemoveAt(d.Children.Count - 1); d.Children.Add(content); }
-        UIElement BugSent(Window w, int issue, string why)
+        UIElement BugSent(Window w, int issue, string why, string copy)
         {
             var sp = new StackPanel { Margin = new Thickness(24) };
             var done = Act("Done", true); done.Click += (s, e) => w.Close();
@@ -169,7 +170,9 @@ namespace Ltl
                 sp.Children.Add(Badge("\uE823", WarnC)); sp.Children.Add(Gap(Heading("Saved for later"), 16));
                 sp.Children.Add(Gap(Para("It goes out by itself the next time the Test Lab can send it."), 8));
                 sp.Children.Add(Gap(Meta("Why it waits: " + why), 8));
-                sp.Children.Add(Footer(null, done));
+                // (a preview's: a copy to hand over, should it never get out)
+                Button folder = null; if (copy != null) { sp.Children.Add(Gap(Para("A copy is saved too. You can send it yourself to the person who gave you this preview."), 8)); folder = Act("Open its folder"); folder.Click += (s, e) => Os.Desktop.OpenFolder(Path.GetDirectoryName(copy)); }
+                sp.Children.Add(folder == null ? Footer(null, done) : Footer(null, folder, done));
             }
             return sp;
         }
@@ -181,21 +184,22 @@ namespace Ltl
             var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             sp.Children.Add(Heading("Help fix bugs?"));
             sp.Children.Add(Gap(Para("Send anonymous reports to the Test Lab's public GitHub page when a setting doesn't apply or the game crashes. You can change this any time in Settings."), 6));
-            var g = Lists(new[] { "The build and setting", "The settings of a crashed game", "The end of the game's log", "Card, CPU, RAM, driver, " + Os.Name }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
+            var g = Lists(new[] { "The build and setting", "The settings of a crashed game", "The end of the game's log, its first errors", "Card, CPU, RAM, driver, " + Os.Name, LedUpIs, OverlaysIs }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" });
             sp.Children.Add(Gap(Card(g, 12), 12));
-            sp.Children.Add(Gap(Para(StatsWhy), 12));
-            var example = LinkBtn("Example"); var statsEx = LinkBtn("Stats example"); var no = Act("No thanks"); var only = Act("Bug reports only"); var yes = Act("Reports and stats", true);
+            if (!Report.Preview) sp.Children.Add(Gap(Para(StatsWhy), 12));   // (a preview sends no stats: the finished version asks about them)
+            var example = LinkBtn("Example"); var statsEx = LinkBtn("Stats example"); var no = Act("No thanks"); var only = Act(Report.Preview ? "Send reports" : "Bug reports only", Report.Preview); var yes = Act("Reports and stats", true);
             example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });   // (the question stays open behind it)
             statsEx.Click += (s, e) => ShowLabText("An example of anonymous stats (one, exactly as it is sent)", Stats.Sample);
-            no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0", ["StatsAsked"] = "1", ["ShareStats"] = "0" }); w.Close(); };
+            void set(Dictionary<string, string> answer) { if (Report.Preview) { answer.Remove("StatsAsked"); answer.Remove("ShareStats"); } Lab.SetMany(answer); w.Close(); }
+            no.Click += (s, e) => set(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["SendBugReports"] = "0", ["StatsAsked"] = "1", ["ShareStats"] = "0" });
             void say(bool stats)
             {
-                Lab.SetMany(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["ReportsFull"] = "1", ["SendBugReports"] = "1", ["StatsAsked"] = "1", ["ShareStats"] = stats ? "1" : "0" }); w.Close();
+                set(new Dictionary<string, string> { ["ReportsAsked"] = "1", ["ReportsExplained"] = "1", ["ReportsFull"] = "1", ["ReportsMore"] = "1", ["SendBugReports"] = "1", ["StatsAsked"] = "1", ["ShareStats"] = stats ? "1" : "0" });
                 System.Threading.Tasks.Task.Run(() => { BugReport.SendPending(); Stats.SendPending(); });
             }
             only.Click += (s, e) => say(false); yes.Click += (s, e) => say(true);
-            var links = new StackPanel { Orientation = Orientation.Horizontal }; links.Children.Add(example); statsEx.Margin = new Thickness(12, 0, 0, 0); links.Children.Add(statsEx);
-            sp.Children.Add(Footer(links, no, only, yes));
+            var links = new StackPanel { Orientation = Orientation.Horizontal }; links.Children.Add(example); statsEx.Margin = new Thickness(12, 0, 0, 0); if (!Report.Preview) links.Children.Add(statsEx);
+            sp.Children.Add(Report.Preview ? Footer(links, no, only) : Footer(links, no, only, yes));
             yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (no button has the focus or answers Enter: the window comes up by itself, and a key meant for something else is not a yes. Tab reaches them)
         }
         const string StatsWhy = "Anonymous stats too? Which builds crash on which cards, how long shader warm-ups take, the settings people play with, how Play sessions end, what causes stutters, video memory use and Lab steps that fail. So we know what to fix and test first.";
@@ -214,17 +218,19 @@ namespace Ltl
             return g;
         }
 
-        // Once, for a person who turned bug reports on when they held only a few log lines (before 3.1.0): may they hold more now?
+        const string LedUpIs = "The last 30 seconds: memory, card, fps", OverlaysIs = "Free space, kind of drive, open overlays";
+        // Once, for a person who turned bug reports on when they held less (a few log lines before 3.1.0; nothing of what led up to a crash before 4.0): may they hold more now?
         void AskFullReports()
         {
             var w = LabFrame("Bug reports", 500, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            bool had = BugReport.Full;   // (3.1.0's list is known and stays, whatever is picked: only what is new is asked about)
             var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             sp.Children.Add(Heading("Send more about a crash?"));
             sp.Children.Add(Gap(Para("Thanks for sending bug reports. They often didn't say enough to find out why a build crashed, so they can now hold more. They are public, on the Test Lab's GitHub page."), 6));
-            sp.Children.Add(Gap(Card(Lists(new[] { "The whole crash record", "The settings of the game", "The end of the game's log", "Your CPU and RAM" }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" }), 12), 12));
-            var example = LinkBtn("Example"); var no = Act("Keep them short"); var yes = Act("Yes, send more", true);
+            sp.Children.Add(Gap(Card(Lists((had ? new string[0] : new[] { "The whole crash record", "The settings of the game", "The end of the game's log", "Your CPU and RAM" }).Concat(new[] { "The first errors in the game's log", "How far the game got", LedUpIs, "What changed since it last worked", OverlaysIs }).ToArray(), new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, addresses" }), 12), 12));
+            var example = LinkBtn("Example"); var no = Act(had ? "Keep them as they are" : "Keep them short"); var yes = Act("Yes, send more", true);
             example.Click += (s, e) => ReportView("An example bug report", "One report, exactly as it is sent. Yours would be about your own builds.", new[] { (Dictionary<string, object>)Json.Parse(BugReport.Sample()) });
-            void say(string full) { Lab.SetMany(new Dictionary<string, string> { ["ReportsFullAsked"] = "1", ["ReportsFull"] = full }); w.Close(); }
+            void say(string more) { Lab.SetMany(new Dictionary<string, string> { ["ReportsFullAsked"] = "1", ["ReportsMoreAsked"] = "1", ["ReportsFull"] = had ? "1" : more, ["ReportsMore"] = more }); w.Close(); }
             no.Click += (s, e) => say("0"); yes.Click += (s, e) => say("1");
             sp.Children.Add(Footer(example, no, yes));
             yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (as the first-start question: only a button that was picked answers)
@@ -243,6 +249,28 @@ namespace Ltl
             no.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["StatsAsked"] = "1", ["ShareStats"] = "0" }); w.Close(); };
             yes.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["StatsAsked"] = "1", ["ShareStats"] = "1" }); w.Close(); System.Threading.Tasks.Task.Run(() => Stats.SendPending()); };
             sp.Children.Add(Footer(example, no, yes));
+            yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (as the first-start question: only a button that was picked answers)
+        }
+
+        // Before the first Community test is shared: may they be? Sharing is the button that stands out; nothing goes out by itself before one is pressed.
+        void AskShare()
+        {
+            var w = LabFrame("Share results", 560, 0, false); reportsAsk = w; w.Closed += (s, e) => reportsAsk = null;
+            var sp = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
+            sp.Children.Add(Heading("Share your test results?"));
+            sp.Children.Add(Gap(Para("Your Community tests can go on the public results website, so people can see how builds run on a PC like theirs. Nothing goes there by itself before you choose."), 6));
+            sp.Children.Add(Gap(Card(Lists(new[] { "The build and its version", "Fps, stutters, frame times", "Graphics card, processor, RAM", "Driver and " + Os.Name + " version", "Picture and changed settings", "A random number for this Lab" }, new[] { "Your or your PC's name", "Your folders and files", "Saves, pictures, logs" }), 12), 12));
+            sp.Children.Add(Gap(Para("If you share, each Community test is sent when it ends. To keep one to yourself, untick Community test before you run it. You can change your answer any time in Settings, under Sharing."), 12));
+            var example = LinkBtn("See what is sent"); var site = LinkBtn(SiteName); var no = Act("Don't share"); var yes = Act("Share my results", true);
+            example.Click += (s, e) => Reads.Ask("what is sent for a result", () => Community.Waiting().Select(Community.Upload).LastOrDefault(u => u != null), u => ShowLabText("Your newest result, exactly as it would be sent", () => u ?? "The result can't be read any more.", true), x => Diagnostics.Log("what is sent for a result", x));
+            site.Click += (s, e) => U.Open(CommunitySite, "");
+            void say(bool share)
+            {
+                w.Close(); Reads.Ask("the answer about sharing", () => { Community.Answer(share); Community.FollowAnswer(); return true; }, _ => { glanceFor = null; SafeRefresh(); }, x => { Diagnostics.Log("the answer about sharing", x); Toast("Your answer was not saved", x.Message, BadC, null); });
+            }
+            no.Click += (s, e) => say(false); yes.Click += (s, e) => say(true);
+            var links = new StackPanel { Orientation = Orientation.Horizontal }; links.Children.Add(example); site.Margin = new Thickness(12, 0, 0, 0); links.Children.Add(site);
+            sp.Children.Add(Footer(links, no, yes));
             yes.IsDefault = false; SetFrame(w, sp); w.Show();   // (as the first-start question: only a button that was picked answers)
         }
 
@@ -326,7 +354,7 @@ namespace Ltl
             var list = new StackPanel { Margin = new Thickness(24, 0, 24, 0) };
             foreach (var (f, isSent) in waiting.Take(30).Select(f => (f, false)).Concat(sent.Take(30).Select(f => (f, true))))
             {
-                object read = null; try { read = Json.Parse(U.Read(f)); } catch { }   // (cut off by a power cut)
+                object read = null; try { read = Json.Parse(U.Read(f)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (cut off by a power cut)
                 if (!(read is Dictionary<string, object> r)) continue;
                 var name = Json.S(r, "title") ?? Json.S(r, "check") ?? Path.GetFileName(f); var b = Json.S(r, "build");
                 var inner = new StackPanel(); foreach (var s in Sections(r, true).Skip(0)) { s.Background = Brush("#1A1623"); inner.Children.Add(s); }

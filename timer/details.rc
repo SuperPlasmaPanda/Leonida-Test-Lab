@@ -1,0 +1,29 @@
+// What Windows and virus scanners show about ltl-cardtimer.dll: whose it is and what it is for (right click, Properties, Details).
+#include <windows.h>
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 4,0,0,0
+PRODUCTVERSION 4,0,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Leonida Test Lab"
+      VALUE "FileDescription", "Leonida Test Lab: times the graphics card in a benchmark"
+      VALUE "FileVersion", "4.0.0"
+      VALUE "InternalName", "ltl-cardtimer"
+      VALUE "OriginalFilename", "ltl-cardtimer.dll"
+      VALUE "ProductName", "Leonida Test Lab"
+      VALUE "ProductVersion", "4.0.0"
+      VALUE "Comments", "Source: github.com/SuperPlasmaPanda/Leonida-Test-Lab, folder timer"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

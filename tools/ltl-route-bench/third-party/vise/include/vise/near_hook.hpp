@@ -79,4 +79,12 @@ private:
     bool installed_ = false;
 };
 
+// The Test Lab's: goes in front of another program's hook. `target` starts with a jump that leads out of the function
+// (other_hook.hpp); it then leads to `detour`, and out_original receives where it led, which the detour calls in the
+// function's place. Only its first 5 bytes change, at once. It is never taken out again.
+bool install_in_front(void* target, void* detour, std::atomic<void*>& out_original, std::string* out_error = nullptr);
+
+// Where the jump at `target` leads, if one stands there and leads to code; 0 otherwise.
+std::uintptr_t hooked_by_another(const void* target) noexcept;
+
 } // namespace vise::core

@@ -14,7 +14,7 @@ namespace Ltl
         sealed class OneCard(Card c) : ICards
         {
             public List<Card> All() => new List<Card> { c }; public string NvidiaSmi => null; public Card Main() => c; public Card GameCard(int pid) => c; public System.Threading.Thread Record(Card c, int seconds, int everyMs, string file, Func<bool> stop) => throw new NotSupportedException();
-            public string[] DriverCacheDirs(Card c) => new string[0]; public long DriverCacheBytes(Card c) => 0; public List<Dictionary<string, object>> Describe() => new List<Dictionary<string, object>>(); public string Detour() => null; public ICardReader Reader(Card c) => throw new NotSupportedException(); public bool PreferFast(string exe) => false;
+            public string[] DriverCacheDirs(Card c) => new string[0]; public long DriverCacheBytes(Card c) => 0; public List<Dictionary<string, object>> Describe() => new List<Dictionary<string, object>>(); public IEnumerable<string> DriverSays() => new string[0]; public string Detour() => null; public ICardReader Reader(Card c) => throw new NotSupportedException(); public bool PreferFast(string exe) => false; public void ForgetFast() { }
         }
         // `ltl windowcheck <program> <arguments> <folder for the pictures>`: every job with a game's window, on a real program (tests/linux-game).
         public static int Windows(string exe, string args, string pictures)
@@ -62,14 +62,29 @@ namespace Ltl
             Console.WriteLine((bad == 0 ? "ALL OK" : bad + " FAILED") + (open > 0 ? $", {open} NOT CHECKED (unlock the PC and run it again)" : "")); return bad == 0 ? 0 : 1;
         }
 
-        public static void Run(Action<string, Action> step)
+        public static void Run(Action<string, Action> step, List<string> notes = null)
         {
             step("linux: programs told from libraries, scripts and Windows programs", () =>
             {
                 var dir = Lab.R("selftest-programs"); Directory.CreateDirectory(dir);
                 string script = Path.Combine(dir, "play.sh"), windows = Path.Combine(dir, "victory.exe"); File.WriteAllText(script, "#!/bin/sh\n"); File.WriteAllBytes(windows, new byte[] { 77, 90, 0, 0 });
+                var pipe = Path.Combine(dir, "pipe"); using (var p = Process.Start("mkfifo", pipe)) p.WaitForExit(); var asked = System.Threading.Tasks.Task.Run(() => Os.Processes.IsProgram(pipe));
+                Must(File.Exists(pipe) && asked.Wait(3000) && !asked.Result, "a named pipe was waited for, or taken for a program");
                 bool is1 = Os.Processes.IsProgram(Environment.ProcessPath), is2 = Os.Processes.IsProgram(script), is3 = Os.Processes.IsProgram(windows); Directory.Delete(dir, true);
                 Must(is1 && !is2 && !is3, $"this program {is1}, a script {is2}, a Windows program {is3}");
+            });
+            step("linux: what Vulkan says of each card, and what it lacks, without this PC's ids", () =>
+            {
+                const string one = "GPU0:\n\tapiVersion         = 1.4.318\n\tdriverID           = DRIVER_ID_MESA_RADV\n\tdriverInfo         = Mesa 25.2.8\n\tdeviceUUID         = 6d657361-3235\n"; var all = "Instance:\n\tLayer-Device Extensions: count = 0\n\nGPU0:\nVkPhysicalDeviceProperties:\nDevice Extensions: count = 2\n\tVK_EXT_mesh_shader : extension revision 1\n\tVK_KHR_ray_query : extension revision 1\n\nGPU1:\nDevice Extensions: count = 0\n";
+                var o = LinuxCards.VulkanSays(one, all).ToList(); var l0 = o.First(x => x.StartsWith("GPU0 lacks")); Must(o.Contains("driverInfo = Mesa 25.2.8") && !o.Any(x => x.Contains("UUID") || x.Contains("6d657361")), string.Join(" | ", o));
+                Must(!l0.Contains("mesh_shader") && !l0.Contains("ray_query") && l0.Contains("VK_AMD_anti_lag") && o.Last().StartsWith("GPU1 lacks: VK_EXT_mesh_shader"), string.Join(" | ", o));
+            });
+            step("linux: an AMD card's exact name, and Mesa's version without vulkaninfo", () =>
+            {
+                const string list = "# List of AMDGPU IDs\n1.0.0\n747E,\tC8,\tAMD Radeon RX 7800 XT\n747E,\tFF,\tAMD Radeon RX 7700 XT\r\n";
+                Must(LinuxCards.AmdName(list, 0x747e, 0xc8) == "AMD Radeon RX 7800 XT" && LinuxCards.AmdName(list, 0x747e, 0xff) == "AMD Radeon RX 7700 XT", "one of two cards with the same number");
+                Must(LinuxCards.AmdName(list, 0x747e, 1) == null && LinuxCards.AmdName(null, 0x747e, 0xc8) == null, "a name for a card that is not in the list");
+                Must(LinuxCards.MesaIn("driverInfo = Mesa 25.2.8") == "25.2.8" && LinuxCards.MesaIn("\0\u0001Mesa 25.2.8-0ubuntu0.24.04.5%s\0") == "25.2.8" && LinuxCards.MesaIn("Mesa %s") == null && LinuxCards.MesaIn(null) == null, "Mesa's version");
             });
             step("linux: a crash read from the kernel's lines, and its cause", () =>
             {
@@ -109,6 +124,19 @@ namespace Ltl
                 Must(next.Person == 7 && next.Click == 9 && kept == default, "input of a frame never shown lost");
                 b.Person = 1006000000; b.Click = 0; Must(PresentMonRows.Person(b) == ",14.0000,NA" && PresentMonRows.Person(new FrameRing.Frame { Person = 5 }) == ",NA,NA" && PresentMonRows.PersonHead(4).Split(',').Length == 3 && PresentMonRows.PersonHead(0) == "", "a person's input until the screen");
                 Must(File.Exists(FrameLayer.Unpacked()), "the timer was not unpacked");
+            });
+            step("linux: the camera flight is loaded from a folder with a space in its name", () =>
+            {
+                string dir = Lab.R("selftest space"), library = Path.Combine(dir, Path.GetFileName(FrameLayer.UnpackedFlight())), said = Path.Combine(dir, "maps"); Directory.CreateDirectory(dir);
+                try
+                {
+                    File.Copy(FrameLayer.UnpackedFlight(), library, true); var env = EnvBlock.With(new System.Collections.Generic.Dictionary<string, string> { ["LD_PRELOAD"] = library, ["LD_LIBRARY_PATH"] = "/nowhere" });
+                    Must(FrameLayer.LoadableWithSpaces(env).Contains($"LD_LIBRARY_PATH={dir}:/nowhere\0"), "the folders given before are lost"); Must(FrameLayer.LoadableWithSpaces("LD_PRELOAD=/a/b.so:/c.so\0\0") == "LD_PRELOAD=/a/b.so:/c.so\0\0", "paths without a space changed");
+                    // (what a program says reaches its file a moment after it ended)
+                    using (var p = Os.Processes.StartTracked("/bin/cat", "/proc/self/maps", dir, said, Path.Combine(dir, "err"), env)) for (int i = 0; i < 200 && !File.ReadAllText(said).Contains(library); i++) System.Threading.Thread.Sleep(50);
+                    Must(File.ReadAllText(said).Contains(library), "the library was not loaded: " + File.ReadAllText(Path.Combine(dir, "err")));
+                }
+                finally { Directory.Delete(dir, true); }
             });
             step("linux: when the PC and a program were started, sleep counted", () =>
             {
@@ -185,7 +213,8 @@ namespace Ltl
                 var dir = Path.Combine(Path.GetTempPath(), "ltl-build-file-" + Guid.NewGuid().ToString("N")); var from = Path.Combine(dir, "from", "game"); Directory.CreateDirectory(from);
                 try
                 {
-                    File.Copy("/proc/self/exe", Path.Combine(from, "victory")); File.SetUnixFileMode(Path.Combine(from, "victory"), UnixFileMode.UserRead | UnixFileMode.UserWrite); File.WriteAllText(Path.Combine(from, "read me.txt"), "x");   // (a program that nobody may start: what a .zip made on Windows gives)
+                    File.Copy("/bin/true", Path.Combine(from, "victory"));   // (a small program: this one is 47 MB, and packing it five times took 24 s)
+                    File.SetUnixFileMode(Path.Combine(from, "victory"), UnixFileMode.UserRead | UnixFileMode.UserWrite); File.WriteAllText(Path.Combine(from, "read me.txt"), "x");   // (a program that nobody may start: what a .zip made on Windows gives)
                     System.IO.Compression.ZipFile.CreateFromDirectory(Path.Combine(dir, "from"), Path.Combine(dir, "a.zip"));
                     foreach (var (end, flag) in new[] { (".tar", ""), (".tar.gz", "--gzip"), (".tar.xz", "--xz"), (".tar.zst", "--zstd") }) using (var p = Process.Start(new ProcessStartInfo("tar", $"--create {flag} --file \"{dir}/a{end}\" --directory \"{dir}/from\" game") { UseShellExecute = false, RedirectStandardError = true })) { p.WaitForExit(); if (p.ExitCode != 0) File.Delete(dir + "/a" + end); }   // (a PC without that packer cannot make one here either)
                     foreach (var f in Directory.GetFiles(dir, "a.*"))
@@ -199,6 +228,17 @@ namespace Ltl
                     Must(BuildFile.Of(Path.Combine(from, "victory")) == BuildFile.Kind.Program && BuildFile.Of(Path.Combine(from, "read me.txt")) == BuildFile.Kind.Other, "a program and a text are not told apart");
                 }
                 finally { Directory.Delete(dir, true); }
+            });
+            step("linux: the menu entry and pictures go when the Lab closes, another Lab's stay", () =>
+            {
+                var at = Path.Combine(Path.GetTempPath(), "ltl-menu-" + Guid.NewGuid().ToString("N")); var was = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); Environment.SetEnvironmentVariable("XDG_DATA_HOME", at);
+                try
+                {
+                    var entry = Path.Combine(at, "applications", "leonida-test-lab.desktop"); var icon = Path.Combine(at, "icons/hicolor/48x48/apps/leonida-test-lab.png"); Directory.CreateDirectory(Path.GetDirectoryName(icon)); File.WriteAllText(icon, "");
+                    LinuxDesktop.InMenu("/lab/leonida-test-lab", false); LinuxDesktop.OutOfMenu("/other/leonida-test-lab"); Must(File.Exists(entry) && File.Exists(icon), "another Lab's entry was removed");
+                    LinuxDesktop.OutOfMenu("/lab/leonida-test-lab"); Must(!File.Exists(entry) && !File.Exists(icon), "the entry or its picture is still there");
+                }
+                finally { Environment.SetEnvironmentVariable("XDG_DATA_HOME", was); if (Directory.Exists(at)) Directory.Delete(at, true); }
             });
             step("linux: a build pack for Linux builds, and the settings its launcher names", () =>
             {
@@ -221,6 +261,25 @@ namespace Ltl
                 Must(LinuxDesktop.SdlName("DP-2", 600, 340) == "DP-2 27\"" && LinuxDesktop.SdlName("DVI-I-1", 410, 310) == "DVI-I-1 20\"", "a screen's name as SDL gives it to games");
                 var said = e.SettingsIn("# a word\n-u MYGAME_OLD\nMYGAME_SIZE=1920x1080\nMYGAME_MENU=<run dir>/menu.txt\nPATH=/x\nMYGAME_EMPTY=\n"); Must(string.Join(" ", said) == "MYGAME_SIZE=1920x1080 MYGAME_EMPTY=", string.Join(" ", said));
             });
+            step("linux: a folder the wastebasket does not take is left whole, with its reason", () =>
+            {
+                if (!Directory.Exists("/dev/shm") || Sys.Ask("gio", "version") == null) return;   // (a disk in memory: no desktop has a wastebasket on it)
+                var dir = BinDeleteChecks.Folder("/dev/shm");
+                try
+                {
+                    var why = Os.Desktop.ToBin(dir); Must(why != null && why.Contains("does not take it") && !why.Contains("file://") && BinDeleteChecks.Whole(dir), "said: " + why);
+                    Must(BinDelete.Run(dir, () => Os.Desktop.BinRefuses(dir, 8), () => Os.Desktop.ToBin(dir), no => no == null, BinDelete.ForGood) == Deleted.No && BinDeleteChecks.Whole(dir), "deleted after a No");
+                }
+                finally { BinDeleteChecks.Clear(dir); }
+            });
+            step("linux: where a person keeps everything, from xdg-user-dirs: other names, another disk, or no such file", () =>
+            {
+                string at(string dir, IEnumerable<string> lines, params string[] mounts) => LinuxDesktop.PersonFolders("/home/me", lines, mounts).FirstOrDefault(f => f.Dir == dir).Name;
+                var german = new[] { "# a word", "XDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"", "XDG_DOWNLOAD_DIR=\"/data/Heruntergeladen\"", "XDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"" };
+                Must(at("/data/Heruntergeladen", german) == "your Downloads folder" && at("/home/me/Schreibtisch", german) == "your desktop" && at("/home/me/Dokumente", german) == "your Documents folder" && at("/home/me", german) == "your home folder", "the folders of xdg-user-dirs");
+                Must(at("/home/me/Downloads", german) == null, "a folder that is only called Downloads"); Must(at("/home/me/Downloads", new string[0]) == "your Downloads folder", "no user-dirs.dirs");
+                Must(at("/run/media/me/USB", german, "/", "/run/media/me/USB", "/home") != null && at("/games", german, "/games") == null, "the top of a plugged-in drive");
+            });
             step("linux: the overlay's key as a COSMIC shortcut, the person's own shortcuts kept", () =>
             {
                 Must(CosmicShortcut.KeyName(0xC0) == "grave" && CosmicShortcut.KeyName(0x77) == "F8" && CosmicShortcut.KeyName('O') == "o", "key names: " + CosmicShortcut.KeyName(0xC0) + " " + CosmicShortcut.KeyName(0x77) + " " + CosmicShortcut.KeyName('O'));
@@ -239,6 +298,56 @@ namespace Ltl
                 Is("/b/lib/ld-linux-x86-64.so.2 --library-path /b/lib:/x --argv0 /b/mygame-run /b/mygame-run.bin --data /g", "/b/mygame-run --data /g"); Is("/lib/ld-musl-x86_64.so.1 /b/mygame -x", "/b/mygame -x");
                 Is("/b/mygame --library-path /x", "/b/mygame --library-path /x"); Is("/lib64/ld-linux-x86-64.so.2 --version", "/lib64/ld-linux-x86-64.so.2 --version");
             });
+            step("linux: a card's files among a game's thousands, the same as when all are read, and a later one found", () =>
+            {
+                var dir = Lab.R("selftest-files"); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(Path.Combine(dir, "fd")); Directory.CreateDirectory(Path.Combine(dir, "fdinfo")); var card = new Card { Vendor = "amd", Bus = 4 };
+                void Set(int n, string to, string lines) { Close(n); File.CreateSymbolicLink(Path.Combine(dir, "fd", n.ToString()), to); File.WriteAllText(Path.Combine(dir, "fdinfo", n.ToString()), "pos:\t0\nflags:\t02\n" + lines); }
+                void Close(int n) { File.Delete(Path.Combine(dir, "fd", n.ToString())); File.Delete(Path.Combine(dir, "fdinfo", n.ToString())); }
+                void Of(int n, int client, int mb, string to = "/dev/dri/renderD128", string bus = "04") => Set(n, to, $"drm-client-id:\t{client}\ndrm-pdev:\t0000:{bus}:00.0\ndrm-memory-vram:\t{mb} MiB\ndrm-memory-gtt:\t1 MiB\ndrm-engine-gfx:\t{client * 1000} ns\n");
+                // (how it was read before: the lines of every open file)
+                List<string> Every() => Directory.GetFiles(Path.Combine(dir, "fdinfo")).Select(Sys.Text).Where(t => t != null).ToList(); var files = new CardFiles(dir); long ms = 0; double before = 0, after = 0;
+                void Same(string when, double mb) { ms += 1000; var t = Stopwatch.StartNew(); var a = LinuxCards.Drm(Every(), card); before = t.Elapsed.TotalMilliseconds; t.Restart(); var b = LinuxCards.Drm(files.Now(ms), card); after = t.Elapsed.TotalMilliseconds; Must(a.Mb == b.Mb && a.Ns == b.Ns && a.Shared == b.Shared && (b.Mb ?? 0) == mb, $"{when}: {b.Mb} MB, {b.Ns} ns, all files say {a.Mb} MB, {a.Ns} ns, right is {mb} MB"); }
+                try
+                {
+                    for (int n = 0; n < 2000; n++) Set(n, "/games/build/pack" + n + ".rpf", ""); Same("no card file", 0);
+                    Of(2000, 7, 100); Same("one opened later", 100); Of(2001, 7, 100); Of(2002, 8, 30, "/dev/dri/card1"); Of(2003, 9, 500, bus: "05"); Same("one opened twice, a second one, another card's", 130);
+                    Of(2000, 7, 120); Of(2001, 7, 120); Same("more memory", 150); notes?.Add($"a game's card use among 2000 open files: {before:0.0} ms with all files read, {after:0.0} ms now");
+                    Close(2002); Same("one closed", 120); Of(2002, 8, 40, "/newroot/dev/dri/renderD129"); Same("opened again under its number, from another folder", 160); Set(2002, "/games/a.rpf", ""); Same("its number given to another file", 120);
+                    // (a number that was another file's all along: found when all are looked at again)
+                    Of(5, 10, 60); ms += 5000; Same("a number that was an archive's", 180);
+                }
+                finally { Directory.Delete(dir, true); }
+                // (a card no PC has: on a real desktop the Lab's own window may well hold memory of a real one)
+                var own = LinuxCards.Drm(Environment.ProcessId, new Card { Vendor = "amd", Bus = 255 }); Must(own.Mb == null, "the Lab itself is told to hold memory of a card that isn't there");
+            });
+            step("linux: where a game draws, asked of its own programs only, and seen when it hands over to another", () =>
+            {
+                string dir = Lab.R("selftest-surface"), script = Path.Combine(dir, "play.sh"), pids = Path.Combine(dir, "pids"); Directory.CreateDirectory(dir); File.WriteAllText(script, $"#!/bin/sh\nsleep 30 &\na=$!\nsleep 30 &\necho $a $! > \"{pids}.new\"; mv \"{pids}.new\" \"{pids}\"\nwait\n");
+                void Block(int pid, int kind, int width) { var b = new byte[FrameRing.Size]; System.Text.Encoding.ASCII.GetBytes("LTLFRAM1").CopyTo(b, 0); BitConverter.GetBytes(1).CopyTo(b, 8); BitConverter.GetBytes(1L).CopyTo(b, 16); BitConverter.GetBytes(kind).CopyTo(b, 40); BitConverter.GetBytes(width).CopyTo(b, 44); File.WriteAllBytes(FrameRing.FileOf(pid), b); }
+                var start = new LinuxStart("/bin/sh", U.Quote(script), dir, Path.Combine(dir, "o"), Path.Combine(dir, "e"), null, false, null); var all = new List<int> { Environment.ProcessId };
+                try
+                {
+                    for (int i = 0; i < 500 && !File.Exists(pids); i++) System.Threading.Thread.Sleep(10); var game = File.ReadAllText(pids).Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray(); all.AddRange(game); all.Add(start.Id);
+                    void Same(int width) { var now = FrameRing.SurfaceOf(start.Id); var was = start.Programs().Where(p => File.Exists(FrameRing.FileOf(p))).ToList(); Must((now?.Width ?? 0) == width && was.SequenceEqual(FrameRing.Of(start.Id)) && FrameRing.SurfaceOf(game[0])?.Width == now?.Width, $"{now?.Width} wide, {width} is right; {string.Join(" ", was)} by every program, {string.Join(" ", FrameRing.Of(start.Id))} now"); }
+                    void Draws(int pid) => Must(FrameRing.Drawing(start.Id) == pid, $"{FrameRing.Drawing(start.Id)} is said to draw, {pid} does");
+                    Block(Environment.ProcessId, FrameRing.X11, 7); Same(0); Draws(start.Id);   // (another program's)
+                    Block(game[0], FrameRing.X11, 640); Same(640); Draws(game[0]); File.Delete(FrameRing.FileOf(game[0])); Block(game[1], FrameRing.Wayland, 1920); Same(1920); Draws(game[1]);
+                    Block(start.Id, FrameRing.X11, 640); Draws(start.Id); File.Delete(FrameRing.FileOf(start.Id));
+                    var t = Stopwatch.StartNew(); for (int i = 0; i < 20; i++) start.Programs(); double before = t.Elapsed.TotalMilliseconds / 20; t.Restart(); for (int i = 0; i < 20; i++) FrameRing.SurfaceOf(start.Id); notes?.Add($"where a game draws, with {Directory.GetDirectories("/proc").Count(d => char.IsDigit(Path.GetFileName(d)[0]))} programs on this PC: {before:0.00} ms with every program read, {t.Elapsed.TotalMilliseconds / 20:0.00} ms now");
+                }
+                finally { start.End(); foreach (var p in all) File.Delete(FrameRing.FileOf(p)); start.Dispose(); Directory.Delete(dir, true); }
+            });
+            step("linux: a game whose start script is gone at once is still watched for a crash", () =>
+            {
+                string dir = Lab.R("selftest-watched"), script = Path.Combine(dir, "play.sh"), pid = Path.Combine(dir, "pid"); Directory.CreateDirectory(dir); File.WriteAllText(script, $"#!/bin/sh\nsleep 30 &\necho $! > \"{pid}.new\"; mv \"{pid}.new\" \"{pid}\"\n");
+                var start = new LinuxStart("/bin/sh", U.Quote(script), dir, Path.Combine(dir, "o"), Path.Combine(dir, "e"), null, false, null);
+                try
+                {
+                    for (int i = 0; i < 500 && !File.Exists(pid); i++) System.Threading.Thread.Sleep(10); int game = int.Parse(File.ReadAllText(pid)); Must(start.ExitCodeWithin(5000) == 0, "the start script did not end");
+                    using var seen = new System.Threading.ManualResetEventSlim(); SmallDump.Watch(start.Id, id => { if (id == game) seen.Set(); }, start.Programs); Must(seen.Wait(5000), "nobody watches the game any more once its start script has ended");
+                }
+                finally { start.End(); start.Dispose(); Directory.Delete(dir, true); }
+            });
             step("linux: memory blocks of games that are gone are removed", () =>
             {
                 string mine = "/dev/shm/LTL-picture-" + Environment.ProcessId, gone = "/dev/shm/LTL-picture-999999999", other = "/dev/shm/LTL-selftest-999999999"; foreach (var f in new[] { mine, gone, other }) File.WriteAllText(f, "x");
@@ -247,7 +356,10 @@ namespace Ltl
             step("linux: the Lab's own files are written into its folder", () =>
             {
                 ShippedFiles.Unpack(); foreach (var f in new[] { Path.Combine(Lab.AppDir, "Deck", "deck-3.jpg"), Path.Combine(Lab.AppDir, "world-spin.txt"), CardNames.PassFile }) Must(File.Exists(f), f + " is missing");
-                Must(Data.DeckOk(), "the deck pictures were not read"); Must(string.Join(" ", RouteBench.Routes()) == "virage-downtown-60s", "the camera flights: " + string.Join(" ", RouteBench.Routes()));
+                if (ShippedFiles.HasSave) Must(Directory.EnumerateFiles(Lab.BenchSave, "*", SearchOption.AllDirectories).Any() && !Directory.Exists(Lab.BenchSave + ".part-" + Environment.ProcessId), "the benchmark's save was not unpacked");
+                Must(Data.DeckOk(), "the deck pictures were not read"); Must(string.Join(" ", RouteBench.Routes()) == "benchmark virage-downtown-60s", "the camera flights: " + string.Join(" ", RouteBench.Routes()));
+                foreach (var name in new[] { LockedTest.Benchmark, LockedTest.Benchmark + LockedTest.Suffix, LockedTest.Flight, LockedTest.Flight + LockedTest.Suffix, LockedTest.Deck + LockedTest.Suffix, "four-places" }) Must(File.Exists(Path.Combine(RouteBench.Shipped, name + ".txt")), "the route " + name + " does not come with the Lab");
+                var seen = RouteBench.Routes(new Engine { LockedTests = true }); Must(seen.Contains("four-places") && !seen.Any(n => n.EndsWith(LockedTest.Suffix)), "the camera flights of a build in which the locked tests work: " + string.Join(" ", seen));
             });
             step("linux: what a build's own start script sets", () =>
             {
@@ -269,6 +381,45 @@ namespace Ltl
                 Must(FrameRing.Shares(default, At(2_000_000_000, 1, 1, 1)) == null && FrameRing.Shares(At(1_000_000_000, 0, 0, 0), At(2_000_000_000, 1, 1, 1, 3)) == null, "told although some work was not timed");
             });
             step("linux: the overlay's key through a desktop's service for shortcuts (KDE, GNOME)", PortalStandIn.Check);
+            step("linux: a run's video: every picture, its moment and its colors, from the start and from the middle, whole and made smaller", () =>
+            {
+                // (the same video as on Windows: 90 pictures at every tick of a 60th without each third one; seven squares say the number, white is 1; the last rows are red)
+                var f = Path.Combine(Path.GetTempPath(), "ltl numbered " + Guid.NewGuid().ToString("N") + ".mp4"); using (var s = typeof(LinuxChecks).Assembly.GetManifestResourceStream("Ltl.numbered.mp4")) using (var o = File.Create(f)) s.CopyTo(o);
+                try
+                {
+                    // (the Lab's own ffmpeg, and the system's where there is one: both have to show the same)
+                    var readers = new List<(string Ffmpeg, string Probe)> { (LinuxVideos.Own("ffmpeg"), LinuxVideos.Own("ffprobe")) }; if (Sys.Program("ffmpeg") is string theirs && Sys.Program("ffprobe") is string probe) readers.Add((theirs, probe));
+                    foreach (var reader in readers) foreach (var width in new[] { 0, 160 })
+                    {
+                        using var v = new LinuxVideo(f, width, reader.Ffmpeg, reader.Probe); int w = width == 0 ? 320 : width, h = w * 9 / 16; if (v.Width != w || v.Height != h) throw new Exception($"{v.Width} x {v.Height}, not {w} x {h}"); var px = new int[w * h];
+                        double Came(int n) => (n / 2 * 3 + n % 2) / 60.0;
+                        void Look(double from)
+                        {
+                            int n = -1, first = -1;
+                            for (var p = v.Next(); p != null; p = v.Next()) using (p)
+                            {
+                                p.CopyTo(px); int number = 0; for (int b = 0; b < 7; b++) if ((px[h * 80 / 180 * w + (35 + 40 * b) * w / 320] & 255) > 128) number |= 1 << b;
+                                if (first < 0) { first = n = number; if (Came(n) > from + 0.001) throw new Exception($"from {from} on it begins at {Came(n)}"); }
+                                if (number != n || Math.Abs(p.At - Came(n)) > 0.001) throw new Exception($"picture {number} at {p.At}, not {n} at {Came(n)}"); n++;
+                                int red = px[(h - 1) * w + w / 2], grey = px[w * 10 + 10] & 255; if ((red >> 16 & 255) < 200 || (red & 255) > 60 || grey < 50 || grey > 70) throw new Exception($"colors: {red:X8} at the bottom, {grey} at the top");
+                            }
+                            if (n != 90) throw new Exception("it ends after " + n);
+                        }
+                        Look(0); v.Seek(1.2); Look(1.2); v.Seek(0); Look(0); v.Seek(99); Look(99); v.Seek(1.2); v.Next().Dispose();   // (closed in the middle)
+                    }
+                    try { new LinuxVideos().Open(f + ".none").Dispose(); throw new Exception("a file that is not there opens"); } catch (FileNotFoundException) { }
+                    File.WriteAllText(f, "no video"); try { new LinuxVideos().Open(f).Dispose(); throw new Exception("a file that is no video opens"); } catch (NotSupportedException) { }
+                }
+                finally { File.Delete(f); }
+            });
+            step("linux: how long nobody touched the PC, and a film that is on, as GNOME tells it", () => System.Threading.Tasks.Task.Run(GnomeIdle.Check).GetAwaiter().GetResult());
+            step("linux: the screens without the program xrandr", () =>
+            {
+                if (!X11Windows.Here) return; try { new X11Windows().Screens(); } catch (InvalidOperationException) { return; }   // (no X server)
+                XScreens.ByItself = true; List<XScreen> own; try { own = XScreens.All(); } finally { XScreens.ByItself = false; }
+                string Of(IEnumerable<XScreen> l) => string.Join("; ", l.Select(s => $"{s.Name} {s.Primary} {s.Width}x{s.Height}+{s.X}+{s.Y} {s.Hz:0} Hz {s.Mm}"));
+                Must(own.Count > 0 && own.All(s => s.Width > 0 && s.Name != ""), "none found: " + Of(own)); if (Sys.Program("xrandr") != null) Must(Of(own) == Of(XScreens.All()), $"{Of(own)}, and xrandr says {Of(XScreens.All())}");
+            });
             step("linux: the screens stay on while a game is open", () => System.Threading.Tasks.Task.Run(StayOn.Check).GetAwaiter().GetResult());
             step("linux: the desktop is told that the tests are done", () => System.Threading.Tasks.Task.Run(Notice.Check).GetAwaiter().GetResult());
             step("linux: things move, unless the desktop says not to", () =>
@@ -276,6 +427,19 @@ namespace Ltl
                 Must(LinuxDesktop.Motion("v u 0", "v b false") && !LinuxDesktop.Motion("v u 1", "v b true"), "the desktop's reduced motion is not followed");
                 Must(!LinuxDesktop.Motion("Call failed: Requested setting not found", "v b false") && LinuxDesktop.Motion("Call failed: Requested setting not found", "v b true") && LinuxDesktop.Motion("", ""), "the older switch is not followed");
                 LinuxDesktop.Motion();
+            });
+            step("linux: a start script that becomes the game: the game's memory is read, not the script's", () =>
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/sh", new[] { "-c", "read go; exec sleep 30" }) { RedirectStandardInput = true, UseShellExecute = false });
+                try
+                {
+                    using var m = Os.GameMemory.Open(p.Id); bool Reads() => m.Areas().Take(3).Any(a => m.Read(a, new byte[4]));
+                    Must(m != null && Reads(), "the script's own memory");
+                    p.StandardInput.WriteLine(); p.StandardInput.Flush();
+                    for (int i = 0; i < 100 && File.ReadAllText($"/proc/{p.Id}/comm").Trim() != "sleep"; i++) System.Threading.Thread.Sleep(50);
+                    Must(File.ReadAllText($"/proc/{p.Id}/comm").Trim() == "sleep" && Reads(), "the memory of what the script became");
+                }
+                finally { p.Kill(); p.WaitForExit(); }
             });
             step("linux: a program that left a helper running is still said to have ended", () =>
             {
@@ -323,6 +487,23 @@ namespace Ltl
                 }
                 finally { foreach (var f in Directory.GetFiles(Path.GetDirectoryName(o), "selftest-telemetry*").Concat(Directory.GetFiles(Path.GetDirectoryName(o), "selftest-thread*"))) File.Delete(f); }
             });
+            step("linux: an AMD card's readings, one in a processor, and one asleep", () =>
+            {
+                var dir = Lab.R("selftest-card"); var hw = Path.Combine(dir, "hwmon", "hwmon3"); Directory.CreateDirectory(hw); Directory.CreateDirectory(Path.Combine(dir, "power"));
+                try
+                {
+                    void put(string f, string v) => File.WriteAllText(Path.Combine(dir, f), v + "\n"); void sensor(string f, string v) => put("hwmon/hwmon3/" + f, v);
+                    foreach (var (f, v) in new[] { ("temp1_label", "edge"), ("temp1_input", "54000"), ("temp2_label", "junction"), ("temp2_input", "79000"), ("temp2_crit", "110000"), ("temp3_label", "mem"), ("temp3_input", "86000"), ("power1_average", "262000000"), ("power1_cap", "304000000"), ("freq1_input", "2970000000"), ("freq2_input", "1259000000"), ("fan1_input", "1320"), ("pwm1", "97"), ("pwm1_max", "255"), ("in0_input", "1015") }) sensor(f, v);
+                    put("gpu_busy_percent", "9900"); put("power/runtime_status", "active"); var m = new byte[120]; m[0] = 120; m[2] = 1; m[3] = 3; m[112] = 1; m[116] = 16; File.WriteAllBytes(Path.Combine(dir, "gpu_metrics"), m);
+                    var c = new Card { Name = "Selftest AMD", Vendor = "amd", Pnp = dir }; var r = LinuxCards.Reading(c);
+                    Must(r.PowerW == 262 && r.PowerLimitW == 304 && r.PowerKind == "chip" && r.Temp == 54 && r.Hotspot == 79 && r.MemTemp == 86 && r.CoreMhz == 2970 && r.MemMhz == 1259 && r.FanRpm == 1320 && r.Busy == 99 && r.Volts == 1.015 && r.Throttle == 0x4, CardFacts.Row(default, r, c));
+                    var raw = LinuxCards.Raw(dir); Must(raw.Contains("power1_average=262000000") && raw.Contains("gpu_metrics=v1.3:78000103"), raw);
+                    c.Integrated = true; sensor("temp1_input", "6553500"); r = LinuxCards.Reading(c); Must(r.PowerKind == "processor" && r.Temp == null, r.PowerKind + r.Temp);
+                    put("power/runtime_status", "suspended"); Must(LinuxCards.Reading(c).PowerW == null, "a card that sleeps was asked");
+                    Must(LinuxCards.InOrder(new List<Card> { new Card { Name = "in", Vendor = "amd", Integrated = true, VramMb = 16384 }, new Card { Name = "card", Vendor = "amd", VramMb = 8192 } })[0].Name == "card", "games start on the processor's graphics");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
             step("linux: an Intel card's readings, by the names its driver gives them", () =>
             {
                 var dir = Lab.R("selftest-card"); var hw = Path.Combine(dir, "hwmon", "hwmon3"); Directory.CreateDirectory(hw);
@@ -335,12 +516,24 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("linux: a film is heard, a program that only keeps the PC awake is not", () =>
+            {
+                string node(string kind, string state) => "{\"id\":5,\"type\":\"PipeWire:Interface:Node\",\"info\":{\"state\":\"" + state + "\",\"props\":{\"media.class\":\"" + kind + "\"}}}"; const string rest = "[{\"id\":0,\"info\":{\"props\":{}}},{\"id\":1},{\"id\":2,\"info\":null},";
+                Must(LinuxSound.Plays(rest + node("Stream/Output/Audio", "running") + "]") == true, "a film was not heard"); Must(LinuxSound.Plays(rest + node("Stream/Output/Audio", "idle") + "," + node("Audio/Sink", "running") + "]") == false, "a film that stands still was heard");
+                Must(LinuxSound.Plays("") == null && LinuxSound.Plays("no server") == null, "a system that does not tell");
+            });
             step("linux: a Wayland desktop that lets no program press keys, and one asked by many at once", () =>
             {
                 using (var desk = new WaylandStandIn(("wl_seat", 5), ("ext_idle_notifier_v1", 1)))
                 {
                     var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(!d.WakeAfter(0), "a key was pressed that this desktop does not take");   // (KDE's: a test stopped here when nobody used the PC)
                 }
+                foreach (var (version, film) in new[] { (1u, false), (2u, false), (2u, true) })
+                    using (var desk = new WaylandStandIn(("wl_seat", 5), ("ext_idle_notifier_v1", version)) { KeepsOn = film })
+                    {
+                        var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(d.TellsTouch == version >= 2, $"notices of version {version} taken for {(version >= 2 ? "less" : "more")} than they are"); Must(!d.KeptOn(), "told too early");
+                        System.Threading.Thread.Sleep(film || version == 2 ? 2000 : 0); Must(d.KeptOn() == film && desk.Wrong == null, $"{(film ? "a film was not seen" : "a film was seen where there is none")} {desk.Wrong}");
+                    }
                 using (var desk = new WaylandStandIn())
                 {
                     var wire = new WaylandWire(desk.File); string bad = null; var all = Enumerable.Range(0, 8).Select(_ => new System.Threading.Thread(() => { try { for (int i = 0; i < 2000; i++) wire.Sync(); } catch (Exception e) { bad = e.Message; } })).ToList(); all.ForEach(t => t.Start()); all.ForEach(t => t.Join());

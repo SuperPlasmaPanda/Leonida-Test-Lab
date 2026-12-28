@@ -1,5 +1,313 @@
 # Changes
 
+## 4.0.0
+
+One benchmark
+- "Run a test" now times the game in five parts after each other, in one start of it: a city street by day, the same street at night, the deck of Jason's house, a road and the coast. About 5 minutes a run
+- You get one result: the average of the five parts, each counting the same. The fps and 1% low of each part are shown below it, on the leaderboard, in Analysis and when you compare two builds
+- It has its own leaderboard here and on the results website. Your earlier results aren't on it
+- "Share" above the leaderboard copies a picture of it, ready to paste into a chat: each build's fps, also in each of the five parts, your PC's parts and the settings
+- Results made on Linux stand on the same leaderboard as those from Windows, with the mark of their system. A build tested on both has a line for each, never averaged together
+- A build that comes with two versions of its game (Tequila 0.7.2: classic and native) has a line for each on the leaderboard, never averaged together. The same in Compare, in the shared picture and on the results website
+- A run with path tracing has a line of its own too, with "path tracing" beside the build's name. The settings check says so when a build was asked for path tracing and left it out
+- Versions, programs and systems of one build are told apart on every benchmark page, also in Compare's menu, "Fast or smooth" and Recent tests. Rows of the leaderboard work with the keyboard, and making a share picture no longer stops the window
+- A new look: a short list of your builds, and beside it the build you click, with its fps through the five parts of the benchmark next to the fastest build's, each of its runs, and Play, Test again and Compare. In a small window it opens under its row. The best number of each column is orange, the running test stands beside the title, and the picture of the beach, the same for every build, is gone. Advanced mode keeps its wide table
+- "Show older versions" above the leaderboard: the older versions of a build you tested stand beside the newest, each in its own place. Off by default
+- A build whose version has four numbers (Golden Hour 0.7.1.3) lost it in bug reports and shared results, where it was taken for a network address. It stays now
+- Compare shows each build's version, and a setting that two builds only call by another first word (BEER_UPSCALER, LARP_UPSCALER) counts as one. The picture of two builds has their names as titles, no longer the names of the tests
+- "Fast or smooth": each name stands beside its own dot, and two versions of a build are told apart. Recent tests are in the order they were made, also those copied over from another system
+- Builds that choose their own version of Direct3D 12 as they start (Visix 1.0.3) crashed after 2 seconds when started by the Lab, in tests and in Play. They start now
+- Some builds start themselves a second time at the start screens and close the first game (LMB 0.8.1, VIctory Suspect 2.4.0). The Lab took that for a crash. Now a test of such a build goes on or is run again in a way that avoids it, and in Play the overlay stays with the new game
+- A new build of that kind (LMB 0.8.1) couldn't be tested at all in a Lab that had no shaders of it yet: its first start left an empty shader folder, and its shader command stopped at that. The game now starts without the command until its list of shaders is there
+- A download whose name has no version (vodka-win64.zip): Add a build says so while you can still type it in, and the first test's page no longer offers to share a result the results website would refuse
+- Results made with Ray Reconstruction in builds of the newest kind (Tequila, Darner) couldn't be shared, because the Lab didn't find the DLSS mode in their log. It reads it now
+- Some builds open a small window of their own before the game, with a "Play now" button, to make their shaders. The overlay no longer lies over it: it waits until the game itself draws. And the Lab presses no key there, which used to press "Play now" and cut the shaders short, nor does it take such a build for stuck, also where the shaders come so slowly that the PC looks idle (Nerr 7.2)
+- The benchmark could end in the middle, once in a great many runs: it gave a person their height before the game had wholly made them (seen in LarpSandwich 0.2.0). It waits for them now
+- While it runs, the overlay names each part with its own time, and counts down to the next one in the pauses. Its average and lows are of that part only; the pauses count nowhere
+- It is the only test now, also your very first one, so every result can be compared with the others. Deck spin and Camera flight can no longer be picked by themselves. A build that can't run the whole Benchmark is timed on the deck alone, and you are told
+
+The same test every time
+- A run counts only when its log shows that the fixed cars and people were there and at work in every part. Before, a log that said nothing of it was let pass
+- A run says when the game opened on another screen than it was asked to, and when a build could not hold something still, such as the wind
+- Deck spin and camera flight: cars, people, traffic lights, wind, clouds, time, weather, the camera and the starting moment are now the same in every run. Before, they differed from run to run, and the fps with them
+- The camera flight writes down where each of its cars and people is, once a second, so two runs can be compared car by car
+- Builds that make shaders in a window of their own before the game (Golden Hour, Nerr, skodar's Hustler) had room for only about 400 to 450 of the test's 640 cars after such a start, so the run wasn't counted. Now all of them fit
+- What the game does by chance now goes the same way too: all its random numbers, every cloud layer, the waves and its clocks begin at the same point before each test, and people start to stand at the same moment
+- No more standstill before a test. The cars and people are put in place as soon as the city appears, which takes about 5 seconds, and the timing starts about 5 seconds later. The other parts of the benchmark start the same way
+- Each run keeps one full-size picture of each of the five parts, taken at the same moment of the game in every build, just before that part is timed. Compare > Pictures lays two builds over each other, part by part, with a line to drag and zoom. The pictures stay on your PC, and the oldest go once they take up 2 GB
+- Between two parts the picture goes softly dark and comes back at the next place, with everything in it
+- The people in a test walk by themselves where they used to glide along stiffly, and do what people do there (lie, sit, stand around with something), the same in every run. Every car that drives has a driver
+- The money, the mini map, help and text messages are hidden while a test runs, their sounds are silent, and Jason says nothing. They came at another moment in each run
+- nativ64 on Linux: motion blur stayed on in tests. It is off now, like everywhere else
+- Linux: a build that starts its game as a second program is timed now. The Lab used to refuse it, because it looked for the frames in the first program
+- Linux: with a space in the path of the Lab's folder ("GTA 6/Lab") the test never began and the game just stood there. It works now
+- Motion blur is off in every test now. Before, a test had it on unless you turned it off yourself. The Lab checks in the game that it really was off, and a locked test where it stayed on isn't counted
+- Your earlier results stay on your PC, but the leaderboard doesn't show them. They are never averaged or ranked with new ones, here or on the results website. The streets are now about as full as in the game itself, so new numbers can't be compared with old ones
+- That also works in builds that bring a script host, a loader or a console of their own: the Lab's part goes in beside it and the build's files stay as they are. If a build never gets into the world with it, twice in a row, the older version runs from then on, and the Lab says so. The whole Benchmark isn't run in such a build then, only its deck
+- On Linux this works in nativ64 and PengVIn so far. In other Linux builds the older version still runs
+- In the benchmark the wheels of the cars turn and steer as they drive, and cars stand on the road with their wheels
+- A test where people stand stiff with their arms out, drivers sit stiff or most wheels stand still is stopped as it begins, isn't counted, and says why
+- Before a test starts in a build where that doesn't work yet, the Lab asks you first: it says the cars and people would be different in every run. A test from an AI agent or a script is refused there with the reason, unless it asks for the older version (`LOCKED=0`). Before, the older version ran and only the Lab's log said so
+
+An easier start
+- One setup window at the first start: it asks for your game folder and checks the PC. The question about advanced mode is gone from there
+- Your first test is one button. Pick a build, press Test, and see what it reached. Each build says if it is ready or compiles first. The test is the Benchmark, after a warm-up, with no frame cap: about 11 minutes in all, once the shaders are made. You see which of the five parts it is in
+- After it: your fps, the slowest moments, pictures of the run, how steady it was, the fps over time and in each of the five parts, what limited it and the memory it used, and how other builds did on the same graphics card with the same settings. From there you can play the build, test another one or share the result
+- If a test goes wrong, you see the likely reason in plain words and a "Try again" button. The question about bug reports comes then, not at the first start
+- The Benchmark page shows more as you go: the leaderboard after one build, fair A/B tests, more columns and the results website after two. "Results website" is also on a first test's result and in the "..." menu. Settings > Benchmark page > Full skips that. If you already have results, you have the full page
+- "Benchmark a build" is short: the build and the number of runs. "More options" has everything else, and stays open if you leave it open
+- The tutorial now shows the first time you turn on advanced mode, and is about what that adds
+- The Lab's texts no longer suggest that PS5 files work, and no longer name XCL and AnyXboxX, whose projects are gone. Nothing was removed: a build of that kind you already have stays in your list
+
+A calmer Settings window
+- Six short pages instead of one long one: General, Benchmarks, Playing, Overlay, Sharing and Advanced. Each setting is one line, and the "?" beside it says what it does
+- "Advanced mode" and "Show everything" are one choice now: the Benchmark page starts small, is full, or is advanced
+- The Done button is gone. Every choice was already saved as you made it, so just close the window
+
+Compiling
+- While a build makes its shaders, you see each step with its own count, the time left in that step, the speed, the processor and the disk space. In tests too, where it only said how many minutes had passed
+- Many builds make most of their shaders only once the game is open. That is shown too, with its count and time left, and a build is called ready only once a test of it ran to its end
+- A build that doesn't say how far it is shows the time so far and that it is still working
+- While a test is timed, the seconds are shown instead of the flight's log lines
+- "Tell me when it's ready" sends a message when it is done
+- Warm-ups look at your PC's free memory and use as many processor threads as it can hold, up to all of them (at most 28, or 16 on Intel). Builds that hold themselves back while the game is open no longer do so in a warm-up. Playing and timed tests keep the build's own number
+- NVIDIA cards: the shader memory a build asks the driver for (2 GB) is now set for many more builds: Fidelity Hustler, Nerr, skodar's Hustler, LarpSandwich, Darner, Suspect, Beer and VCRR. Without it they ran with the driver's 512 MB, and some makers warn of crashes. Each result says how much it had. The setting stays in the driver, so test these builds again before you compare them with older results (undo: the build's menu in Play)
+
+Straight into the city
+- Play skips the intro videos and gets you past the account choice and "press to start" by itself. Your save loads as always
+- The "press" screen is left out, in Play and in tests. The city comes in once: it no longer goes black again right after it first shows. In Play that means a few seconds more of black, and no street sign before it
+- Loading takes as long as before. The Lab only presses while the game's window is in front
+- The videos are also left out in builds without a switch of their own for it, such as VODKA, in Play and in tests
+- On from the start. To see the videos and screens again, untick "Go straight into the city" in Settings
+
+New builds show by themselves
+- A build you put in the Builds folder shows about 20 seconds after it is copied, without closing the Lab. That now also works for kinds of builds the Lab learns from a build pack: before, those needed a restart
+- A build that is still being copied or unpacked is not shown half finished
+- A round arrow beside "Add build" looks for new builds right away
+- The Lab doesn't look for builds while a test is timed
+
+Builds made with Hustler
+- They work like any other build now: add one, press Play, run a test. Nothing to set up by hand
+- Such a build makes its game program from your own copy of the game. The Lab does that when you add it
+- While its shaders are made you see how many are done and a bar, on the Play page and in tests, and near the end the time left. No empty black window
+- If a part is missing that comes from another download, the Lab says which one and where to put it
+- Windows only. Add a release, not source code
+- A test uses the shaders Play made, wherever your Play settings keep them, and tells the build where its DLSS files are. A settings file beside the game (env.ini) can no longer put another save or other settings into a test, in Beer too
+
+Builds you can put back
+- Builds disappear from the internet. When you add one from a link or a .zip, the Lab keeps that file, and "Add build" can put the build back from it
+- The files stay in the Lab's own folder on your PC and are never sent anywhere. Together they take at most 20 GB, and none is kept that would leave under 10 GB free on the drive. The Lab never deletes one by itself: when there is no room, new ones are not kept, and Settings says so
+- Settings shows the space they take and turns it off. "Free up space" can delete them
+- Builds you added before this version have no kept file
+
+Sharing results
+- "Community test" is ticked for new tests now, so more people's results can be compared. After your first one the Lab asks if it may share them on the results website. Nothing goes there by itself before you answer, and you can look at exactly what is sent
+- If you had turned sharing off yourself, it stays off, and the tick stays off with it. Bug reports and anonymous stats are still off until you say yes to them
+- The tick is beside the build and the test now, with a line that says what it does. The Lab takes it off by itself where the website can't take the test, such as Series S
+- A Community test leaves the card timer out: no graphics card times or stutter causes in Analysis. Untick it to keep them. If such a test crashes, the Lab offers to run it once more with the crash trail, and that run isn't shared
+- Repeats an AI agent starts are never shared by themselves
+
+Before and after a test
+- A camera flight or deck spin that went wrong (it started late, or the city wasn't loaded in time) is stopped there and run once more by itself
+- Before a Community test runs, you are told if something keeps it off the board: Series S, no version in the build's name, another flight, or under 20 seconds
+- "Test it again" beside your result
+- A report says why the card timer has no times, instead of leaving that part out. While you play, the overlay says so when its fps comes from the card timer or the build itself
+- The Lab costs fewer fps while it times the graphics card: about 2% instead of 6% in Hustler. The notes it keeps in case the card crashes are now written only where the kind of work changes
+- Hustler and its relatives now get graphics card times and the crash trail too. Before, the card timer found nothing to time in them
+
+The window
+- A build you just added is the one picked for your first test. Before, the page stayed on the build picked earlier
+- "Add a build" has a "File..." button that also takes the .zip you downloaded. Before, you had to paste its path or drop it on the window
+- "Add a build" says what you pasted before you add it: a release and its version, source code or a folder, and whether it is on this PC already
+- Events has a heading for each day, and every table in Analysis can be copied for a spreadsheet
+- A newer Test Lab is looked for once a day while the Lab stays open. "Check for updates" in Settings installs it, and a finished download is kept if a game was in the way
+
+New in tests
+- Stutters are counted against the frames just before them, so a slow part of the city is no longer one long stutter and a hitch in a fast part is no longer missed. Older results show the new count too
+- A second low number: the average of the slowest 1% of frames. A rare long freeze pulls it down, and the 1% low can't show it. Frames over 50, 100 and 250 ms are counted too
+- A fair A/B test runs A, B, B, A and is judged by its own runs only, on the 1% low as well as the fps
+- An A/B test needs 3 runs of each build before it can call a gap real. Two could agree by luck
+- The 0.1% low is a dash when a test has under 1,000 frames: it was one single frame then
+- A build whose game file was replaced under the same name is noticed: its runs before and after are not mixed up in a verdict
+- "Where on the flight it stutters": which places stutter in every run, and which only did in the first one (most likely shaders)
+- The settings the game itself holds are read from its memory at the start and end of the timing, where the build lets it. They can confirm motion blur and picture size when a build's log says nothing, and every comparison lists what differed in the game itself, or says it wasn't read
+- A result shows the picture size also for builds whose log never names it: the size the game itself held
+- A comparison can be copied as text for a chat
+- A flight whose frame timer lost more than 1% of the frames is run once more: a lost frame looks like a stutter that never was
+- A flight whose camera stood still for a moment while the game went on doesn't count, and is run once more
+- Shaders another program saves while a test is timed are no longer taken for the game's
+- A game that crashes before its test is started once more, as before. The log of the crash is now kept (first-try in the run's folder); the second try used to write over it
+- A test in which a few shaders were still being made while it was timed is run again by itself. Before, only a lot of them was noticed
+- A test is stopped at once when it can't count any more: the keyboard or mouse reached the game, or a flight's own cars are gone. It used to run to its end first
+- A comparison says so when one side had many more cars or people on the street
+- The game's memory is written down from the moment it starts, not only while it is timed
+- A comparison shows when the Test Lab itself did something else on one side, such as its card timer (about 2% fps), and after a fair A/B test all its numbers come from that test's own runs
+- A touched keyboard or mouse no longer uses up the one repeat a test gets for shaders
+- The 1% low is worked out the same way in every result. A camera flight without the frame timer's file showed the average of the slowest 1% under that name, which is lower. Earlier flights like that are put right when they are shown
+- nativ64 on Linux: a camera flight goes on after the game's picture went black for a moment. The part that was flown again made the game end the flight, and the test failed
+- A test file (for AI agents and scripts) with a value the Lab doesn't know for CAP, WHEN, LOCKED, TIMER, HOOK, GUARD, PRESS or OWNWAY, such as TIMER=off, is refused and told what it may say. Before, that line did nothing and nobody was told
+
+Opening the Lab
+- With many results the Lab no longer opens thousands of small files at every start. It keeps their text together in one file and opens only those that changed. The first start after this update still reads them all once
+
+New in Play
+- While you play, the Test Lab writes down the fps, the longest frame, memory and the card once a second. After a crash, "Last session" (the … button) shows the last two minutes
+- Crashes for the time played, for each build
+
+Tests and results
+- A deck spin is timed for 44 seconds, two full turns of the camera, instead of 20. One turn takes 22, so a run could miss part of the view. If Settings still has the old 20 seconds, it becomes 44 once, because only the 44-second spin is the same every time. You can pick 20 again. Other lengths you saved, saved presets and queued tests keep theirs. **New 44 s tests are not averaged with your older ones:** once a build has a new test, its row shows the new length only, and the older runs stand under it, marked. Builds you don't test again stay as they are
+- A test whose game froze before the timing ended is not counted, and says so
+- "Slower than before" only compares tests at the same settings
+- Community board: deck spins of different lengths have rows of their own
+- Older PresentMon recordings made with --qpc_time_ms keep their real length. A two-minute one was read as many hours (thanks to timorjay)
+- The settings check no longer says DLSS didn't apply when the log's first lines only tell the largest sizes it could make. It reads the line in which the game really made DLSS, also in a log with terminal colours (thanks to timorjay)
+- On NVIDIA cards the Test Lab raises one driver setting before a test, the memory a game may use for its shaders (shader heap). It missed Hustler and builds made from it, Nerr, Darner, LarpSandwich, Suspect, Beer and VCRR, which ran at the driver's 512 MB. They get 2048 MB now, and the result says how much it was. "Undo the NVIDIA fix" in a build's menu on the Play page puts it back; a test raises it again
+
+Play and builds
+- A build that lies loose in Downloads, on the desktop or at the top of a drive is no longer added: the Test Lab asks you to put it in a folder of its own first. A folder inside Downloads is fine, and builds you added before keep working
+- "Delete build" asks before a build is gone for good. Windows deletes a folder that is too big for the Recycle Bin, or on a drive without one, without a word. No leaves the build untouched
+- A build is tested with the settings its own launcher gives it. The Test Lab tries the launcher out in a copy of the build, so nothing in your folder changes. Before, options for other cards or that you never turned on could slip in (HDR on a new Sauce)
+- A launcher that can tell its settings is asked for them (VODKA and builds made from it). Where the Test Lab can't read a launcher, it says so
+- LarpMoreBetter and builds like it run with your settings file (lmb.toml)
+- The Series X start file is used, also when the build has one for Series S first, and the program made for your processor when the build has one
+- Shaders are prepared before the first test for Sauce and KittyGasm too
+- A build is no longer said to have frame generation on because of a preset you didn't pick
+- A build's launcher is no longer taken for the game (Arc VI, VIBox, Fortuna)
+- New on the Play page: "Settings of all builds" shows every build's resolution, upscaler, Ray Reconstruction, HDR, frame cap and more side by side. Pick one there and every build that has it gets the same, and new benchmarks can start with them too (request 48)
+- "No cap" is no longer marked as not applied because of another setting with CAP in its name, and a setting asked off that is off anyway no longer counts as a change on the results board
+- A build you hide on the Play page stays hidden. "Show hidden builds" brings it back
+- Links to a build's own site work, such as LarpCity's, now that its GitHub page is gone. Before, only GitHub, GTA Hub and Codeberg did
+- A build is no longer lost when the Test Lab is closed in the middle of downloading it again: the one before is put back at the next start
+- An AI agent that tests a link it tested before no longer replaces that build's folder, with whatever you changed in it
+- Kelvaroq's source code can be compiled again: the part of it that GitHub took down comes from GTA Hub, and is checked to be the very same code
+- From a release with files for several cards, an Intel Arc card gets the one for Arc, other cards no longer can, and a whole build is taken before an update
+
+The Test Lab itself
+- The Test Lab is completely portable: it writes only in its own folder. Its libraries and temporary files used to go to Windows' temporary folder (on Linux to hidden folders in your home folder). What older versions left there is removed at the first start
+- Windows: the choice of the fast graphics card that the Test Lab makes for a game is taken back when it closes
+- Linux: the menu entry is there while the Test Lab is open, and goes when it closes. Make a shortcut on the Play page if you want to keep it
+- The window no longer stands still while it reads your results and builds. When it does stand still for over 2 seconds, it writes down how long and what it was doing
+- The window no longer waits for Windows to say whether a game is running, or for the overlay's frame timer to end. After a test or a game it could stand still for a few seconds
+- Play, its cards, the search and the leaderboard now show the same fps for a build: the average of all its counted runs. Play used to show its best setup's
+- Looking at a build no longer leaves an empty shader folder, and settings of programs you deleted leave Settings.txt
+- Errors the Test Lab goes on after are written down too, in skipped-errors.txt, and go along with a report from the bug button
+- An AI agent can go on asking the Test Lab other things while it waits for tests to finish
+- When AI agents share your PC, a bar at the top says who does what, until when, and whether you can use the PC meanwhile
+- New for AI agents: try a new camera flight without touching the Test Lab's files, check whether two runs were really the same, get everything about a crash in one answer, and try a new Test Lab version beside this one
+- New in Settings, off unless you turn it on: AI agents test only while you're away. Their tests start once nobody has touched the PC for 10 minutes and no game or film is open. Touch the mouse or keyboard and the test stops; it doesn't count and runs again later. "Turn off" is in the bar at the top
+- AI agents can use the Test Lab's window without it jumping in front of what you're doing
+- AI agents can make the shaders of several builds one after another. It uses the processor at low priority, pauses when you play and goes on afterwards
+- AI agents can check a whole new Test Lab version with one command, and get one list of what passed, what failed and what it could not check
+- Community board: a run with a whole preset can be shared (up to 60 changed settings, 10 before), and the preset's name is shown
+- When the graphics card crashes on Windows, the crash record says what the card was doing. That was written down before, but in a file of its own that no report took along
+
+Removed
+- The daily look for a newer release of a build, with its "Update available" tag and "Update" button. If somebody else took over a build's page, the Test Lab would have offered you their file. "Add a build" with a link works as before, and so does the Test Lab's own update
+
+Bug reports
+- A crash report now says what led up to the crash: how far the game got, the first errors in its whole log, whether the settings you asked for were applied, and the last 30 seconds of a benchmark (memory, video memory, fps, the card's temperature)
+- It also says when the build last worked on your PC and what changed since: the Test Lab, the driver, the system, the build or a setting
+- It names your free space, the kind of drive, and which of a few known overlays are open (such as Discord or RivaTuner). No other program is looked for
+- If you had bug reports on, you are asked once whether they may hold this. Until you say yes, they stay as they were
+- Shared pictures, copied reports and results, comparisons and a run's zip leave out names, gamertags, passwords, e-mail addresses and whose folder it is
+
+Tests that don't count
+- A benchmark that starts with fewer cars or people than it should, or loses them on the way, doesn't count. It would be easier for your PC than everybody else's
+- If the game gives no camera for the next place, the benchmark asks again for five seconds. Before, the whole run was lost
+
+Fixed, after reading all of the code a fifth time
+- The settings check took an upscaler named in a settings file for one at work, called FSR applied where the build says DLSS made the picture, and read motion blur turned off twice as asked on
+- Compare says when a test was not the same every time. A test's second try is told as one
+- A report no longer shows freezes that never were when its timing was stopped half-way
+- Export in Compare, and the files made to share a run, no longer hold your gamertag, nor a folder with your name
+- When an AI agent's Play can't start, the Lab says why and carries on
+- Screenshots and reading a build's launcher also work on a PC without Microsoft's Visual C++ download
+- A Windows recording made during a test is always ended, also when the Lab closes in the middle
+- Linux: a game whose start script ends at once still gets a crash dump, and after an update the licences of new parts are there too
+- Website: a link to a comparison always opens the builds you picked, a board without results says so, and path tracing or a second program is no newer version of a build
+
+Fixed, after reading all of the code a second time
+- Only one Test Lab at a time runs the tests of a folder. A second window or "ltl run" could take the same tests
+- Names in bug reports: an account called Victor or Ray no longer spoils words like VICTORY_RT in the report
+- The community board refuses a setting or reason that is too long: the Test Lab now says so before it sends the run. The same for more than 60 changed settings. A setting given twice no longer gets a run refused
+- "Logs zipped" no longer shows when a build failed to zip its logs
+- The graphics card's times are right in slow games too, and ray tracing has rows of its own
+- A camera flight that starts late because the picture was gone is no longer taken for one that is the same as the others
+- AI agents: under "ltl run", ending a test works and the rest says that it needs the window. A request nobody read in time is dropped, where it could start a game hours later. Taking out half of an A/B set takes out its other half too
+- The guide names the window's buttons as they are now
+- Settings: each choice is saved as you make it. All of them were written when the window closed, which put back what an AI agent or another window had changed meanwhile
+- AI agents: a build's best result is of deck spins only, where a camera flight could be shown as its best
+- Linux: a folder with a named pipe in it no longer stops the Test Lab for good when it looks for a build's program there
+- When the overlay stays on "Waiting for frames", the Test Lab writes down in its events how late the numbers came. That shows where they got stuck
+- A report no longer says that shaders were still being compiled when the game only saved other files of its own
+- Linux: the deck spin leaderboard opened empty, with "No tests yet", while there were results
+- The analysis page no longer takes a game's regular report of its frames for shader work. It called a warmed-up test "not fully warmed up", and shaders the cause of stutters
+- A test with a frame cap in its settings, which the Test Lab takes off, is no longer called "a menu" for running faster than that cap
+- Asking how big a build's shader cache is no longer leaves an empty folder behind
+
+Fixed, after reading all of the code a third time
+- AMD cards on Windows: the readings (power, temperatures, clocks, fan, what holds the card back) come from the driver's own log now, which works on RX 9000 cards too. The call used before lost their power reading with newer drivers. It is still asked for what the log doesn't have
+- AMD cards on Windows: after a driver update or a driver crash the readings come back by themselves within a few seconds to a minute, while the Lab stays open
+- AMD cards on Linux: the Lab tells what holds the card back (power, current, heat), and says that the power is the chip's, not the whole card's. A second card that sleeps is no longer asked for readings, which could wake it
+- Graphics inside a Ryzen processor: their power is marked as the whole processor's and never compared with a card's. Games no longer start on them because they were lent more memory than the real card has
+- Impossible readings, which some AMD drivers give after the PC slept, are left out and noted for the bug report, which now also has every number the AMD driver gives
+- The warning that the video memory is nearly full goes by the card the game draws on, also on a PC with two cards
+- When a build can't be added, the window says so at once, with the reason. Before, it said "Test failed" half a minute later without one, also after a build that was added well
+- Linux: the Play page no longer says "driver changed" after every test on a PC with an AMD or Intel card
+- AMD cards: a build whose launcher asks for DLSS is tested with AMD's FSR instead, if the build has it. Before, the result said its settings didn't apply and it couldn't go on the Community board. What you pick yourself is never changed: the Lab tells you before the test if it needs an NVIDIA card
+- Each result says which upscaler made its picture and in which mode, by the game's own log: DLSS, FSR or XeSS, or none if it did not start. On the leaderboard, a test's page, Compare and the shared picture. Before, the leaderboard showed what was asked for
+- Compare says when the two tests ran on different graphics cards or with different upscalers
+- FSR or XeSS that the driver refused no longer counts as working because the game's log names it
+- Linux: a wrong address in the Lab's camera flight ends that one look at the game's cars and people, as on Windows. It would have ended the game
+- Linux: the Test Lab finds your screens also where the program xrandr is not installed. There it knew neither their size nor which one the game was on
+- Linux: a test says which screen it asks the game to open on
+- Linux: the videos of runs play without installing anything. The Test Lab brings a small FFmpeg of its own for them
+- Linux: an AMD card is named exactly, as on Windows (Radeon RX 7800 XT). Before, some were called by two names at once (RX 7700 XT / 7800 XT), so their results stood apart from the same card's. The driver's version is also told on a PC without vulkaninfo
+- The first nativ64, Sabre or Vilocity build in a fresh Test Lab could not be added: right after you agreed to its build pack it said no game was there. It worked the second time
+- The benchmark: shaders made or a window lying over the game between two parts no longer spoil the run. Nothing is timed there
+- The benchmark's stutters, slowest moments, frame times and "what limited it" are worked out for each part. Before, a slow part looked like one long stutter
+- The game's busiest threads are those of the timed seconds. The loading before a flight used to count too
+- Graphics card times in short or slow tests came out too low when a reading held no timed frame, on Linux also too high
+- A game that closes while the Test Lab is being closed is no longer written down as a crash
+- A shared result that could not be sent is sent at the next start. A name in a build's name or version is taken out before it goes
+- The question whether to update can no longer be answered by a key you pressed for something else
+- A video that is open closes when you press Play, so it costs the game no fps
+- The window no longer waits for Windows while a first test runs or shaders are made
+- Analysis says "Reading" while it reads, not that there is nothing
+- Two builds with the same name, added right after each other, no longer replace each other
+- "Video memory full" is only said when the card really was full
+- A comparison says which side is better only from 3 runs of each on
+- A warm-up is no longer repeated because of shaders the game made during the test
+- A download of Microsoft's compiler that broke off halfway is finished the next time, not used as it is
+- Results website: "Find my PC" shows one set of picture settings, named above the bars. It used to mix them
+- Linux: a fresh Test Lab had no benchmark save, so it refused every test. The download holds it now
+- The benchmark's parts begin exactly where the camera does. Each one was cut a moment too late
+- A benchmark in which one part froze nearly the whole time is not counted. It got an average of the other parts
+- A frame cap is also found when only some parts of a benchmark reach it
+- Pause also holds a test that has to be done again. It went back into the queue and started at once
+- The PC stays awake while shaders are made or tests run, also when nobody is there
+- Tests set aside while you play come back, also after a crash or a freeze
+- "Skip" skips the test you were asked about, not the next one if yours ended meanwhile
+- Settings, notes and the archive: two windows or an AI agent writing at the same moment no longer lose anything
+- The bug button also sends what your graphics card and its driver can do and what they refused, how the last game's readings went, and what the game's own log says about the card, from its first line on. So a fault on a card we don't have can be found from one report
+- Darner's newest version is no longer held at 30 fps in tests: it wants the number 1000 for "no limit", not the word
+- LarpMoreBetter 0.8.1 no longer fails with "closed by itself": it starts itself anew when the Test Lab skips its start screens. The Test Lab notices that once and uses keys from then on
+- A name in the game's log is taken out of a bug report when it is the value of a private setting or the account that is signed in
+- Clean-up works when the Test Lab's folder lies behind a link
+- The stand-in that keeps a controller out of a test was in no download. Every download has it now
+- "Warm up shaders" says when it is waiting for other shaders. It said the build has no warm-up
+- The window no longer stands still while a build is asked how it makes its shaders
+- The overlay counts stutters as the result does. With the card timer on it left out every one of 40 ms or less
+- The overlay no longer counts what happens in menus and before the city is there, in builds that tell it
+- Linux: the overlay fits the screen at 125% and 150%, and its key keeps working while an AI agent uses the Test Lab
+- The overlay's key being taken by another program is written in the Test Lab's events
+- A benchmark whose build had no room for all its cars is done once more, and not counted when it happens again
+- A game or build on a drive's root (E:\), or in a folder with accents, starts as it should
+- A name with a space in it is taken whole out of a bug report, also from the logs behind the bug button
+- "Run more to tell them apart" says when two builds are too close for that
+- For AI agents: builds are only compared by runs of the same test
+- Results website: a click while the results load no longer says there are none
+
 ## 3.1.0
 
 A read of all the Test Lab's code from start to end, and the bugs it turned up. The ones you may have met:
@@ -41,6 +349,7 @@ Your private details
 The Test Lab itself
 - An update that fails half-way leaves the Test Lab as it was
 - The overlay shows 60 fps no longer over a frozen game, and old stutters no longer as new
+- In a benchmark the overlay counts stutters from the start of the test. Before, it also counted the uneven frames of the loading screens, hundreds of them
 - The card timer no longer crashes a game now and then as it starts or records its lists
 - AMD, Intel and two-card PCs: compute work, video memory and Intel's memory clock are read right
 

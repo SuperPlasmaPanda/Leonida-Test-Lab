@@ -26,10 +26,10 @@ void submit_thunk(void* user)
 // The request for a plain vehicle of `model`, as the game's own create
 // requests have it.
 void fill_request(VehicleCreateRequest& r, uint64_t model, float x, float y, float z,
-                  float heading) noexcept
+                  float heading, int32_t look, const uint32_t* given) noexcept
 {
     r.model = model;
-    r.region = -1;
+    r.region = look;
     r.position = {x, y, z, 0.0f};
     r.heading = heading;
     r.flags[0x3Au - 0x38u] = 1u;
@@ -38,6 +38,17 @@ void fill_request(VehicleCreateRequest& r, uint64_t model, float x, float y, flo
     r.mod_capacity = 9u;
     r.mods = r.inline_mods;
     r.source_index = -1;
+    if (!given) return;
+    // (Test Lab: how the game's own one looked: the hash of a look or a preset, its number, whether it is a preset, eight parts)
+    r.model = given[0];
+    r.region = static_cast<int32_t>(given[1]);
+    r.flags[(given[2] ? 0x46u : 0x47u) - 0x38u] = 1u;
+    r.variation_hash = given[3];
+    // (each part has its place: an empty one is handed on too)
+    for (int i = 4; i < 11; ++i) {
+        r.inline_mods[i - 4] = given[i];
+        if (given[i]) r.mod_count = static_cast<uint32_t>(i - 3);
+    }
 }
 
 } // namespace
@@ -61,7 +72,8 @@ vise_status_t vehicle_create_native(void* user, NativeCallContext& ctx) noexcept
         return VISE_ERR_INTERNAL;
     if (native->disabled.load(std::memory_order_acquire))
         return VISE_ERR_UNAVAILABLE;
-    if (ctx.arg_count != vehicle_create_native_args)
+    if (ctx.arg_count != vehicle_create_native_args && ctx.arg_count != vehicle_create_native_args + 1u &&
+        ctx.arg_count != vehicle_create_native_args + 2u)
         return VISE_ERR_INVALID_ARG;
 
     const uint64_t model = ctx.arg_u64(0);
@@ -77,7 +89,9 @@ vise_status_t vehicle_create_native(void* user, NativeCallContext& ctx) noexcept
         return VISE_ERR_UNAVAILABLE;
 
     VehicleCreateRequest request{};
-    fill_request(request, model, x, y, z, heading);
+    const int32_t look = ctx.arg_count > vehicle_create_native_args ? static_cast<int32_t>(ctx.arg_u64(4)) : -1;
+    const auto* const given = ctx.arg_count > vehicle_create_native_args + 1u ? reinterpret_cast<const uint32_t*>(ctx.arg_u64(5)) : nullptr;
+    fill_request(request, model, x, y, z, heading, look, given);
     SubmitCall call{native->game.submit, &request, vehicle_create_no_request, 0};
     const FaultReport report = invoke_guarded(submit_thunk, &call);
     if (report.faulted) {
@@ -92,6 +106,7 @@ vise_status_t vehicle_create_native(void* user, NativeCallContext& ctx) noexcept
     else if (call.status == vehicle_create_status_busy && call.id == vehicle_create_no_request)
         result = 0;
     ctx.set_return_i32(result);
+    ctx.set_return_i32(call.status, 1u); // (Test Lab: why it refused)
     return VISE_OK;
 }
 

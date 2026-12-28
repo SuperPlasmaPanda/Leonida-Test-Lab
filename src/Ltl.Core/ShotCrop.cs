@@ -25,6 +25,17 @@ namespace Ltl
             if (l >= r.Left + r.Width * 0.2 && rt <= r.Right - r.Width * 0.2 && tp >= r.Top + r.Height * 0.2 && bt <= r.Bottom - r.Height * 0.2) return r;
             return new Rectangle(l, tp, rt - l + 1, bt - tp + 1);
         }
+        // Where in the window the game's picture is, when the window has another shape than what the game draws: all of it (stretched), or
+        // between black bars. A dark street is no bar: every point looked at has to be black, on both sides.
+        internal static Rectangle Shown(IPicture b, Rectangle window, Size drawn)
+        {
+            double k = Math.Min((double)window.Width / drawn.Width, (double)window.Height / drawn.Height); int w = (int)Math.Round(drawn.Width * k), h = (int)Math.Round(drawn.Height * k);
+            if (window.Width - w < 8 && window.Height - h < 8) return window;
+            var middle = new Rectangle(window.X + (window.Width - w) / 2, window.Y + (window.Height - h) / 2, w, h); var clear = Rectangle.Inflate(middle, 2, 2);
+            for (int y = window.Top; y < window.Bottom; y += Math.Max(1, window.Height / 120)) for (int x = window.Left; x < window.Right; x += Math.Max(1, window.Width / 160))
+                if (!clear.Contains(x, y)) { var c = b.Pixel(x, y); if (c.R + c.G + c.B > 6) return window; }
+            return middle;
+        }
         // What to leave out at the top when comparing a stored shot: 0.04 for one taken before 13 Dec 2026 (a title bar:
         // its top row one flat colour), 0 for one cut to the game.
         public static double TopOf(string path)

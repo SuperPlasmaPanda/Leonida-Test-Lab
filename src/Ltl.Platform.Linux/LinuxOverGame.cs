@@ -77,6 +77,7 @@ namespace Ltl
             }
             listening = true; listener = new Thread(() => Listen(mods, vk)) { IsBackground = true, Name = "overlay key" }; listener.Start();
         }
+        static bool keyTold;
         void Listen(uint mods, uint vk)
         {
             var k = XOpenDisplay(null); if (k == IntPtr.Zero) { listening = false; return; }
@@ -86,7 +87,8 @@ namespace Ltl
                 if (code == 0) { Runner.Event("overlay: its key is not on this keyboard"); return; }
                 uint m = (mods & 1) * 8 | (mods & 2) * 2 | (mods & 4) / 4 | (mods & 8) * 8; XkbSetDetectableAutoRepeat(k, true, out _);
                 var locks = new uint[] { 0, 2, 16, 18 };   // (with Caps Lock and Num Lock on too)
-                foreach (var l in locks) XGrabKey(k, code, m | l, top, false, 1, 1); XSync(k, false); bool down = false;
+                X11Windows.LastErrorOn = IntPtr.Zero; foreach (var l in locks) XGrabKey(k, code, m | l, top, false, 1, 1); XSync(k, false); bool down = false;
+                if (X11Windows.LastErrorOn == k && !keyTold) { keyTold = true; Runner.Event("overlay: its key does nothing in the game: another program has it. Settings, Overlay key, takes another"); }
                 while (listening)
                 {
                     while (XPending(k) > 0) { XNextEvent(k, out var e); if (e.type == KeyPress && !down) { down = true; pressed(); } else if (e.type == KeyRelease) down = false; }

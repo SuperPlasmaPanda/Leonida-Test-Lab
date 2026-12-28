@@ -23,6 +23,7 @@ column changes migrate-changes.sql
 column upscaler migrate-2.0.13-upscaler.sql
 column system migrate-3.0-system.sql
 column timing migrate-3.0.1-flights.sql
+column parts migrate-3.2-parts.sql
 npx wrangler d1 execute ltl-results --remote --file=schema.sql
 echo "3/3  Going live"; npx wrangler deploy
 echo "Done. The Labs' Share and stats switches now reach it; nothing is sent from a Lab where they are off."

@@ -52,7 +52,7 @@ namespace Ltl
             {
                 if (U.Key(result, key) == null) result.Add(key + "=" + value);
             }
-            AddDefault("TIMED", Lab.GetInt("TimedSeconds", 20, 10, 180).ToString(U.Inv));
+            AddDefault("TIMED", SpinLength.Own.ToString(U.Inv));
             AddDefault("EXTERNAL", Runner.TurningStart);
             if (freezeTools)
             {

@@ -53,10 +53,10 @@ namespace Ltl
                     if (p.ExitCode == 0 && done > 20)
                     {
                         var keep = U.Lines(Lab.R("build-times.txt")).Where(x => !x.StartsWith(key + "\t")).ToList(); keep.Add($"{key}\t{(Clock - t0).ToString("0", U.Inv)}\t{done}");
-                        try { U.Write(Lab.R("build-times.txt"), string.Join("\r\n", keep) + "\r\n"); } catch { }
+                        try { U.Write(Lab.R("build-times.txt"), string.Join("\r\n", keep) + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     }
                 }
-                catch (StopRunner) { try { p.Kill(); } catch { } throw; }
+                catch (StopRunner) { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } throw; }
                 p.WaitForExit();
                 lock (sb) U.Write(log, sb.ToString());
                 return p.ExitCode;
@@ -78,21 +78,21 @@ namespace Ltl
             catch { return null; }
         }
 
-        // FETCH=<link>: a GitHub repo page, a branch (/tree/<branch>), a release page, or a direct link to
+        // FETCH=<link>: a GitHub repo page, a branch (/tree/<branch>), a release page, the same on a Forgejo or Gitea site, or a direct link to
         // a .zip or a victory.exe, downloaded into the build's folder. Its target folder is kept.
+        internal static void FetchForChecks(string url, string dest, string status) => Fetch(url, dest, new Run { Label = "selftest-fetch", Status = status, Tree = dest, Lines = new List<string> { "COMPILE=1" } });
         static void Fetch(string url, string dest, Run r)
         {
             r.Progress("Downloading the build", 1);
             string u = url.Trim().Trim('"'), get = u, commit = "";
+            var kept = KeptDownloads.Of(u); string build = Path.GetFileName(Paths.Bare(Path.GetFullPath(dest))), keep = null, keepAs = null; bool keepMoves = true;   // (KeptDownloads.cs)
             var m = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?/releases(?:/tag/([^/#?]+)|/(latest))?/?$");   // (/releases alone: the newest release)
             var m2 = Regex.Match(u, @"^https?://github\.com/([^/]+)/([^/#?]+?)(?:\.git)?(?:/tree/(.+?))?/?$");
-            // Forgejo / Gitea hosts (e.g. git.gtahub.st, codeberg.org)
-            var mf = Regex.Match(u, @"^https?://(git\.gtahub\.st|codeberg\.org)/([^/]+)/([^/#?]+?)(?:\.git)?/releases(?:/tag/([^/#?]+)|/(latest))?/?$");
-            var mf2 = Regex.Match(u, @"^https?://(git\.gtahub\.st|codeberg\.org)/([^/]+)/([^/#?]+?)(?:\.git)?(?:/src/branch/(.+?))?/?$");
+            var other = m.Success || m2.Success ? null : BuildLink.Of(u, Net.Get); if (other != null) u = other.Page;   // (a project on another site; u: where it is now, so its updates are found there)
             string PickReleaseAsset(object rel)
             {
                 var assets = Json.L(rel, "assets").Select(a => new { N = Json.S(a, "name") ?? "", U = Json.S(a, "browser_download_url") }).ToList();
-                string vendor = ""; try { vendor = Os.Cards.Main()?.Vendor ?? ""; } catch { } if (vendor != "nvidia" && vendor != "amd" && vendor != "intel") vendor = "";
+                string vendor = ""; try { vendor = Os.Cards.Main()?.Vendor ?? ""; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } if (vendor != "nvidia" && vendor != "amd" && vendor != "intel") vendor = "";
                 var name = BuildFile.Pick(assets.Select(a => a.N), vendor); var asset = assets.FirstOrDefault(a => a.N == name && name != null);
                 if (asset != null) r.Progress("Downloading " + asset.N, 1);
                 return asset != null ? asset.U : Json.S(rel, "zipball_url");
@@ -103,12 +103,7 @@ namespace Ltl
                 var rel = Json.Parse(Net.Get(!m.Groups[3].Success ? $"https://api.github.com/repos/{o}/{rp}/releases/latest" : $"https://api.github.com/repos/{o}/{rp}/releases/tags/{m.Groups[3].Value}"));
                 get = PickReleaseAsset(rel);
             }
-            else if (mf.Success)
-            {
-                string host = mf.Groups[1].Value, o = mf.Groups[2].Value, rp = mf.Groups[3].Value;
-                var rel = Json.Parse(Net.Get(!mf.Groups[4].Success ? $"https://{host}/api/v1/repos/{o}/{rp}/releases/latest" : $"https://{host}/api/v1/repos/{o}/{rp}/releases/tags/{mf.Groups[4].Value}"));
-                get = PickReleaseAsset(rel);
-            }
+            else if (other != null && other.Release) get = PickReleaseAsset(Json.Parse(Net.Get(other.Api + (other.At == "" ? "/releases/latest" : "/releases/tags/" + other.At))));
             else if (m2.Success)
             {
                 string o = m2.Groups[1].Value, rp = m2.Groups[2].Value, br = m2.Groups[3].Value;
@@ -118,56 +113,80 @@ namespace Ltl
                     var sha = Json.S(cm, "sha"); var c2 = Json.At(cm, "commit");
                     if (!string.IsNullOrEmpty(sha)) { commit = $"{sha} ({Json.S(Json.At(c2, "committer"), "date")}) {(Json.S(c2, "message") ?? "").Split('\n')[0].Trim()}"; get = $"https://codeload.github.com/{o}/{rp}/zip/{sha}"; }
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (commit == "") get = br != "" ? $"https://codeload.github.com/{o}/{rp}/zip/refs/heads/{br}" : $"https://github.com/{o}/{rp}/archive/HEAD.zip";
-            }
-            else if (mf2.Success)
-            {
-                string host = mf2.Groups[1].Value, o = mf2.Groups[2].Value, rp = mf2.Groups[3].Value, br = mf2.Groups[4].Value;
-                try
-                {
-                    var cmList = Json.Parse(Net.Get($"https://{host}/api/v1/repos/{o}/{rp}/commits?limit=1" + (br != "" ? $"&sha={Uri.EscapeDataString(br)}" : ""))) as List<object>;
-                    var cm = cmList?.FirstOrDefault();
-                    var sha = Json.S(cm, "sha"); var c2 = Json.At(cm, "commit");
-                    if (!string.IsNullOrEmpty(sha)) { commit = $"{sha} ({Json.S(Json.At(c2, "committer"), "date")}) {(Json.S(c2, "message") ?? "").Split('\n')[0].Trim()}"; get = $"https://{host}/{o}/{rp}/archive/{sha}.zip"; }
-                }
-                catch { }
-                if (commit == "") get = br != "" ? $"https://{host}/{o}/{rp}/archive/{br}.zip" : $"https://{host}/{o}/{rp}/archive/main.zip";
             }
             // (beside the build, so also on its drive: a folder cannot be moved to another one, and Settings can have the builds and
             //  the tools on two. A name that starts with _ is no build)
             var beside = Path.GetDirectoryName(Paths.Bare(Path.GetFullPath(dest))); Directory.CreateDirectory(beside);
-            foreach (var left in Directory.GetDirectories(beside, "_download-*")) if (!Directory.Exists(Path.Combine(left, "before"))) try { Directory.Delete(left, true); } catch { }   // (of a Test Lab closed in the middle of one)
+            PutBack(beside);
             var tmp = Path.Combine(beside, "_download-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
-            var old = Path.Combine(tmp, "before");
+            var old = Path.Combine(tmp, "before"); var going = new FileStream(Path.Combine(tmp, "going-on"), FileMode.Create, FileAccess.Write, FileShare.None);   // (held while it lasts: PutBack)
             try
             {
-                var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);
-                Check();
-                var kind = BuildFile.Of(file);
-                if (kind == BuildFile.Kind.CannotUnpack) throw new Exception($"the link gave a .7z or .rar file, and the Test Lab can only unpack {BuildFile.Opens}. Unpack it yourself, then add its folder");
-                // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
-                if (kind == BuildFile.Kind.Other) throw new Exception($"the link gave a web page, not a build ({(Os.Name == "Linux" ? BuildFile.Opens + ", or a program" : ".zip or .exe")}). Use the GitHub page of the release, or the link of its .zip");
-                // (made whole first, beside it: a cut-off or broken zip fails here, while the build that was there is still whole)
+                // (made whole first, beside it: a cut-off or broken download fails here, while the build that was there is still whole)
                 var root = Path.Combine(tmp, "x");
-                if (kind == BuildFile.Kind.Program)
+                if (other != null && !other.Release)
                 {
-                    // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
-                    string name = ""; try { name = Path.GetFileName(new Uri(get).AbsolutePath); } catch { }
-                    if (Os.Name == "Linux") { if (name == "") name = "victory"; }
-                    else if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
-                    Directory.CreateDirectory(root); File.Move(file, Path.Combine(root, name)); BuildFile.Startable(Path.Combine(root, name));
+                    // (with Git, as such a site offers its code to programs: LarpCity's gives its .zip of it to browsers only)
+                    commit = GitCopy.Fetch(Packs.Git(s => r.Progress(s, 1)), other.Git, other.At == "" ? "HEAD" : "refs/heads/" + Uri.UnescapeDataString(other.At), root, s => Event($"{r.Label}: {s}"), Check);
+                    GitCopy.Delete(Path.Combine(root, ".git")); keepAs = build + ".zip"; keep = KeptDownloads.Pack(root, Path.Combine(tmp, "keep.zip"), build, Event);
                 }
                 else
                 {
-                    r.Progress("Unpacking the build", 2); BuildFile.Unpack(file, kind, root);
-                    var dirs = Directory.GetDirectories(root); if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
+                    var file = Path.Combine(tmp, "download.bin"); Net.DownloadBuild(get, file);
+                    Check();
+                    var kind = BuildFile.Of(file);
+                    if (kind == BuildFile.Kind.CannotUnpack) throw new Exception($"the link gave a .7z or .rar file, and the Test Lab can only unpack {BuildFile.Opens}. Unpack it yourself, then add its folder");
+                    // (Checked before the build's folder is touched: a link to a web page leaves nothing behind.)
+                    if (kind == BuildFile.Kind.Other) throw new Exception($"the link gave a web page, not a build ({(Os.Name == "Linux" ? BuildFile.Opens + ", or a program" : ".zip or .exe")}). Use the project's own page for the release, or the link of its .zip");
+                    if (kind == BuildFile.Kind.Program)
+                    {
+                        // (named as in the link, vodka.exe stays vodka.exe: the name and its contents say which fork it is)
+                        string name = ""; try { name = kept != null ? Path.GetFileName(kept.File) : Path.GetFileName(new Uri(get).AbsolutePath); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                        if (Os.Name == "Linux") { if (name == "") name = "victory"; }
+                        else if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = "victory.exe";
+                        Directory.CreateDirectory(root); File.Move(file, Path.Combine(root, name)); BuildFile.Startable(Path.Combine(root, name));
+                        keep = Path.Combine(dest, name); keepAs = name; keepMoves = false;   // (the build is that one file: copied once it is in place)
+                    }
+                    else
+                    {
+                        r.Progress("Unpacking the build", 2); BuildFile.Unpack(file, kind, root); keep = file; keepAs = KeptDownloads.NameOf(get, build, kind);
+                        var dirs = Directory.GetDirectories(root); if (dirs.Length == 1 && Directory.GetFiles(root).Length == 0) root = dirs[0];
+                    }
                 }
+                bool nested = m2.Success && File.Exists(Path.Combine(root, ".gitmodules"));
                 if (m2.Success) { try { FetchNested(m2.Groups[1].Value, m2.Groups[2].Value, commit.Split(' ')[0], root, r); } catch (StopRunner) { throw; } catch (Exception e) { Event($"{r.Label}: a project nested in this one could not be downloaded ({e.Message})"); } }
+                if (nested) { keepAs = build + ".zip"; keep = KeptDownloads.Pack(root, Path.Combine(tmp, "keep.zip"), build, Event); }   // (the download itself lacks the projects nested in it)
+                if (kept != null) { u = kept.Link; commit = kept.Commit; }   // (put back: it came from where it came from then)
                 U.Write(Path.Combine(root, "downloaded-from.txt"), $"link: {u}\r\ncommit: {commit}\r\ndownloaded: {DateTime.Now:s}\r\n{TimesTold}\r\n");
+                U.Write(Path.Combine(tmp, "build.txt"), build);
                 PutInPlace(root, dest, old);
+                if (kept == null && keep != null) KeptDownloads.Keep(keep, keepMoves, keepAs, build, u, commit, r.Has("COMPILE=1"), Event);
             }
-            finally { if (!Directory.Exists(old)) try { Directory.Delete(tmp, true); } catch { } }   // (old still there: the build that was there could not be put back, so it is kept)
+            finally { going.Dispose(); if (!Directory.Exists(old)) try { Directory.Delete(tmp, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (old still there: the build that was there could not be put back, so it is kept)
+        }
+
+        // What a Test Lab closed in the middle of a download left in the builds' folder: the download goes, and a build that had stepped aside
+        // for its new version is put back, unless the new one was whole already.
+        internal static void PutBack(string builds)
+        {
+            if (!Directory.Exists(builds)) return;
+            foreach (var left in Directory.GetDirectories(builds, "_download-*"))
+                try
+                {
+                    var mark = Path.Combine(left, "going-on"); if (File.Exists(mark)) using (new FileStream(mark, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }   // (another Lab with the same builds is at it: refused)
+                    if (!Regex.IsMatch(Path.GetFileName(left), "^_download-[0-9a-f]{8}$") && !File.Exists(mark) && !File.Exists(Path.Combine(left, "build.txt")) && Directory.EnumerateFileSystemEntries(left).Any()) continue;   // (a folder of the person's own that is only called so)
+                    string old = Path.Combine(left, "before"), name = U.First(Path.Combine(left, "build.txt"));
+                    if (Directory.Exists(old) && !File.Exists(Path.Combine(left, "placed.txt")))
+                    {
+                        if (string.IsNullOrEmpty(name)) continue;   // (from before the name was kept: left for the person)
+                        var dest = Path.Combine(builds, Path.GetFileName(name)); if (Directory.Exists(dest)) Directory.Move(dest, Path.Combine(left, "half-" + Guid.NewGuid().ToString("N").Substring(0, 8)));
+                        Directory.Move(old, dest); Event($"{name}: its new version was cut off while it was put in place, so the one before is back");
+                    }
+                    Directory.Delete(left, true);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); }
         }
 
         // The build in `fresh` takes the place of the one in dest, which steps aside to `old` and goes when all is done: a build
@@ -198,7 +217,8 @@ namespace Ltl
                 if (Directory.Exists(kept) && !Directory.Exists(target)) Directory.Move(kept, target);
             }
             catch { if (was) { if (Directory.Exists(dest)) Directory.Delete(dest, true); Directory.Move(old, dest); } throw; }
-            if (was) try { Directory.Delete(old, true); } catch { try { Directory.Move(old, old + "-replaced"); } catch { } }   // (a file in it is open: the next download clears it away, once it is no longer "before")
+            if (was) U.Write(Path.Combine(Path.GetDirectoryName(old), "placed.txt"), "");   // (from here on `old` may go: PutBack)
+            if (was) try { Directory.Delete(old, true); } catch { try { Directory.Move(old, old + "-replaced"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (a file in it is open: the next download clears it away, once it is no longer "before")
         }
         static bool SameFile(string a, string b)
         {
@@ -221,7 +241,7 @@ namespace Ltl
                 if (!Path.GetFullPath(into).StartsWith(Path.GetFullPath(dest) + Paths.Sep, StringComparison.OrdinalIgnoreCase)) continue;
                 if (Directory.Exists(into) && Directory.EnumerateFileSystemEntries(into).Any()) continue;
                 string pin = "";
-                try { if (sha != "") pin = Json.S(Json.Parse(Net.Get($"https://api.github.com/repos/{owner}/{repo}/contents/{rel}?ref={sha}")), "sha") ?? ""; } catch { }
+                try { if (sha != "") pin = Json.S(Json.Parse(Net.Get($"https://api.github.com/repos/{owner}/{repo}/contents/{rel}?ref={sha}")), "sha") ?? ""; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 r.Progress("Downloading a project nested in this one: " + rel, 2);
                 var tmp = Path.Combine(Path.GetDirectoryName(Paths.Bare(dest)), "nested-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);   // (on the build's drive)
                 var file = Path.Combine(tmp, "download.bin");
@@ -232,7 +252,7 @@ namespace Ltl
                 Directory.CreateDirectory(into);
                 foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(into, Path.GetFileName(d)));
                 foreach (var f in Directory.GetFiles(root)) File.Move(f, Path.Combine(into, Path.GetFileName(f)));
-                try { Directory.Delete(tmp, true); } catch { }
+                try { Directory.Delete(tmp, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 Event($"{r.Label}: downloaded the nested project {rel}" + (pin != "" ? " at the commit this build pins" : " (latest: the pinned commit could not be read)"));
             }
         }
@@ -275,7 +295,14 @@ namespace Ltl
                         Net.DownloadBuild($"https://codeload.github.com/{repo}/zip/{at}", Path.Combine(tmp, "d.zip")); Check();
                         ZipFile.ExtractToDirectory(Path.Combine(tmp, "d.zip"), Path.Combine(tmp, "x"));
                         var root = Path.Combine(tmp, "x"); var ds = Directory.GetDirectories(root); if (ds.Length == 1 && Directory.GetFiles(root).Length == 0) root = ds[0];
-                        Directory.CreateDirectory(Path.GetDirectoryName(dir)); Directory.Move(root, dir); try { Directory.Delete(tmp, true); } catch { }
+                        Directory.CreateDirectory(Path.GetDirectoryName(dir)); Directory.Move(root, dir); try { Directory.Delete(tmp, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                        break;
+                    }
+                    case "git_commit":
+                    {
+                        var from = fill(a[1]); if (!Regex.IsMatch(from, @"^https://[\w.-]+(/[\w.~-]+)+$")) throw new Exception("not the address of a project: " + from);
+                        var at = fill(a[2]); if (!Regex.IsMatch(at, "^[0-9a-f]{40}$")) throw new Exception("not the whole name of a commit: " + at);
+                        GitCopy.Fetch(Packs.Git(s => r.Progress(s, 4)), from, at, inside(a[3]), s => U.Append(buildLog, s + "\r\n"), Check);
                         break;
                     }
                     case "git_apply":
@@ -285,8 +312,8 @@ namespace Ltl
                         foreach (var p in patches)
                         {
                             Check();
-                            var psi = new ProcessStartInfo(git, "-c core.autocrlf=false apply --whitespace=nowarn \"" + p + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true, WorkingDirectory = dir };
-                            using (var pr = Process.Start(psi)) { var err = pr.StandardError.ReadToEnd(); pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); U.Append(buildLog, Path.GetFileName(p) + (pr.ExitCode == 0 ? ": applied\r\n" : ": FAILED\r\n" + err + "\r\n")); if (pr.ExitCode != 0) throw new Exception("the patch " + Path.GetFileName(p) + " does not apply"); }
+                            string said = ""; bool ok = GitCopy.Run(git, dir, s => said = s + "\r\n", Check, "apply", "--whitespace=nowarn", p);
+                            U.Append(buildLog, Path.GetFileName(p) + (ok ? ": applied\r\n" : ": FAILED\r\n" + said)); if (!ok) throw new Exception("the patch " + Path.GetFileName(p) + " does not apply");
                         }
                         break;
                     }
@@ -298,7 +325,7 @@ namespace Ltl
                         if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, false, false, false)) throw new Exception(Toolchain.Why);
                         Toolchain.RustFor(dir);
                         var log2 = buildLog + ".pack"; int code = Cargo(string.Join(" ", a.Skip(2).Select(fill)), dir, null, log2, r);
-                        try { U.Append(buildLog, U.Read(log2)); File.Delete(log2); } catch { }
+                        try { U.Append(buildLog, U.Read(log2)); File.Delete(log2); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                         if (code != 0) throw new Exception("compiling failed");
                         break;
                     }
@@ -314,7 +341,7 @@ namespace Ltl
             if (File.Exists(Path.Combine(tree, "Cargo.toml"))) return tree;
             if (!Directory.Exists(tree)) return null;
             var c = new List<string>();
-            foreach (var d1 in Directory.GetDirectories(tree)) { c.Add(d1); try { c.AddRange(Directory.GetDirectories(d1)); } catch { } }
+            foreach (var d1 in Directory.GetDirectories(tree)) { c.Add(d1); try { c.AddRange(Directory.GetDirectories(d1)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             return c.Where(d => !Paths.Has(d, @"\target") && File.Exists(Path.Combine(d, "Cargo.toml")) && U.Read(Path.Combine(d, "Cargo.toml")).Contains("[workspace]")).OrderBy(d => d.Length).FirstOrDefault();
         }
 

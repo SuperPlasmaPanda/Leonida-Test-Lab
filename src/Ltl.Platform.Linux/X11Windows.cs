@@ -34,7 +34,18 @@ namespace Ltl
         [DllImport(X)] static extern int XQueryPointer(IntPtr d, IntPtr w, out IntPtr root, out IntPtr child, out int rootX, out int rootY, out int x, out int y, out uint buttons); [DllImport(X)] static extern int XQueryKeymap(IntPtr d, byte[] keys);
         [DllImport(X)] static extern int XSelectInput(IntPtr d, IntPtr w, IntPtr mask); [DllImport(X)] static extern int XPending(IntPtr d); [DllImport(X)] static extern int XNextEvent(IntPtr d, out Message e);
 
-        readonly object one = new object(); IntPtr display, root; OnError quiet; int errors;
+        [StructLayout(LayoutKind.Sequential)] struct Saver { public IntPtr window; public int state, kind; public UIntPtr since, idle, mask; }
+        [DllImport("libXss.so.1")] static extern int XScreenSaverQueryInfo(IntPtr d, IntPtr w, ref Saver s); [DllImport("libXss.so.1")] static extern bool XScreenSaverQueryExtension(IntPtr d, out int events, out int errors);
+        const string R = "libXrandr.so.2";
+        [StructLayout(LayoutKind.Sequential)] struct Resources { public UIntPtr time, configTime; public int nCrtc; public IntPtr crtcs; public int nOutput; public IntPtr outputs; public int nMode; public IntPtr modes; }
+        [StructLayout(LayoutKind.Sequential)] struct Mode { public UIntPtr id; public uint width, height; public UIntPtr clock; public uint hStart, hEnd, hTotal, hSkew, vStart, vEnd, vTotal; public IntPtr name; public uint nameLength; public UIntPtr flags; }
+        [StructLayout(LayoutKind.Sequential)] struct Output { public UIntPtr time, crtc; public IntPtr name; public int nameLength; public UIntPtr mmWidth, mmHeight; public ushort connection, subpixel; public int nCrtc; public IntPtr crtcs; public int nClone; public IntPtr clones; public int nMode, nPreferred; public IntPtr modes; }
+        [StructLayout(LayoutKind.Sequential)] struct Crtc { public UIntPtr time; public int x, y; public uint width, height; public UIntPtr mode; public ushort rotation; public int nOutput; public IntPtr outputs; public ushort rotations; public int nPossible; public IntPtr possible; }
+        [DllImport(R)] static extern IntPtr XRRGetScreenResourcesCurrent(IntPtr d, IntPtr w); [DllImport(R)] static extern void XRRFreeScreenResources(IntPtr r); [DllImport(R)] static extern UIntPtr XRRGetOutputPrimary(IntPtr d, IntPtr w);
+        [DllImport(R)] static extern IntPtr XRRGetOutputInfo(IntPtr d, IntPtr r, UIntPtr output); [DllImport(R)] static extern void XRRFreeOutputInfo(IntPtr o);
+        [DllImport(R)] static extern IntPtr XRRGetCrtcInfo(IntPtr d, IntPtr r, UIntPtr crtc); [DllImport(R)] static extern void XRRFreeCrtcInfo(IntPtr c);
+
+        readonly object one = new object(); IntPtr display, root; OnError quiet; int errors; internal static volatile IntPtr LastErrorOn;
         // One connection, used by one thread at a time. A window may close between two questions: X11 then reports an error,
         // which is counted here (its own handler would end the whole program).
         T Ask<T>(Func<T> f)
@@ -44,7 +55,7 @@ namespace Ltl
                 if (display == IntPtr.Zero)
                 {
                     XInitThreads(); display = XOpenDisplay(null); if (display == IntPtr.Zero) throw new InvalidOperationException("no X11 display (DISPLAY is not set, or Xwayland does not run): the game's window cannot be reached");
-                    XSetErrorHandler(quiet = (d, e) => { errors++; return 0; }); root = XDefaultRootWindow(display);
+                    XSetErrorHandler(quiet = (d, e) => { errors++; LastErrorOn = d; return 0; }); root = XDefaultRootWindow(display);
                 }
                 Read(); return f();
             }
@@ -163,6 +174,44 @@ namespace Ltl
         {
             XQueryPointer(display, root, out _, out _, out var x, out var y, out _, out _, out var buttons); var keys = new byte[32]; XQueryKeymap(display, keys);
             var now = $"{x} {y} {buttons} {Convert.ToHexString(keys)}"; if (now != input) { input = now; inputAt = unchecked((uint)Environment.TickCount64); } return inputAt;
+        });
+
+        // How long nobody has used this PC, by an X11 desktop's own clock, in milliseconds; null: it has none. (Xwayland's knows only what reaches its own windows)
+        public uint? IdleMs() => Ask(() =>
+        {
+            try { var s = new Saver(); return XScreenSaverQueryExtension(display, out _, out _) && XScreenSaverQueryInfo(display, root, ref s) != 0 ? (uint)s.idle : (uint?)null; } catch (DllNotFoundException) { return null; }
+        });
+        // Is there a window that fills a whole screen (and is not put away)?
+        public bool AnyFullScreen() => Ask(() =>
+        {
+            long full = Atom("_NET_WM_STATE_FULLSCREEN").ToInt64(), away = Atom("_NET_WM_STATE_HIDDEN").ToInt64();
+            return Numbers(root, "_NET_CLIENT_LIST", 4096).Any(w => Numbers(new IntPtr(w), "_NET_WM_STATE") is var s && s.Contains(full) && !s.Contains(away));
+        });
+
+        // The screens, in the words of the program xrandr, for a PC that hasn't got it (some systems leave it out; the library is always there: the Lab's window needs it too).
+        public string Screens() => Ask(() =>
+        {
+            var said = new StringBuilder(); var all = XRRGetScreenResourcesCurrent(display, root); if (all == IntPtr.Zero) return "";
+            try
+            {
+                var r = Marshal.PtrToStructure<Resources>(all); var main = XRRGetOutputPrimary(display, root); var modes = Enumerable.Range(0, r.nMode).Select(i => Marshal.PtrToStructure<Mode>(r.modes + i * Marshal.SizeOf<Mode>())).ToDictionary(m => m.id);
+                for (int i = 0; i < r.nOutput; i++)
+                {
+                    var id = (UIntPtr)(ulong)Marshal.ReadInt64(r.outputs, i * 8); var at = XRRGetOutputInfo(display, all, id); if (at == IntPtr.Zero) continue;
+                    try
+                    {
+                        var o = Marshal.PtrToStructure<Output>(at); var name = Marshal.PtrToStringUTF8(o.name, o.nameLength); if (o.connection != 0) continue; UIntPtr now = default; said.Append(name + " connected " + (id == main ? "primary " : ""));   // (0: connected)
+                        if (o.crtc != UIntPtr.Zero && XRRGetCrtcInfo(display, all, o.crtc) is var c && c != IntPtr.Zero) try { var p = Marshal.PtrToStructure<Crtc>(c); now = p.mode; said.Append($"{p.width}x{p.height}+{p.x}+{p.y} "); } finally { XRRFreeCrtcInfo(c); }
+                        said.Append($"{o.mmWidth}mm x {o.mmHeight}mm\n");
+                        for (int k = 0; k < o.nMode; k++)
+                            if (modes.TryGetValue((UIntPtr)(ulong)Marshal.ReadInt64(o.modes, k * 8), out var m))
+                                said.Append(System.Globalization.CultureInfo.InvariantCulture, $"   {m.width}x{m.height}  {((ulong)m.hTotal * m.vTotal == 0 ? 0 : (ulong)m.clock / ((double)m.hTotal * m.vTotal)) * ((m.flags & 0x10) != 0 ? 2 : (m.flags & 0x20) != 0 ? 0.5 : 1):0.00}{(m.id == now ? "*" : "")}\n");   // (interlaced; each line twice)
+                    }
+                    finally { XRRFreeOutputInfo(at); }
+                }
+            }
+            finally { XRRFreeScreenResources(all); }
+            return said.ToString();
         });
 
         // The window's own content, also while other windows cover it (Xwayland keeps each window's picture apart).

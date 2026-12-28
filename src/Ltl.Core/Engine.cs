@@ -46,14 +46,29 @@ namespace Ltl
         public static string ScreenNamed(string value) { var s = (value ?? "").Trim().Split(' ')[0]; return s == "" ? null : s; }
         public static string MainScreen() { var s = Os.Desktop.ScreenSize(); return s.Width > 0 ? Os.Desktop.ScreenOfSize(s.Width, s.Height) : null; }
         public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0], NoCap = new string[0], InTests = new string[0], Own = new string[0];
-        public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter, KeyMasks;
+        public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter, KeyMasks, LockedTests;   // (LockedTests: the locked tests were seen to work in this kind of build)
+        public bool OwnProgram;   // (the game's own program made to run on Windows, not one that runs the game: Hustler.cs)
         // {gamefile} the Xbox game's exe, {game} its folder, {eboot} the PS5 game's eboot.bin, {ps5} its folder, {args} the test's own arguments
         public static readonly Engine Victory = new Engine { Name = "victory", Shown = "VIctory", Exe = "victory.exe", Exes = new[] { "victory.exe" }, Package = "victory", Env = "VICTORY_", Console = true,
             Run = "run \"{gamefile}\" --execute {args}", Note = "Xbox Series files; VIctory and every fork of it (built into the Test Lab)", Detect = new[] { "package:victory" }, Needs = new[] { "rust" } };
 
-        static Engine[] all;
-        public static Engine[] All { get { return all ?? (all = new[] { Victory }.Concat(Packs.Installed()).ToArray()); } }
+        static Engine[] all; static string packsSeen; static long packsLooked;
+        // (a pack put in, changed or taken away while the Lab is open counts too: its folder is looked at again every 2 s at most)
+        internal static int LookAgainMs = 2000;   // (a check looks sooner)
+        public static Engine[] All
+        {
+            get
+            {
+                var now = all; if (now != null && Environment.TickCount64 - packsLooked < LookAgainMs) return now;
+                var packs = Packs.Stamp(); bool changed = packsSeen != null && packs != packsSeen; packsLooked = Environment.TickCount64;
+                if (now != null && !changed) return now;
+                packsSeen = packs; all = now = new[] { Victory }.Concat(Packs.Installed()).ToArray(); if (changed) WriteList();
+                return now;
+            }
+        }
         public static void Reload() { all = null; }
+        // Which packs All was made from: another text once a pack came, changed or went.
+        public static string PacksSeen { get { _ = All; return packsSeen; } }
 
         // Only the Test Lab's overlay on screen, in tests and in Play: every build's own fps/stats panel is turned off by its
         // own switch. The switch names are the family's (every larp-family build reads <prefix>PERF_OVERLAY; some also show
@@ -67,30 +82,50 @@ namespace Ltl
             return pre.SelectMany(p => OwnPanels.Select(n => p + n));
         }
         public static Engine Named(string n) => All.FirstOrDefault(e => string.Equals(e.Name, (n ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
-        public static Engine OfExe(string exe) { var f = U.Leaf(exe ?? ""); return All.FirstOrDefault(e => e.Exes.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase))) ?? Probe(exe); }
+        // (a program of the Hustler family is told by what it is, also when a pack on this PC names a file like it)
+        public static Engine OfExe(string exe) { var f = U.Leaf(exe ?? ""); if (Hustler.Library(exe) != null) return Probe(exe); return All.FirstOrDefault(e => e.Exes.Any(x => string.Equals(x, f, StringComparison.OrdinalIgnoreCase))) ?? Probe(exe); }
         public static bool IsGameExe(string exe) => OfExe(exe) != null;
         public static IEnumerable<string> ProcNames => All.SelectMany(e => e.Exes).Concat(Probed().Where(p => p[3] != "").Select(p => p[0])).Select(Path.GetFileNameWithoutExtension).Distinct(StringComparer.OrdinalIgnoreCase);
+        // A game's program: of a name known here, or one that is a game by what is in it (a new build, or a new name for one, that this Lab has not met yet).
+        public static bool KnownGame(string exe) => ProcNames.Contains(Path.GetFileNameWithoutExtension(exe ?? ""), StringComparer.OrdinalIgnoreCase) || IsGameExe(exe);
         // The settings prefixes of every kind of build known here (VICTORY_, the packs', the recognised forks').
         public static IEnumerable<string> Prefixes => All.Select(e => e.Env).Concat(Probed().Select(p => p[3])).Where(x => !string.IsNullOrEmpty(x)).Distinct();
 
         // A VIctory fork with no pack of its own (larp, Darner, VODKA, Legend and whatever comes next) is recognised from its
         // program: every fork keeps VIctory's `run <game> --execute` and names its settings <PREFIX>_GAME_DIR. The prefix is
-        // read from the exe once and kept in Data\App\probed.txt (path|size|date|prefix; no prefix: not a game), which
+        // read from the exe once and kept in Data\App\programs.txt (path|size|date|prefix; no prefix: not a game), which
         // the window, the helper and agents share. So a new fork needs no pack and no change here.
-        static string ProbedFile => Path.Combine(Lab.P("App"), "probed.txt");
+        static string ProbedFile => Path.Combine(Lab.P("App"), "programs.txt");   // (probed.txt until 3.0.2, when a launcher could be taken for the game)
         static DateTime probedAt; static string[][] probedRows = new string[0][];
         static readonly Dictionary<string, Engine> kin = new Dictionary<string, Engine>(StringComparer.OrdinalIgnoreCase);
         static string[][] Probed()
         {
-            try { var t = File.GetLastWriteTimeUtc(ProbedFile); if (t != probedAt) { probedRows = U.Lines(ProbedFile).Select(l => l.Split('|')).Where(p => p.Length == 4).ToArray(); probedAt = t; } } catch { }
+            try { var t = File.GetLastWriteTimeUtc(ProbedFile); if (t != probedAt) { probedRows = U.Lines(ProbedFile).Select(l => l.Split('|')).Where(p => p.Length == 4).ToArray(); probedAt = t; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return probedRows;
         }
         public static string PrefixIn(byte[] program)
         {
-            var s = System.Text.Encoding.ASCII.GetString(program); if (!s.Contains("--execute")) return "";
-            var best = Regex.Matches(s, @"(?<![A-Z0-9_])([A-Z][A-Z0-9]{2,14})_GAME_DIR(?![A-Z0-9_])").Cast<Match>().GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).FirstOrDefault();
-            return best == null ? "" : best.Key + "_";
+            var s = System.Text.Encoding.ASCII.GetString(program); return s.Contains("--execute") && !IsLauncherWindow(s) ? SettingsPrefix(s) : "";
         }
+        // The prefix of the settings a program or library reads, by its <PREFIX>_GAME_DIR; "": it has none.
+        internal static string SettingsPrefix(string s)
+        {
+            var best = Regex.Matches(s, @"(?<![A-Z0-9_])([A-Z][A-Z0-9]{2,14})_GAME_DIR(?![A-Z0-9_])").Cast<Match>().GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).FirstOrDefault();
+            if (best != null) return best.Key + "_";
+            // (texts lie end to end in a program, so the name may have another's end in front of it, and the next behind: DIRLARP_GAME_DIRLARP. The right
+            //  start is the one the program's other settings have, standing by themselves)
+            var glued = Regex.Match(s, @"([A-Z0-9]{3,25})_GAME_DIR"); if (!glued.Success) return "";
+            var w = glued.Groups[1].Value;
+            var own = Enumerable.Range(0, w.Length - 2).Select(i => w.Substring(i)).Where(p => char.IsLetter(p[0])).Select(p => (Name: p, Times: Regex.Matches(s, "(?<![A-Z0-9_])" + p + "_[A-Z]").Count)).OrderByDescending(p => p.Times).FirstOrDefault();
+            return own.Times >= 3 ? own.Name + "_" : "";
+        }
+        // A launcher with a window of its own that starts the game's program: it knows `run <game> --execute` and <PREFIX>_GAME_DIR
+        // too (Arc VI, VIBox, Fortuna). Told by what only one of them has: the launcher what draws its window (a web page, egui),
+        // the game's program the Windows calls with which it lays out the console's memory.
+        static bool IsLauncherWindow(string program) => new[] { "WebView2", "tauri", "egui" }.Any(program.Contains) && !LaysOutMemory.Any(program.Contains);
+        static readonly string[] LaysOutMemory = { "VirtualAlloc2", "MapViewOfFile3" };
+        // The program that is the game itself, not another that only knows how to start it (a pack's own: by its name).
+        public static bool IsGame(string exe) { var e = OfExe(exe); return e != null && (!e.VictoryKin || RunsGame(exe)); }
         // Does this program run the game (`run <game> --execute`, its settings named <PREFIX>_GAME_DIR), as every VIctory
         // fork's does? A launcher window that only starts such a program does not.
         public static bool RunsGame(string exe) => Probe(exe) != null;
@@ -98,11 +133,12 @@ namespace Ltl
         {
             try
             {
+                if (Hustler.Library(exe) is string library) return OwnProgramOf(exe, library);
                 var fi = new FileInfo(exe ?? ""); if (!fi.Exists || !Os.Processes.IsProgram(fi.FullName) || fi.Length < (1 << 20) || fi.Length > (500L << 20)) return null;
                 string size = fi.Length.ToString(), date = fi.LastWriteTimeUtc.Ticks.ToString();
                 var row = Probed().FirstOrDefault(p => string.Equals(p[0], fi.FullName, StringComparison.OrdinalIgnoreCase) && p[1] == size && p[2] == date);
                 var env = row != null ? row[3] : PrefixIn(File.ReadAllBytes(fi.FullName));
-                if (row == null) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch { }
+                if (row == null) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (env == "") return null;
                 // (the VI-Ultrawide add-on built into a fork: its program names the add-on's options file and its own switch,
                 //  <PREFIX>ULTRAWIDE. So Play's Picture shape needs no pack for VODKA, Beer, Tequila or the next one.)
@@ -115,6 +151,18 @@ namespace Ltl
                 }
             }
             catch { return null; }
+        }
+
+        // One of the Hustler family (Hustler.cs), kept like the forks: one Engine for a program and its settings names, and a row in
+        // programs.txt, so the helper knows its process for a game too.
+        static Engine OwnProgramOf(string exe, string library)
+        {
+            var fi = new FileInfo(exe); var env = Hustler.PrefixOf(library); string row = $"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|{env}";
+            lock (kin)
+            {
+                if (!Probed().Any(p => string.Join("|", p).Equals(row, StringComparison.OrdinalIgnoreCase))) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, row + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                var key = fi.Name + "|" + env + "|own program"; return kin.TryGetValue(key, out var e) ? e : kin[key] = Hustler.Kind(fi.Name, env);
+            }
         }
 
         // Does a folder hold this kind of build? Rules: "package:<name>" (a Rust project with a folder apps\<name> or
@@ -134,7 +182,7 @@ namespace Ltl
                     }
                     else if (kv[0] == "exe" && FindFile(tree, v) != null) return true;
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             return false;
         }
@@ -151,10 +199,45 @@ namespace Ltl
             // (a VIctory fork's pack names its program, but a build may ship a launcher window of the same name beside the
             //  program: bandaid 1.0.7's game was bandaid.exe, 0.0.4's Bandaid.exe is its launcher and bin\larp.exe the game.
             //  A fork's program is the one that runs the game, `run <game> --execute`: a file of that name that does not is passed over.)
-            foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = exes.FirstOrDefault(p => string.Equals(Path.GetFileName(p), x, StringComparison.OrdinalIgnoreCase) && (!e.VictoryKin || RunsGame(p))); if (f != null) return f; }
+            foreach (var e in only != null ? new[] { only } : All) foreach (var x in e.Exes) { var f = exes.FirstOrDefault(p => string.Equals(Path.GetFileName(p), x, StringComparison.OrdinalIgnoreCase) && (!e.VictoryKin || RunsGame(p))); if (f != null) return ForThisPc(f); }
             if (only != null) return null;
-            // (no program of a known name: one that is a VIctory fork by its own contents, the shortest path first)
-            try { return exes.FirstOrDefault(p => Probe(p) != null); } catch { return null; }
+            // (no program of a known name: one that is a VIctory fork by its own contents, the shortest path first; one that lays
+            //  out the console's memory before one that does not, such as a tool of the build's that also starts the game)
+            try { var forks = exes.Where(p => Probe(p) != null).ToList(); return ForThisPc(forks.FirstOrDefault(p => LaysOutMemory.Any(w => ExeWords.Has(p, w, true))) ?? forks.FirstOrDefault()); } catch { return null; }
+        }
+        // What to say of a folder with programs in it but none the Test Lab can start: a game's program of a kind it does not know,
+        // or only the build's launcher, which brings the game's program itself (Fortuna). Null: neither is there.
+        public static string WhyNone(string tree)
+        {
+            try
+            {
+                foreach (var p in ExesIn(tree ?? "").Where(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && new FileInfo(p).Length is > (1 << 20) and < (500L << 20)))
+                {
+                    var s = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(p));
+                    if (LaysOutMemory.All(s.Contains)) return $"its game program ({Path.GetFileName(p)}) is of a kind the Test Lab does not know how to start: it runs from the build's own launcher only";
+                    if (s.Contains("--execute") && IsLauncherWindow(s)) return $"only the build's launcher ({Path.GetFileName(p)}) is there, not the game's program. Start the launcher once and let it get its files, then add the folder again";
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            return null;
+        }
+        // A build may ship its program more than once, made for newer processors (larp-znver5.exe, larp-avx2.exe beside larp.exe).
+        // Its launcher starts the one for this PC, so a test does too.
+        public static string ForThisPc(string exe) => exe == null ? null : ForProcessor(exe, Processor.Kinds());
+        internal static string ForProcessor(string exe, IEnumerable<string> kinds)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(exe), name = Path.GetFileNameWithoutExtension(exe), ext = Path.GetExtension(exe);
+                foreach (var k in kinds)
+                {
+                    var other = Path.Combine(dir, name + "-" + k + ext); if (!File.Exists(other) || !IsGame(other)) continue;
+                    // (one far older than the plain program is left from another version, unpacked over)
+                    if ((File.GetLastWriteTimeUtc(exe) - File.GetLastWriteTimeUtc(other)).TotalHours < 24) return other;
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            return exe;
         }
         // Every program of this system in a folder, the shortest path first. Folders that hold only compiler leftovers or source control are not
         // walked (deps, incremental, .fingerprint, build\CMakeFiles, .git): they are most of a source tree's files and never the game.
@@ -167,17 +250,18 @@ namespace Ltl
             while (todo.Count > 0)
             {
                 var d = todo.Pop();
-                try { l.AddRange(Directory.GetFiles(d).Where(f => Os.Processes.IsProgram(f) || named.Contains(Path.GetFileName(f)))); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch { }
+                try { l.AddRange(Directory.GetFiles(d).Where(f => Os.Processes.IsProgram(f) || named.Contains(Path.GetFileName(f)))); foreach (var s in Directory.GetDirectories(d)) if (!notWalked.Contains(Path.GetFileName(s))) todo.Push(s); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             return l.OrderBy(p => p.Length).ToList();
         }
         // The engine of a build's folder, among the built-in one and the packs already on this PC.
         public static Engine OfTree(string tree, string kind = null, string exe = null)
         {
+            if (Hustler.Library(exe) != null) return OfExe(exe);   // (over a pack that names a file like it: OfExe)
             var k = Named(kind); if (k != null) return k;
             if (!string.IsNullOrEmpty(exe) && OfExe(exe) != null) return OfExe(exe);
             if (Victory.Matches(tree)) return Victory;
-            foreach (var e in All) if (e != Victory && e.Matches(tree)) return e;
+            foreach (var e in All) if (e != Victory && e.Matches(tree)) return FindExe(tree, e) is string own && Hustler.Library(own) != null ? OfExe(own) : e;
             var f = FindExe(tree); return f != null ? OfExe(f) : Victory;
         }
         // Where a build keeps its own files (shader caches, saves of its own). Normally Data\Cache\<build>. An engine that
@@ -204,10 +288,10 @@ namespace Ltl
                     return now;
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return now;
         }
-        public string CacheDir(string build, Action<string> moved = null)
+        public string CacheDir(string build, Action<string> moved = null, bool make = true)
         {
             var inside = Path.Combine(Lab.Cache, build);
             try
@@ -217,11 +301,11 @@ namespace Ltl
                 {
                     var outside = Path.Combine(Path.GetDirectoryName(gf), "Leonida Test Lab cache", build);
                     if (Directory.Exists(inside) && !Directory.Exists(outside)) { Directory.CreateDirectory(Path.GetDirectoryName(outside)); Directory.Move(inside, outside); moved?.Invoke(outside); }
-                    Directory.CreateDirectory(outside); return outside;
+                    if (make) Directory.CreateDirectory(outside); return outside;
                 }
             }
-            catch { }
-            Directory.CreateDirectory(inside); return inside;
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            if (make) Directory.CreateDirectory(inside); return inside;
         }
         // The settings the build's own launcher would start the game with, asked of a program of the build that prints them (a pack's
         // `settings`): its NAME=value lines, this kind of build's own only. A value with a <place> in it is one it fills in as it starts.
@@ -241,6 +325,7 @@ namespace Ltl
         public string Args(string template, IEnumerable<string> extra)
         {
             var t = string.IsNullOrWhiteSpace(template) ? Run : template; var x = (extra ?? new string[0]).ToList();
+            if (OwnProgram) x.RemoveAll(t.Split(' ').Contains);   // (its launcher passes the same word)
             // (a launcher's own arguments may end with the game's, after "--" (bandaid: `-- -skipToIIS`): the program's
             //  --console goes before that "--", or the game, not the program, would get it)
             int sep = x.IndexOf("--");
@@ -249,8 +334,8 @@ namespace Ltl
                     if (x[i] == "--console") { var v = x[i + 1]; x.RemoveRange(i, 2); x.InsertRange(sep, new[] { "--console", v }); sep += 2; i++; }
             var a = string.Join(" ", x);
             bool had = t.Contains("{args}");
-            t = t.Replace("{gamefile}", Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")).Replace("{game}", Lab.GameDir ?? "")
-                 .Replace("{eboot}", Path.Combine(Lab.Ps5Dir ?? "", "eboot.bin")).Replace("{ps5}", Lab.Ps5Dir ?? "").Replace("{args}", a);
+            t = t.Replace("{gamefile}", Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe")).Replace("{game}", U.InQuotes(Lab.GameDir ?? ""))
+                 .Replace("{eboot}", Path.Combine(Lab.Ps5Dir ?? "", "eboot.bin")).Replace("{ps5}", U.InQuotes(Lab.Ps5Dir ?? "")).Replace("{args}", a);
             return (had ? t : t + " " + a).Trim();
         }
         // What a pack brings, in plain words (for the question before it is downloaded).
@@ -275,7 +360,7 @@ namespace Ltl
                 foreach (var e in All) { l.Add("[" + e.Name + "] " + e.Shown + (e == Victory ? "" : "  (build pack)")); l.Add("  exe: " + string.Join(", ", e.Exes)); l.Add("  starts as: <exe> " + e.Run); l.Add("  settings: " + e.Env + "NAME=value lines"); l.Add("  compiled by the Test Lab: " + (e.Package != null ? "yes (cargo build --release -p " + e.Package + ")" : "no, add a ready exe")); if (e.Steps.Length > 0) l.Add("  extra build steps: " + e.Steps.Length); l.Add("  " + e.Note); l.Add(""); }
                 var dir = Lab.P("App"); if (Directory.Exists(dir)) File.WriteAllLines(Path.Combine(dir, "engines.txt"), l);
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
     }
 }

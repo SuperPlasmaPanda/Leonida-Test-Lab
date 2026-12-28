@@ -15,6 +15,8 @@ namespace Ltl
         public static string Tools, Builds, GameDir, Ps5Dir = "", CfgFile;
         public static string Data;      // Data\: everything but the program itself and its guides
         public static string Cache, BenchSave, MySave;
+        // Where a test's copies of the save and of a launcher lie, which are emptied before the next: never in a cache folder borrowed from another Lab.
+        internal static string Scratch => OtherLab.Borrowed(Cache) ? Path.Combine(Data, "Cache") : Cache;
         static readonly string[] Moved = { "App", "Results", "Builds", "Cache", "Tools", "Benchmark save", "My save" };
         // A folder of the Test Lab: in Data\ (or, while one from before Data\ existed could not be moved yet, where it was).
         public static string P(string name) { var inData = Path.Combine(Data, name); var old = Path.Combine(Root, name); return Directory.Exists(inData) || !Directory.Exists(old) ? inData : old; }
@@ -29,7 +31,7 @@ namespace Ltl
                 {
                     var old = Path.Combine(Root, n); var now = Path.Combine(Data, n);
                     if (!Directory.Exists(old) || Directory.Exists(now)) continue;
-                    try { Directory.Move(old, now); any = true; } catch { }
+                    try { Directory.Move(old, now); any = true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 Init(Root);
                 if (!any) return;
@@ -51,10 +53,10 @@ namespace Ltl
                         if (t2 != text) File.WriteAllText(f, t2);
                         if (n2 != name) { var to = Path.Combine(Path.GetDirectoryName(f), n2); if (!File.Exists(to)) File.Move(f, to); }
                     }
-                    catch { }
+                    catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
         public static string Queue => Path.Combine(Results, "queue");
         // The queue files in a folder: only *.txt. A writer from outside writes <name>.tmp and renames it to .txt, so a
@@ -64,7 +66,7 @@ namespace Ltl
 
         public static void Init(string root = null)
         {
-            Root = root ?? AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            Root = root ?? Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);   // (D:\ stays as it is: D: is another folder)
             Data = Path.Combine(Root, "Data");
             AppDir = P("App");
             Export = P("Results"); Results = Path.Combine(Export, "Internal");
@@ -72,8 +74,10 @@ namespace Ltl
             CfgFile = Path.Combine(Root, "Settings.txt");
             if (File.Exists(CfgFile))
             {
-                var lines = U.Lines(CfgFile); string F(string name, string otherwise) => FolderIn(lines, name, Os.Name == "Linux") is string v ? Path.IsPathRooted(v) ? v : Path.GetFullPath(Path.Combine(Root, v)) : otherwise;
-                Results = F("ResultsDir", Results); Tools = F("ToolsDir", Tools); GameDir = F("GameDir", GameDir); Builds = F("BuildsDir", Builds); Ps5Dir = F("Ps5Dir", Ps5Dir);
+                // (held for a moment by another program: the folders would be the usual ones for as long as this program runs)
+                string[] lines = null; for (int i = 0; lines == null && i < 10; i++) try { using var fs = new FileStream(CfgFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var rd = new StreamReader(fs); lines = rd.ReadToEnd().Replace("\r", "").Split('\n'); } catch (IOException) { System.Threading.Thread.Sleep(30); }
+                lines ??= U.Lines(CfgFile); string F(string name, string otherwise) => FolderIn(lines, name, Os.Name == "Linux") is string v ? Path.IsPathRooted(v) ? v : Path.GetFullPath(Path.Combine(Root, v)) : otherwise;
+                Results = F("ResultsDir", Results); Tools = F("ToolsDir", Tools); GameDir = F("GameDir", GameDir); Builds = F("BuildsDir", Builds); Ps5Dir = F("Ps5Dir", Ps5Dir); Cache = F("CacheDir", Cache);   // (CacheDir: a copy of the Lab on trial uses the shaders already made, TryVersion.cs)
             }
             Directory.CreateDirectory(Queue);
         }
@@ -142,6 +146,9 @@ namespace Ltl
             });
         }
 
+        // Takes the options that are of no use any more out of Settings.txt (a program that is gone).
+        public static void Forget(Func<string, bool> gone) => EditCfg(lines => lines.RemoveAll(l => gone(l.Trim())));
+
         // Only normalize options owned by this schema. Preserve extensions and comments.
         internal static void Normalize(List<string> lines)
         {
@@ -156,19 +163,22 @@ namespace Ltl
                 for (int i = lines.Count - 1; i > first; i--)
                     if (lines[i].Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) lines.RemoveAt(i);
             }
-            Number("TimedSeconds", 10, 180, 20);
+            Number("TimedSeconds", 10, 180, SpinLength.Default);
             Number("AbRounds", 2, 5, 3);
             Number("DefaultRuns", 1, 5, 1);
             Number("ArchiveDays", 1, 3650, 30);
-            foreach (var key in new[] { "WarmUp", "BusyCheck", "DoneFlash" }) Number(key, 0, 1, 1);
-            foreach (var key in new[] { "DoneSound", "SkipIntros" }) Number(key, 0, 1, 0);
+            Number("KeepDownloadsGB", 1, 2000, 20);
+            foreach (var key in new[] { "WarmUp", "BusyCheck", "DoneFlash", "KeepDownloads", StraightIn.Setting }) Number(key, 0, 1, 1);
+            foreach (var key in new[] { "DoneSound", Away.Setting }) Number(key, 0, 1, 0);
             lines.RemoveAll(x => x.Trim().StartsWith("SettingsVersion=", StringComparison.OrdinalIgnoreCase));
             lines.Add("SettingsVersion=1");
         }
         // Settings.txt is changed by the window, the runner and agents, maybe at the same moment: one at a time (a mutex
         // every Test Lab process shares), read for real (a file that cannot be read is never taken as empty, which would
         // write it back with one line), and written beside it, then swapped in, so a reader never sees half a file.
-        static readonly System.Threading.Mutex cfgLock = new System.Threading.Mutex(false, "Local\\LeonidaTestLab.Settings");
+        // (on Linux a "Local" name is one terminal's: the window and an agent's `ltl` would not wait for each other)
+        static readonly System.Threading.Mutex cfgLock = OperatingSystem.IsWindows() ? new System.Threading.Mutex(false, "Local\\LeonidaTestLab.Settings")
+            : new System.Threading.Mutex(false, "LeonidaTestLab.Settings", new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
         static void EditCfg(Action<List<string>> change)
         {
             bool held = false;
@@ -191,7 +201,7 @@ namespace Ltl
                 if (File.Exists(CfgFile)) File.Replace(tmp, CfgFile, null); else File.Move(tmp, CfgFile);
             }
             catch (Exception e) { Diagnostics.Log("save Settings.txt", e); }
-            finally { if (held) try { cfgLock.ReleaseMutex(); } catch { } }
+            finally { if (held) try { cfgLock.ReleaseMutex(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         }
         public static string R(string name) => Path.Combine(Results, name);
     }

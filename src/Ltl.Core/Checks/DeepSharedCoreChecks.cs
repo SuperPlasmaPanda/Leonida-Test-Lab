@@ -25,6 +25,7 @@ namespace Ltl
                     (@"C:\a\x.dll;D:\Secret\y.dll", @"<path>\x.dll;<path>\y.dll") })
                     Same(BugReport.Scrub(from, "maxp", "DESKTOP-ABC"), to);
                 if (Os.Name == "Linux") foreach (var (from, to) in new[] { ("at /mnt/Secret (old)/My games/a.log", "at <path>/a.log"), ("/mnt/[Secret] x/a/b.so (deleted)", "<path>/b.so (deleted)") }) Same(BugReport.Scrub(from, "maxp", "pop-os"), to);
+                Same(BugReport.Scrub("VICTORY_RT=1 for Victor", "Victor", "PC-ABC"), "VICTORY_RT=1 for <user>");
                 // (a hard line must not take minutes)
                 var t = System.Diagnostics.Stopwatch.StartNew(); BugReport.Scrub(string.Concat(Enumerable.Repeat(@"C:\a (b) c, ", 2000)) + new string('(', 3000) + string.Concat(Enumerable.Repeat(" word", 3000)), "maxp", "pop-os"); Must(t.ElapsedMilliseconds < 5000, $"a long line took {t.ElapsedMilliseconds} ms");
             });
@@ -72,6 +73,22 @@ namespace Ltl
                     }
                 }
             });
+            step("a result shared by hand while the board can't be reached waits, and goes out when it is asked again", () =>
+            {
+                var relay = Lab.Get("ReportRelay", null); var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); probe.Start(); int port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+                const string run = "selftest-shared-later"; var outbox = Path.Combine(Community.Outbox, run + ".json"); var sent = Path.Combine(Community.Sent, run + ".json");
+                try
+                {
+                    Lab.Set("ReportRelay", $"http://localhost:{port}/"); Directory.CreateDirectory(Community.Outbox); U.Write(outbox, "{}");
+                    Same(Community.SendAsked(run), Community.NotSentYet); Must(File.Exists(outbox), "it does not wait");
+                    using (var web = new HttpListener())
+                    {
+                        web.Prefixes.Add($"http://localhost:{port}/"); web.Start(); System.Threading.Tasks.Task.Run(() => { try { web.GetContext().Response.Close(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } });
+                        Must(Community.SendAsked(run) == null && File.Exists(sent), "it was not sent when it was asked again");
+                    }
+                }
+                finally { File.Delete(outbox); File.Delete(sent); var l = U.Lines(Lab.CfgFile).Where(x => !x.StartsWith("ReportRelay=")).ToList(); if (relay != null) l.Add("ReportRelay=" + relay); File.WriteAllLines(Lab.CfgFile, l); }
+            });
             step("one crash makes one bug report: the result it cost is not reported as well", () =>
             {
                 string label = "selftest-onecrash", crash = Lab.R(label + "-crash.txt"), relay = Lab.Get("ReportRelay", null), on = Lab.Get("SendBugReports", "0"); var had = new HashSet<string>(Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox) : new string[0]);
@@ -115,6 +132,38 @@ namespace Ltl
                 Same(Json.S(Community.Make(run, null, "x", "y"), "lab_version"), "2.0.12");
                 Same(string.Join(" ", Community.Changes(run).Select(c => Json.S(c, "value"))), "(private) (path) max");
             });
+            step("a run with no picture yet is looked at once, and again when it has one", () =>
+            {
+                const string run = "selftest-no-picture"; var pic = Lab.R(run + "-shot-end.jpg");
+                try
+                {
+                    Data.RenewIndex(); Must(!Data.PictureKnown(run), "known before it was looked at"); Data.Picture(run); Must(Data.PictureKnown(run), "no picture: asked again without end");
+                    File.WriteAllText(pic, "x"); Data.RenewIndex(); Must(!Data.PictureKnown(run), "its first picture is not looked at");
+                }
+                finally { File.Delete(pic); Data.Forget(run); Data.RenewIndex(); }
+            });
+            step("the runs' small files are opened once: kept for the next start, and read again when they change", () =>
+            {
+                string a = Lab.R("selftest-kept-switches.txt"), b = Lab.R("selftest-kept-status.txt"), all = Path.Combine(Lab.Results, "kept", "run-files.bin");
+                var was = File.Exists(all) ? File.ReadAllBytes(all) : null; var old = DateTime.UtcNow.AddHours(-1);
+                void Put(string f, string text, DateTime at) { File.WriteAllText(f, text); File.SetLastWriteTimeUtc(f, at); }
+                (string A, string B, int Opened) Look() { using (var k = KeptReads.Start()) return (U.Read(a), U.Read(b), k.Opened); }
+                void Is((string A, string B, int Opened) got, string wantA, string wantB, int opened, string when) => Must(got == (wantA, wantB, opened), $"{when}: \"{got.A}\", \"{got.B}\", {got.Opened} opened");
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(all)); File.Delete(all); Put(a, "\uFEFFONE=1\r\nå", old); Put(b, "two", old);
+                    Is(Look(), "ONE=1\r\nå", "two", 2, "the first time"); Is(Look(), "ONE=1\r\nå", "two", 0, "the second time");
+                    Put(b, "2wo", old.AddSeconds(1)); Is(Look(), "ONE=1\r\nå", "2wo", 1, "one changed, as long as before"); Put(b, "longer", old.AddSeconds(1)); Is(Look(), "ONE=1\r\nå", "longer", 1, "one longer, of the same date");
+                    using (KeptReads.Start()) { Put(a, "new", old.AddMinutes(1)); U.Read(a); }
+                    Is(Look(), "new", "longer", 0, "one read alone: the other stays kept");
+                    File.Delete(b); Is(Look(), "new", "", 0, "one deleted");
+                    Put(b, "now", DateTime.UtcNow); Is(Look(), "new", "now", 1, "one just written"); Is(Look(), "new", "now", 1, "one just written, again: not kept yet"); Put(b, "two", old); Look();
+                    var whole = File.ReadAllBytes(all); File.WriteAllBytes(all, whole.Take(whole.Length - 9).ToArray()); Is(Look(), "new", "two", 2, "the kept file cut off"); File.WriteAllText(all, "something else"); Is(Look(), "new", "two", 2, "the kept file damaged"); Is(Look(), "new", "two", 0, "and made again");
+                    Must(KeptReads.Now == null, "still reading from the kept files after the end");
+                    Must(Directory.GetFiles(Path.GetDirectoryName(all)).Length == 1, "a part was left behind");
+                }
+                finally { File.Delete(a); File.Delete(b); if (was != null) File.WriteAllBytes(all, was); else File.Delete(all); }
+            });
             step("clean-up deletes a folder whose files differ only in capitals", () =>
             {
                 var dir = Lab.R("selftest-capitals"); Directory.CreateDirectory(dir);
@@ -141,6 +190,64 @@ namespace Ltl
                 string listed() => Data.KnownBuilds().FirstOrDefault(b => b.Name == "selftest-renamed")?.Exe;
                 try { var a = program("one"); Same(listed(), a); File.Delete(a); var c = program("two"); Same(listed(), c); }
                 finally { Directory.Delete(dir, true); }
+            });
+            step("a run of a build's second program has a name of its own", () =>
+            {
+                string top = Path.Combine(Path.GetTempPath(), "b"); string P(string p) => Path.Combine(top, Path.Combine(p.Split('/')));
+                foreach (var (main, exe, word) in new[] { ("tequila.exe", "tequila.exe", ""), ("tequila.exe", "native/tequila.exe", "native"), ("tequila.exe", "native/bin/tequila.exe", "native"), ("suspect-classic.exe", "suspect-native.exe", "native"), ("suspect.exe", "suspect-classic.exe", "classic"),
+                    ("Larp/bin/larp.exe", "Larp/bin/larp.exe", ""), ("larp.exe", "bin/larp.exe", ""), ("Larp/bin/larp.exe", "src/target/release/larp.exe", ""), ("larp-avx2.exe", "larp.exe", ""), ("larp.exe", "larp-znver5.exe", ""), ("visix.exe", "hustler.exe", "") })
+                    Same(BuildProgram.Word(top, P(main), P(exe)), word);
+                Same(string.Join("|", U.Pretty("zq-0.7.2 (native)")), "Zq|0.7.2 · native"); Must(BuildVersion.Newer("zq-0.7.3 (native)", "zq-0.7.2 (native)", null) && !BuildVersion.Newer("zq-0.7.3", "zq-0.7.2 (native)", null), "the versions of two programs mixed");
+            });
+            step("a run with path tracing has a name of its own, and is one of the same build", () =>
+            {
+                object Run(string build, params string[] set) => new Dictionary<string, object> { ["benchmark_build"] = build, ["launcher_settings"] = new List<object> { "ZQ_PATH_TRACING=off" }, ["extra_settings"] = set.Cast<object>().ToList() };
+                var full = new[] { "ZQ_PT_LITE=1", "ZQ_PT_ENABLE_SUN=1", "ZQ_PT_GI_BOUNCE_STRENGTH=0.75" };
+                foreach (var (build, set, name) in new[] { ("zq-0.8.1 (native)", full, "zq-0.8.1 (native, path tracing)"), ("zq-0.8.1 (native)", new[] { "ZQ_PT_LITE=1", "ZQ_PT_ENABLE_SUN=0" }, "zq-0.8.1 (native, path tracing lite)"),
+                    ("zq-0.8.1", new[] { "ZQ_PATH_TRACING=on" }, "zq-0.8.1 (path tracing)"), ("zq-0.8.1", new[] { "ZQ_PATH_TRACING=on", "ZQ_PATH_TRACING=0" }, "zq-0.8.1"), ("zq-0.8.1", new[] { "ZQ_PT_LITE=0", "ZQ_PT_ENABLE_SUN=1", "ZQ_RAY_TRACING=1" }, "zq-0.8.1"), ("zq-0.8.1", new string[0], "zq-0.8.1") })
+                {
+                    Same(BuildProgram.NameOf(Run(build, set)), name); Same(BuildProgram.NameOf(Run(name, set)), name); Same(BuildProgram.Bare(name), build);   // (read again: not named twice)
+                    Must(new KnownBuild { Name = build, Dir = "", Exe = "" }.Is(name), "not of its build: " + name);
+                }
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-pt-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    var asked = Run("zq-0.8.1 (native)", full); File.WriteAllText(Path.Combine(dir, "settings-check.json"), "{\"items\":[{\"name\":\"Path tracing\",\"ok\":true}]}"); RunValid.Judge(asked, dir); Same(BuildProgram.NameOf(asked), "zq-0.8.1 (native, path tracing)");
+                    File.WriteAllText(Path.Combine(dir, "settings-check.json"), "{\"items\":[{\"name\":\"Path tracing\",\"ok\":false}]}"); RunValid.Judge(asked, dir); Same(BuildProgram.NameOf(asked), "zq-0.8.1 (native, path tracing left out)"); Same(BuildProgram.Bare(BuildProgram.NameOf(asked)), "zq-0.8.1 (native)");
+                }
+                finally { Directory.Delete(dir, true); }
+                Same(string.Join("|", U.Pretty("zq-0.8.1 (native, path tracing)")), "Zq|0.8.1 · native, path tracing");
+                Must(BuildVersion.Newer("zq-0.8.2 (path tracing)", "zq-0.8.1 (path tracing)", null) && !BuildVersion.Newer("zq-0.8.2", "zq-0.8.1 (path tracing)", null) && !BuildVersion.Newer("zq-0.8.2 (path tracing)", "zq-0.8.1", null), "one hides the other as older");
+                string on = "Native PT: first live dispatch succeeded lane=Sun owner=PathTracing(2)", loading = "Native PT suspended: loading";
+                bool? said(params string[] log) => SettingsCheck.Run(full, log).Items.FirstOrDefault(i => i.Name == "Path tracing")?.Ok;
+                Must(said(loading, on) == true && said(on, loading) == false && said(loading) == false && said("nothing of it") != true, "on or left out");
+            });
+            if (!OperatingSystem.IsWindows()) step("two programs of one build: a row each, on the board, in the build list and when shared", () =>
+            {
+                var id = "zq" + Guid.NewGuid().ToString("N").Substring(0, 8) + "-0.7.2"; var dir = Path.Combine(Lab.Builds, id); var sum = Lab.R("summary.csv"); string were = File.Exists(sum) ? File.ReadAllText(sum) : null; var record = Lab.R(Path.Combine("launchers", id + ".txt")); var labels = new List<string>();
+                string program(string name) { var f = Path.Combine(dir, name); Directory.CreateDirectory(Path.GetDirectoryName(f)); var b = new byte[(1 << 20) + 64]; File.ReadAllBytes("/bin/sh").AsSpan(0, 64).CopyTo(b); Encoding.ASCII.GetBytes(" --execute SELFTESTB_GAME_DIR ").CopyTo(b, 4096); File.WriteAllBytes(f, b); if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(f, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); return f; }
+                object Saved(string label, string exe, double fps)
+                {
+                    labels.Add(label); var run = new Dictionary<string, object> { ["result_schema"] = 1, ["label"] = label, ["build"] = Report.BuildName(label), ["benchmark_build"] = id, ["exe"] = exe, ["counted"] = true, ["console"] = "Series X", ["method"] = FrameTimer.Name, ["started"] = "2026-01-01T10:00:00", ["tool_set"] = "", ["frames"] = new Dictionary<string, object> { ["fps_median"] = fps, ["fps_1pct_low"] = fps }, ["result"] = "done" };
+                    U.Write(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "run.json"), Json.Write(run)); U.Append(sum, $"{label},10:00,0,{U.F(fps, "0.0")},0,0,0,0,0,0,0,done"); return run;
+                }
+                string Rows() => string.Join(" ", SavedResult.Ranked().Where(r => labels.Contains(r.Label)).GroupBy(r => r.Build).Select(g => g.Key.Substring(id.Length) + "=" + U.F(g.Average(r => r.Fps), "0")));
+                try
+                {
+                    var fresh = program("zq-renamed"); Must(!Engine.ProcNames.Contains("zq-renamed") && Engine.KnownGame(fresh) && !Engine.KnownGame("/bin/sh") && !Engine.KnownGame(null), "a new program of a build is not taken for a game, or another program is"); File.Delete(fresh);
+                    var main = program("zqgame"); var second = program("native/zqgame"); if (were == null) U.Write(sum, "label,when,world_rows,fps,ms_per_frame,frame_ms_max,gpu_ms,cpu_prepare_ms,copyback_ms,dropped,tables_refused,result\r\n");
+                    var c = Saved(id + "c-r1", main, 34); var n = Saved(id + "n-r1", second, 51); Saved(id + "o-r1", "", 30);
+                    Same(Rows(), "=32  (native)=51"); Same(BugReport.UsedBuild(n), id + " (native)"); ((Dictionary<string, object>)n)["benchmark_build"] = id + " (native)"; Same(BugReport.UsedBuild(n), id + " (native)"); Same(BugReport.UsedBuild(c), id);
+                    U.Write(record, $"none\r\n{second}\r\n\r\n{dir}\r\n"); var listed = Data.KnownBuilds().Where(b => (b.Name ?? "").StartsWith(id)).ToList();
+                    Same(string.Join(" ", listed.Select(b => b.Name.Substring(id.Length) + ":" + Path.GetRelativePath(dir, b.Exe))), ":zqgame  (native):native/zqgame");
+                    Must(!listed[0].Is(id + " (native)") && listed[1].Is(id + " (native)") && !listed[1].Is(id) && BuildProgram.OneDownload(listed[0], listed[1]), "one taken for the other");
+                    Directory.Delete(dir, true); Same(Rows(), "=32  (native)=51");   // (the build deleted: its results keep their names)
+                }
+                finally
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true); if (File.Exists(record)) File.Delete(record); if (were == null) File.Delete(sum); else File.WriteAllText(sum, were);
+                    foreach (var l in labels) if (Directory.Exists(Path.Combine(Lab.Export, Report.BuildName(l)))) Directory.Delete(Path.Combine(Lab.Export, Report.BuildName(l)), true);
+                }
             });
             if (Os.Name == "Linux") step("a program that leaves another one running is not waited for without end", () =>
             {
@@ -182,6 +289,12 @@ namespace Ltl
             {
                 foreach (var (from, to) in new[] { (@"C:\Games\Smith, John\save gone", "<path> gone"), (@"C:\My games\Old Smith, John Paul\save\a.txt x", @"<path>\a.txt x"), (@"C:\a\plan(Some Name).txt x", "<path> x"),
                     (@"C:\a\b.dll, Bin\c failed", @"<path>\b.dll, Bin\c failed"), (@"C:\a\b, then more", "<path>, then more"), (@"C:\a\b, C:\c\d", "<path>, <path>") }) Same(BugReport.Scrub(from, "maxp", "DESKTOP-ABC"), to);
+            });
+            step("an error the Lab goes on after is written down once for its place in the code", () =>
+            {
+                var file = Lab.R("skipped-errors.txt"); int before = U.Lines(file).Length;
+                for (int i = 0; i < 3; i++) try { File.ReadAllText(Path.Combine(Lab.Root, "not there")); } catch (Exception e) { Diagnostics.Skipped(e); }
+                var said = U.Lines(file).Skip(before).ToList(); Must(said.Count == 1 && said[0].Contains("DeepSharedCoreChecks.cs:") && said[0].Contains("FileNotFoundException"), string.Join(" / ", said));
             });
             step("bug report scrubber: the Lab's own folders and a setting's path go whole, whatever words their names have", () =>
             {

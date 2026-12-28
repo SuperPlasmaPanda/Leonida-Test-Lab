@@ -29,12 +29,15 @@ namespace Ltl
             return null;
         }
 
+        // A build given by its folder in Builds: its game program lies anywhere inside, and AUTO=1 finds it. Lines that name one keep theirs.
+        static void FindGame(List<string> lines) { if (!lines.Any(l => QueueCheck.Key(l) is "AUTO" or "PREBUILT" or "EXE")) lines.Add("AUTO=1"); }
+
         static void DefineAb()
         {
-            Add("queue_ab", "Queues an A/B set in one call: the test (the base plus the change) and the reference (the base alone), in alternating pairs <stem>-a, ref-<stem>-a, <stem>-b, ref-<stem>-b, ... (files that sort in that order, CRLF). The base: a preset (Data\\Presets\\<name>.txt: line 1 the build's folder, then KEY=value lines) or a build, with base lines on top (or base lines alone with a REPO= line). LAUNCHER=1 and EXTERNAL=world:30 are added when the base has none. Refuses: ARGS with --console when LAUNCHER=1 (the launcher passes it), a key twice in one list, a change that is already in the base, a name in use, a build folder that is not there, and anything the queue check refuses. Follow with wait_for_runs, then ab_summary {stem}.",
+            Add("queue_ab", "Queues an A/B set in one call: the test (the base plus the change) and the reference (the base alone), in alternating pairs <stem>-a, ref-<stem>-a, ref-<stem>-b, <stem>-b, <stem>-c, ref-<stem>-c, ... (every second pair the other way round, so a PC that warms up favours neither; files that sort in that order, CRLF). The base: a preset (Data\\Presets\\<name>.txt: line 1 the build's folder, then KEY=value lines) or a build, with base lines on top (or base lines alone with a REPO= line). LAUNCHER=1 and EXTERNAL=world:30 are added when the base has none. A base with no ROUTE, TIMED or EXTERNAL line runs the benchmark (ROUTE=benchmark: city, street at night, deck, road and coast, timed one after the other in one start of the game); one with EXTERNAL and no ROUTE is a deck spin and gets TIMED (Settings' TIMED SECONDS, 44 by default). Refuses: ARGS with --console when LAUNCHER=1 (the launcher passes it), a key twice in one list, a change that is already in the base, a name in use, a build folder that is not there, and anything the queue check refuses. Follow with wait_for_runs, then ab_summary {stem}.",
                 new[] { "stem:string:The set's name: tests are <stem>-a, <stem>-b..., references ref-<stem>-a... (letters, digits, . _ -)", "preset:string:A preset in Data\\Presets (its name, without .txt)", "build:string:Build folder in Builds (then REPO is that folder)", "benchmark_preset:string:Saved benchmark preset applied to both sides",
                     "base:strings:KEY=value lines of the base, on top of the preset (a key in the preset is replaced)", "change:strings:The change: KEY=value lines for the test runs only (several VICTORY_ lines are one change)",
-                    "pairs:integer:How many test + reference pairs (default 2, at most 8)", "why:string:Why (shown in the window)", "switch_check:string:Text the changed setting prints in the game's log when it is on; ab_summary flags a test run without it",
+                    "pairs:integer:How many test + reference pairs (default 3, at most 8; fewer than 3 give no verdict)", "why:string:Why (shown in the window)", "switch_check:string:Text the changed setting prints in the game's log when it is on; ab_summary flags a test run without it",
                     "first:boolean:Put the set at the front of the queue", "dry_run:boolean:Only show the files it would queue" }, new[] { "stem", "change" }, a =>
             {
                 var stem = S(a, "stem"); if (stem == null || Safe(stem) != stem) return "stem: letters, digits, . _ - only.";
@@ -61,8 +64,11 @@ namespace Ltl
                         "BENCHMARK_PRESET=" + preset.Name }), "benchmark preset")) != null) return err;
                 }
                 if ((err = Merge(baseLines, Strings(a, "base"), "base")) != null) return err;
+                if (S(a, "preset") != null || S(a, "build") != null) FindGame(baseLines);
                 if (!baseLines.Any(l => l.StartsWith("LAUNCHER="))) baseLines.Add("LAUNCHER=1");
+                if (!baseLines.Concat(Strings(a, "change")).Any(l => QueueCheck.Key(l) is "ROUTE" or "TIMED" or "EXTERNAL")) baseLines.Add("ROUTE=" + LockedTest.Benchmark);
                 if (!baseLines.Any(l => l.StartsWith("EXTERNAL="))) baseLines.Add("EXTERNAL=" + Runner.TurningStart);
+                SpinLength.Write(baseLines, stem);
                 var change = Strings(a, "change").Where(l => !l.StartsWith("#")).ToList(); if (change.Count == 0) return "Give the change: KEY=value lines for the test runs.";
                 var same = change.Where(baseLines.Contains).ToList(); if (same.Count > 0) return $"The change is already in the base ({string.Join("; ", same)}): test and reference would be the same.";
                 var testLines = baseLines.ToList(); if ((err = Merge(testLines, change, "change")) != null) return err;
@@ -71,19 +77,21 @@ namespace Ltl
                     var args = (U.Key(set, "ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
                     if (benchmarkPreset == null && Runner.ConsoleArg(args) != null && set.Any(l => l == "LAUNCHER=1" || l == "LAUNCHER=capture")) return "ARGS has --console with LAUNCHER=1: the launcher passes --console already (a second one stops the game). Leave it out.";
                     var repo = U.Key(set, "REPO"); if (repo != null && U.Key(set, "FETCH") == null && !Directory.Exists(repo)) return $"No build folder {repo} (see list_builds).";
+                    if (OwnFolder.RefuseNew(set) is string loose) return loose;
                 }
-                int n = Math.Max(1, Math.Min(8, I(a, "pairs", 2)));
+                int n = Math.Max(1, Math.Min(8, I(a, "pairs", RunQuality.Enough)));
                 var why = OneLine(S(a, "why")) ?? "A/B " + stem; var chg = string.Join(" ", change); if (chg.Length > 160) chg = chg.Substring(0, 160) + "...";
                 var files = new List<List<string>>();
                 for (int i = 0; i < n; i++)
                 {
                     char c = (char)('a' + i);
-                    files.Add(new[] { $"{stem}-{c}", $"WHY={why}: test, pair {i + 1} of {n} ({chg})" }.Concat(testLines).Concat(new[] { "FROM=agent" }).ToList());
-                    files.Add(new[] { $"ref-{stem}-{c}", $"WHY={why}: reference, pair {i + 1} of {n}" }.Concat(baseLines).Concat(new[] { "FROM=agent" }).ToList());
+                    var test = new[] { $"{stem}-{c}", $"WHY={why}: test, pair {i + 1} of {n} ({chg})" }.Concat(testLines).Concat(new[] { "FROM=agent" }).ToList();
+                    var reference = new[] { $"ref-{stem}-{c}", $"WHY={why}: reference, pair {i + 1} of {n}" }.Concat(baseLines).Concat(new[] { "FROM=agent" }).ToList();
+                    files.AddRange(i % 2 == 0 ? new[] { test, reference } : new[] { reference, test });
                 }
                 var used = files.Select(f => f[0]).Where(l => NameInUse(l) != null).ToList(); if (used.Count > 0) return $"Names in use: {string.Join(", ", used)}. Pick another stem.";
                 var notes = new List<string>();
-                foreach (var f in files) { var p = QueueCheck.Problems(f, out var nt); if (p.Count > 0) return new D { ["refused"] = f[0], ["problems"] = p, ["lines"] = f }; notes.AddRange(nt); }
+                foreach (var f in files) { var p = QueueCheck.Problems(f, out var nt); if (p.Count > 0) return new D { ["refused"] = f[0], ["problems"] = p, ["lines"] = f }; notes.AddRange(nt); if (LockedTest.Refused(f) is string no) return new D { ["refused"] = f[0], ["problems"] = new List<string> { no }, ["lines"] = f }; }
                 var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); var names = new List<string>(); int k2 = 0;
                 var front = QueueName(a, ""); foreach (var f in files) names.Add($"{front}{stamp}-{stem}-{++k2:D2}.txt");
                 var labels = files.Select(f => f[0]).ToList();
@@ -94,7 +102,7 @@ namespace Ltl
                 U.Write(setFile, Json.Write(new D { ["stem"] = stem, ["queued"] = DateTime.Now.ToString("s"), ["order"] = labels, ["tests"] = labels.Where(l => !l.StartsWith("ref-")).ToList(), ["references"] = labels.Where(l => l.StartsWith("ref-")).ToList(),
                     ["change"] = change, ["change_keys"] = change.Select(QueueCheck.Key).ToList(), ["base"] = baseLines, ["switch_check"] = S(a, "switch_check"), ["why"] = why }));
                 res["set_file"] = setFile; res["window_open"] = WindowOpen(); res["queue_length"] = QueueFiles().Length;
-                res["note"] = $"About 3-4 minutes a run. Follow with wait_for_runs (these labels), then ab_summary {{\"stem\":\"{stem}\"}}.";
+                res["note"] = $"About {SpinLength.MinutesOf(files[0]):0.#} minutes a run. Follow with wait_for_runs (these labels), then ab_summary {{\"stem\":\"{stem}\"}}.";
                 return res;
             });
 

@@ -18,6 +18,7 @@ namespace Ltl
         public IGameMeter Meter() => new LinuxGameMeter(cards);
         public Thread Record(int pid, int seconds, string outFile, Func<bool> stop, Func<long> shaderBytes) => Run("what the PC does during a run", () => Seconds(pid, seconds, outFile, stop, shaderBytes));
         public Thread RecordWaits(int pid, int seconds, string outFile, Func<bool> stop) => Run("what the game's threads wait for", () => Waits(pid, seconds, outFile, stop));
+        public List<GameThread> Threads(int pid) => Tasks(pid).Select(t => new GameThread { Id = t.Id, Name = t.Name, CpuS = t.CpuS }).ToList();
         static Thread Run(string what, Action job)
         {
             var t = new Thread(() => { try { job(); } catch (Exception e) { Diagnostics.Log("recording " + what, e); } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
@@ -70,7 +71,7 @@ namespace Ltl
         void Seconds(int pid, int seconds, string outFile, Func<bool> stop, Func<long> shaderBytes)
         {
             var card = cards.GameCard(pid) ?? cards.Main(); var lines = new List<string> { Columns };
-            var disk = DiskOf(Lab.GameDir); var names = new Dictionary<int, string>(); var perThread = new Dictionary<int, List<double>>();
+            var disk = DiskOf(Lab.GameDir); var threads = new GameThreads();
             long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = LinuxCards.Drm(pid, card);
             using (var smi = LinuxCards.ByNvidia(card) ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
             {
@@ -85,8 +86,8 @@ namespace Ltl
                     var before = a.Tasks.ToDictionary(t => t.Id, t => t.CpuS); double top = 0; int hot = 0;
                     foreach (var t in b.Tasks)
                     {
-                        names[t.Id] = t.Name; if (!before.TryGetValue(t.Id, out var c0)) continue; double pct = Math.Max(0, 100 * (t.CpuS - c0) / s);
-                        if (!perThread.TryGetValue(t.Id, out var l)) perThread[t.Id] = l = new List<double>(); l.Add(Math.Round(pct, 1)); top = Math.Max(top, pct); if (pct >= 50) hot++;
+                        if (!before.TryGetValue(t.Id, out var c0)) continue; double pct = Math.Max(0, 100 * (t.CpuS - c0) / s);
+                        threads.Add(lines.Count - 1, t.Id, t.Name, pct); top = Math.Max(top, pct); if (pct >= 50) hot++;
                     }
                     double game = b.Tasks.Where(t => before.ContainsKey(t.Id)).Sum(t => Math.Max(0, t.CpuS - before[t.Id])) * 100 / s;
                     double? gpu, vram, vramAll, shared = null; if (smi != null) { smi.Now(out gpu, out vram); vramAll = smi.CardUsedMb; }
@@ -106,11 +107,7 @@ namespace Ltl
                 }
             }
             File.WriteAllLines(outFile, lines);
-            var stem = outFile.Replace("-telemetry.csv", ""); var busiest = perThread.Where(k => k.Value.Count > 0).OrderByDescending(k => k.Value.Average()).ToList();
-            File.WriteAllLines(stem + "-threads.csv", new[] { "thread_id,name,average_pct_of_one_core,highest_pct,seconds_seen" }.Concat(busiest.Select(k => FormattableString.Invariant($"{k.Key},{Quoted(names[k.Key])},{k.Value.Average():0.0},{k.Value.Max():0.0},{k.Value.Count}"))));
-            var twelve = busiest.Take(12).ToList(); var rows = new List<string> { "second," + string.Join(",", twelve.Select(k => Quoted(names[k.Key] + " (" + k.Key + ")"))) };
-            for (int i = 0; i < twelve.Select(k => k.Value.Count).DefaultIfEmpty(0).Max(); i++) rows.Add((i + 1) + "," + string.Join(",", twelve.Select(k => i < k.Value.Count ? k.Value[i].ToString(U.Inv) : "")));
-            File.WriteAllLines(stem + "-threads-by-second.csv", rows);
+            threads.Save(outFile.Replace("-telemetry.csv", ""));
         }
         static string Quoted(string s) => "\"" + (s ?? "").Replace("\"", "'") + "\"";
         static double? ClockMhz() { var l = Sys.Folders("/sys/devices/system/cpu", "cpu*").Select(d => Sys.Whole(d + "/cpufreq/scaling_cur_freq")).Where(v => v != null).Select(v => v.Value / 1000.0).ToList(); return l.Count > 0 ? l.Average() : (double?)null; }

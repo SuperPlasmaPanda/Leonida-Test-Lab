@@ -6,7 +6,8 @@
 // of its own, labelled user-bug or user-request, with their recent logs folded under it.
 // The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
 
-import { validateResult, pcRows, vet, forClient, RESULTS_PER_DAY } from "./results.js";
+import { validateResult, scrubVersion, pcRows, vet, forClient, wants, RESULTS_PER_DAY } from "./results.js";
+import { board } from "./board.js";
 import { validateStats, STATS_PER_DAY } from "./stats.js";
 
 const MAX_BYTES = 64 * 1024, MAX_REPORT = 256 * 1024;   // (a report: 8 logs of 6000 letters, each up to 3 bytes or written as two)
@@ -50,7 +51,6 @@ function rule(text, flags = "g") {
 }
 const RULES = [
   [rule(String.raw`(?<=://)[^\s/@"'<>]+@`), "<user>@"],
-  [rule(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
   [rule(String.raw`((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\r\n"\\]+|((?:password|passwd|passphrase|token|secret|api[_-]?key)\\?["']?\s*[:=]\s*\\?["']?|\bbearer\s+(?=\S{12})|[?&](?:[\w-]*(?:sig|signature|credential|auth|key)|hm)=)[^\s"'\\,;&]+`, "gi"), "$1$2<secret>"],
   [rule(String.raw`\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)`), "<secret>"],
   [rule(String.raw`\b7656119\d{10}\b|\bSTEAM_[0-5]:[01]:\d+\b|\[U:1:\d+\]|\b253[35]\d{12}\b`), "<id>"],
@@ -61,6 +61,11 @@ const RULES = [
   [rule(String.raw`(?:(?<![\w/.<>~}-])|(?<=file://)|(?<![\w/])(?:~|\$\{?HOME\}?))/(?!/)${WORD}+/${IN}*(?:(?:[ ]${WORD}+)+/${IN}*)*${TAIL}${REST}`), "<path>"],
   [rule(String.raw`\bcore\._[^\s"'/]+`), "<path>"],   // (a dump kept by apport is named after its program's whole path)
   [rule(String.raw`/(?:Users|home)/[^\s"'/]+[^\s"']*`), "<path>"],
+  // (names after the paths: a name goes to the line's end, and took the C: of a path with it, whose rest then stayed)
+  [rule(String.raw`((?:gamertag|player[ _]?name|user[ _]?name|xuid)\\?["']?\s*[:=]\s*\\?["']?)[^\s\\"',;}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
+  // (as a game's log says it in words: signed in as Max Power99, Xbox profile: Max Power99)
+  [rule(String.raw`\b((?:(?:signed in|logged in) (?:as|user)|(?<!not )signed in(?=[ \t]*[:=])|(?:xbox profile|gamertag)(?=[ \t]*[:=]|[ \t]+["']))[ \t]*[:=]?[ \t]*["']?)(?!is\b|not\b|was\b|set\b|from\b|error\b|failed\b|offline\b|(?:yes|no|true|false|\d)(?=\s*(?:[\r\n,;)\]]|$))|<)[^\s\\"',;:=}\]][^\r\n\\"',;}\]]*?(?=\s+\w+=|\s*(?:[\r\n\\"',;}\]]|$))`, "gi"), "$1<name>"],
+  [rule(String.raw`\b((?:signed in (?:as|user)|logged in as|xbox profile|gamertag)[ \t]*[:=]?[ \t]+["']?)(?!is\b|not\b|was\b|set\b|from\b|error\b|failed\b|offline\b|loaded\b|loading\b|found\b|changed\b|<)[^\s"',;:=][^\s"',;]*`, "gi"), "$1<name>"],
   [rule(String.raw`\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b`), "<email>"],
   [rule(String.raw`\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b`), "<mac>"],
   [rule(String.raw`(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:|::)(?:[0-9a-fA-F]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}(?![\w.])`), "<ip>"],
@@ -84,9 +89,9 @@ export function validate(r) {
   if (!KINDS.includes(r.kind)) return "unknown kind";
   if (!/^[0-9a-f]{16}$/.test(r.fingerprint || "")) return "bad fingerprint";
   if (!/^[0-9a-f]{16}$/.test(r.lab_id || "")) return "bad lab_id";
-  if (!/^\d+\.\d+\.\d+$/.test(r.lab_version || "")) return "bad lab_version";
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(r.lab_version || "")) return "bad lab_version";
   // (a text that is too long is cut, never refused: the Lab tries a refused report again and again, and those behind it wait)
-  const str = (k, max) => (r[k] == null ? "" : typeof r[k] === "string" ? scrub(r[k].trim()).slice(0, max) : null);
+  const str = (k, max) => (r[k] == null ? "" : typeof r[k] === "string" ? (k === "build_version" ? scrubVersion(r[k].trim(), scrub) : scrub(r[k].trim())).slice(0, max) : null);
   const out = { schema: 1, kind: r.kind, fingerprint: r.fingerprint, lab_id: r.lab_id, lab_version: r.lab_version };
   for (const [k, max] of [["created", 40], ["build", 120], ["build_name", 120], ["build_version", 60], ["build_fingerprint", 16], ["check", 200], ["asked", 1000], ["log_says", 1000], ["gpu", 200], ["driver", 60], ["windows", 200], ["cpu", 200], ["ram", 40], ["self_test", 500], ["note", 1000]]) {
     const v = str(k, max); if (v === null) return "bad " + k; out[k] = v;
@@ -108,26 +113,27 @@ export function validate(r) {
 }
 
 export function title(r) {
-  if (USER.includes(r.kind)) return `[${r.kind === "user-bug" ? "bug" : "request"}] ${r.title}`.slice(0, 200);
-  const who = r.build ? r.build : "Lab " + r.lab_version;
-  return `[auto] ${who}: ${r.check}`.slice(0, 200);
+  const t = USER.includes(r.kind) ? `[${r.kind === "user-bug" ? "bug" : "request"}] ${r.title}` : `[auto] ${r.build ? r.build : "Lab " + r.lab_version}: ${r.check}`;
+  return t.replace(/\s+/g, " ").slice(0, 200).toWellFormed();
 }
 
 // (text from a PC: no @name that would notify someone on GitHub, no fence that would end the code block)
-const quiet = s => String(s || "").replace(/@(?=[\w-])/g, "@\u200b").replace(/`{3,}/g, "``");
-// (outside a code block GitHub takes <path> for a tag and shows nothing)
-const plain = s => quiet(s).replace(/</g, "&lt;");
-const cell = s => plain(s).replace(/\|/g, "/").replace(/\r?\n/g, " ");
+const quiet = s => String(s || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/@(?=[\w-])/g, "@\u200b").replace(/`{3,}/g, "``");
+// (outside a code block GitHub takes <path> for a tag and shows nothing, and &#64;name for @name, which notifies them)
+const words = s => quiet(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+// (nor is it anything but text there: no picture, no link under other words, and "crash #3" says nothing to issue 3)
+const plain = s => words(s).replace(/\[/g, "\\[").replace(/#(?=\d)/g, "#\u200b");
+const cell = s => plain(s).replace(/\|/g, "/").replace(/\r\n?|\n/g, " ");
 const LOG_MAX = 20000, BODY_MAX = 65000;   // (GitHub takes 65536 letters)
 const lastOf = (s, n) => n > 0 ? s.slice(-n) : "";
 const pcFacts = r => [
   `| PC | ${cell(r.gpu)}, driver ${cell(r.driver)}, ${cell(r.windows)} |`,
   ...(r.cpu || r.ram ? [`| Processor and memory | ${[r.cpu, r.ram].filter(Boolean).map(cell).join(", ")} |`] : []),
 ];
-const folded = (r, keep) => (r.logs || []).flatMap(l => [`<details><summary>${cell(l.name)}</summary>`, "", "```", lastOf(quiet(l.text), keep), "```", "</details>", ""]);
+const folded = (r, keep) => (r.logs || []).flatMap(l => [`<details><summary>${words(l.name).replace(/\s+/g, " ")}</summary>`, "", "```", lastOf(quiet(l.text), keep), "```", "</details>", ""]);
 const userBody = (r, keep) => [
   `${r.kind === "user-bug" ? "A bug" : "A request"} sent from the Leonida Test Lab's bug button.`, "",
-  ...plain(r.message).split(/\r?\n/).map(l => "> " + l), "",
+  ...plain(r.message).split(/\r\n?|\n/).map(l => "> " + l), "",
   "| | |", "|---|---|",
   ...(r.build ? [`| Build | ${cell(r.build_name)} ${cell(r.build_version)}${r.build_fingerprint ? ` (files ${cell(r.build_fingerprint)})` : ""} |`] : []),
   `| Lab | ${cell(r.lab_version)} (self-test: ${cell(r.self_test)}) |`,
@@ -148,7 +154,9 @@ const autoBody = (r, keep) => [
   `fingerprint: ${r.fingerprint}`,
   ].join("\n");
 
-export function body(r) {
+// (toWellFormed: a cut can go through the middle of an emoji, and half of one is no text to GitHub)
+export function body(r) { return bodyOf(r).toWellFormed(); }
+function bodyOf(r) {
   const make = USER.includes(r.kind) ? userBody : autoBody, whole = make(r, LOG_MAX); if (whole.length <= BODY_MAX) return whole;
   // (too long: the longest logs give way first, each keeps its newest part. fits: letters a log may keep, over: one too many)
   let fits = 0, over = LOG_MAX;
@@ -201,7 +209,7 @@ const OPEN = { "Access-Control-Allow-Origin": "*" };   // (the board is public: 
 async function postResult(req, env) {
   if (!env.RESULTS_DB) return json({ ok: false, error: "results are not set up" }, 503);
   const text = await req.text();
-  if (text.length > 32 * 1024) return json({ ok: false, error: "too big" }, 413);
+  if (text.length > 64 * 1024) return json({ ok: false, error: "too big" }, 413);
   let r; try { r = JSON.parse(text); } catch { return json({ ok: false, error: "not JSON" }, 400); }
   const v = validateResult(r, scrub); if (typeof v === "string") return json({ ok: false, error: v }, 400);
   if (await tooMany(req, env, "results", 1, RESULTS_PER_DAY)) return json({ ok: false, error: "too many results today" }, 429);
@@ -229,16 +237,19 @@ async function postStats(req, env) {
   return json({ ok: true, stored: v.length });
 }
 
-// GET /board: one row per PC and setup (results.js pcRows), newest 20000 runs, cached 5 minutes.
+// GET /board: the newest 20000 runs, cached 5 minutes. With ?groups=1 the leaderboard ready to show (board.js); without it one
+// row per PC and setup (results.js pcRows), which a Lab up to 3.0.2 and a website of its time average themselves.
 async function getBoard(req, env, ctx) {
   if (!env.RESULTS_DB) return json({ ok: false, error: "results are not set up" }, 503, OPEN);
   const cache = typeof caches !== "undefined" ? caches.default : null;
-  // (kept under one of its two names, whatever else the address says: each other spelling read the whole table again)
-  const name = new URL(req.url).origin + "/board" + (new URL(req.url).searchParams.get("systems") === "all" ? "?systems=all" : "");
+  // (kept under one of its eight names, whatever else the address says: each other spelling read the whole table again)
+  const { origin, searchParams: q } = new URL(req.url), groups = q.get("groups") === "1";
+  const said = [q.get("systems") === "all" && "systems=all", groups && "groups=1", q.get("locked") === "1" && "locked=1"].filter(Boolean).join("&"), name = origin + "/board" + (said && "?" + said);
   const hit = cache && await cache.match(name); if (hit) return hit;
   const { results } = await env.RESULTS_DB.prepare("SELECT * FROM results ORDER BY id DESC LIMIT 20000").all();
   const hidden = env.REPORTS_KV ? JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]") : [];
-  const res = json({ ok: true, made: new Date().toISOString(), rows: forClient(vet(pcRows(results || []), hidden), req.url) }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
+  const rows = groups ? board(results || [], hidden, wants(req.url)) : { rows: forClient(vet(pcRows(results || []), hidden), req.url) };
+  const res = json({ ok: true, made: new Date().toISOString(), ...rows }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
   if (cache && ctx) ctx.waitUntil(cache.put(name, res.clone()));
   return res;
 }
@@ -247,12 +258,12 @@ async function getBoard(req, env, ctx) {
 // ADMIN_KEY is a Worker secret; without it these links do nothing.
 async function hide(req, env, on) {
   const u = new URL(req.url), pc = u.searchParams.get("pc") || "", key = u.searchParams.get("key") || "";
-  if (!env.ADMIN_KEY || key.length < 16 || key !== env.ADMIN_KEY) return json({ ok: false, error: "not allowed" }, 403);
+  if (!env.ADMIN_KEY || key.length < 16 || await sha(key) !== await sha(env.ADMIN_KEY)) return json({ ok: false, error: "not allowed" }, 403);
   if (!/^[0-9a-f]{8}$/.test(pc) || !env.REPORTS_KV) return json({ ok: false, error: "bad pc" }, 400);
   const list = new Set(JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]"));
   if (on) list.add(pc); else list.delete(pc);
   await env.REPORTS_KV.put("hidden-pcs", JSON.stringify([...list]));
-  return json({ ok: true, hidden: [...list], note: "The board shows this within 5 minutes." });
+  return json({ ok: true, hidden: [...list], note: "The board shows this within 5 minutes." }, 200, { "Cache-Control": "no-store" });
 }
 
 export default {
@@ -281,8 +292,12 @@ async function answer(req, env, ctx) {
   if (await tooMany(req, env, lim, 1, PER_DAY[lim])) return json({ ok: false, error: "too many reports today" }, 429);
 
   const repo = env.REPO || "SuperPlasmaPanda/Leonida-Test-Lab";
-  if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own)
+  // (kept after the issue or the comment is there: an error here must not make the Lab send it once more, which would say "seen on another PC" of the same one)
+  const keep = async (name, value, how) => { if (env.REPORTS_KV) try { await env.REPORTS_KV.put(name, value, how); } catch (e) { console.error(e); } };
+  if (USER.includes(v.kind)) {   // (the person's own: always an issue of its own, but one only: a Lab that lost the answer on the way sends it again)
+    const kept = "user:" + v.fingerprint, before = env.REPORTS_KV && Number(await env.REPORTS_KV.get(kept)); if (before) return json({ ok: true, action: "known", issue: before });
     const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", v.kind] }) });
+    await keep(kept, String(made.number), { expirationTtl: 30 * 86400 });
     return json({ ok: true, action: "new", issue: made.number });
   }
   const q = encodeURIComponent(`repo:${repo} is:issue is:open label:auto-report "${v.fingerprint}" in:body`);
@@ -295,11 +310,11 @@ async function answer(req, env, ctx) {
     if (env.REPORTS_KV) { pcs = JSON.parse(await env.REPORTS_KV.get("pcs:" + v.fingerprint) || "[]"); }
     if (pcs.includes(pc)) return json({ ok: true, action: "known", issue: issue.number });
     pcs.push(pc);
-    await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${v.lab_version}, ${v.gpu}, driver ${v.driver}, ${v.windows}${[v.cpu, v.ram].filter(Boolean).map(t => ", " + t).join("")}.` + (v.note ? `\n\nNote: ${quiet(v.note)}` : "") }) });
-    if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
+    await gh(env, `/repos/${repo}/issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body: `Seen again on another PC (${Math.max(pcs.length, 2)} PCs so far): Lab ${cell(v.lab_version)}, ${cell(v.gpu)}, driver ${cell(v.driver)}, ${cell(v.windows)}${[v.cpu, v.ram].filter(Boolean).map(t => ", " + cell(t)).join("")}.` + (v.note ? `\n\nNote: ${cell(v.note)}` : "") }) });
+    await keep("pcs:" + v.fingerprint, JSON.stringify(pcs.slice(-1000)));   // (after the comment: one that failed is tried again)
     return json({ ok: true, action: "seen-again", issue: issue.number, pcs: pcs.length });
   }
   const made = await gh(env, `/repos/${repo}/issues`, { method: "POST", body: JSON.stringify({ title: title(v), body: body(v), labels: ["auto-report", "kind-" + v.kind] }) });
-  if (env.REPORTS_KV) await env.REPORTS_KV.put("pcs:" + v.fingerprint, JSON.stringify([pc]));
+  await keep("pcs:" + v.fingerprint, JSON.stringify([pc]));
   return json({ ok: true, action: "new", issue: made.number });
 }

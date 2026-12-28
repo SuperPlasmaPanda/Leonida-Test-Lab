@@ -33,7 +33,8 @@ namespace Ltl
         static bool Show(string id) => !hide.Contains("," + id + ",");
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel { Width = PanelW };   // (a fixed width: one long line never stretches the panel and pushes the values off the screen)
         const double PanelW = 330;
-        readonly DispatcherTimer tick; Thread reader; volatile bool closing; readonly AutoResetEvent wake = new AutoResetEvent(false); volatile string[] text = new string[0]; readonly OverGame over;
+        readonly DispatcherTimer tick; Thread reader; static Thread lastReader; volatile bool closing; readonly AutoResetEvent wake = new AutoResetEvent(false); volatile string[] text = new string[0]; readonly OverGame over;
+        volatile bool drawn; volatile int height; readonly StartWindow.Game begun = new StartWindow.Game();   // (the game itself draws: not over a small window its build opens before it)
         bool liveAsked, liveOk; string[] shown; string hiddenWhy = "";
 
         readonly bool barsStay;   // (the build leaves the game's bars in the middle 16:9 of a taller picture: OverlayMath.Place)
@@ -44,18 +45,19 @@ namespace Ltl
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
             over = new OverGame(this, pid, Cycle);
             Content = over.Body(new Border { Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 12), Child = lines });
-            Closed += (s, e) => { closing = true; wake.Set(); shownHwnd = null; try { over.Dispose(); } catch { } if (liveAsked) try { Os.Helper.Request("live_stop", new string[0], 5000); } catch { } };
+            Closed += (s, e) => { closing = true; wake.Set(); shownHwnd = null; try { over.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } };
             Opacity = 0; Show(); Hide();   // (made now so its key works; shown when the mode is on and the game is in front)
             tick = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
-            tick.Tick += (s, e) => Place(); tick.Start();
-            reader = new Thread(Read) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "overlay" }; reader.Start();
+            tick.Tick += (s, e) => StandstillWatch.While("the overlay", Place); tick.Start();
+            // (the one before may still be ending its frame times: this one begins its own after that)
+            var before = lastReader; lastReader = reader = new Thread(() => { before?.Join(); Read(); }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "overlay" }; reader.Start();
         }
 
         void Cycle()
         {
             if (bench != null) return;
             var set = MainUi.OverlayMode; var next = OverlayModes.Next(OverlayModes.InGame(set, pressed, pressedOver));
-            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch { } Runner.Event("overlay: " + next + " (" + OverlayKey.InUse() + ")");
+            pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } Runner.Event("overlay: " + next + " (" + OverlayKey.InUse() + ")");
         }
 
         // While the screen is photographed (MainUi.WithoutOverlay): seen by no one, whatever the tick does meanwhile.
@@ -65,7 +67,7 @@ namespace Ltl
         void Place()
         {
             if (closing) { tick.Stop(); return; }
-            var at = over.None; try { game.Refresh(); if (game.HasExited) { Close(); return; } at = over.See(); } catch { }
+            var at = over.None; try { game.Refresh(); if (game.HasExited) { Close(); return; } at = over.See(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // Play: the overlay's key (OverlayKey, ~ unless changed) is taken only while the game has the keyboard, so it
             // types as usual everywhere else.
             if (bench == null) over.Key(at.HasKeyboard);
@@ -73,7 +75,7 @@ namespace Ltl
             // with a chat on another): never over another window on the game's own screen.
             bool front = at.HasKeyboard || at.OtherScreen;
             if (bench != null) front = true;   // (a benchmark keeps its game above the other windows: the overlay goes with it)
-            string why = Mode == "off" ? null : at.Window == IntPtr.Zero ? "the game has no window yet" : at.Minimized ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : null;
+            height = (int)at.Height; string why = Mode == "off" ? null : at.Window == IntPtr.Zero ? "the game has no window yet" : at.Minimized ? "the game is minimized" : !front ? "another window is in front on the game's screen" : text.Length == 0 ? "no readings yet" : !drawn ? "the game draws no picture yet" : null;
             if (why != hiddenWhy) { if (Mode != "off") Runner.Event(why == null ? "overlay: shown" : "overlay: hidden: " + why); hiddenWhy = why; }
             bool show = Mode != "off" && why == null;
             if (!show) { if (IsVisible) Hide(); shownHwnd = null; return; }
@@ -96,7 +98,7 @@ namespace Ltl
         void Traced()
         {
             var now = $"{ActualWidth:0.0}x{ActualHeight:0.0}\t{Mode}\t" + string.Join("\t", shown ?? new string[0]); if (now == traced) return; traced = now;
-            try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\t" + now + "\n"); } catch { }
+            try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\t" + now + "\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
 
         // Look: one quiet ink panel; numbers right-aligned in even-width figures so they line up from row to row; colour
@@ -137,7 +139,7 @@ namespace Ltl
             if (double.TryParse(c[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
             {
                 var n = Tx(c[1], 32, Ink, FontWeights.SemiBold); n.FontFamily = Display; left.Children.Add(n);
-                var u = Tx("fps", 13, Muted); u.Margin = new Thickness(5, 0, 0, 7); left.Children.Add(u);
+                var u = Tx(c.Length > 5 ? c[5] : "fps", c.Length > 5 ? 11 : 13, Muted); u.Margin = new Thickness(5, 0, 0, 7); left.Children.Add(u);
             }
             else left.Children.Add(Tx(c[1], 15, Soft));
             g.Children.Add(left); return g;
@@ -284,18 +286,19 @@ namespace Ltl
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;   // (the lines are read back: with a comma in "0,5" the benchmark's bar never moved)
             // Frame times: the Lab's live capture until a benchmark's own begins (the runner ends the live one first), then the benchmark's.
             string benchCsv = bench != null ? Lab.R(bench + "-presentmon.csv") : null; bool onBench = false;
-            var live = new LiveFrames(Lab.R("live-presentmon.csv"));
-            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>(); DateTime timerRead = DateTime.MinValue, timerZero = DateTime.MinValue;
-            try { timerZero = game.StartTime.ToUniversalTime(); } catch { }
+            string liveCsv = Lab.R("live-presentmon.csv"); var live = new LiveFrames(liveCsv); var liveStart = new LiveStart(); var liveSince = new Stopwatch();
+            HookReader hook = null, timer = null; HookSnapshot tsnap = null; DateTime hookTry = DateTime.MinValue, timerTry = DateTime.MinValue, onSince = DateTime.MinValue, drawnAt = DateTime.MinValue, processAt = DateTime.MinValue, lastProcess = DateTime.MinValue, slowAt = DateTime.MinValue, hideAt = DateTime.MinValue; var timerSeen = new HashSet<ulong>(); DateTime timerRead = DateTime.MinValue, timerZero = DateTime.MinValue;
+            try { timerZero = game.StartTime.ToUniversalTime(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             double vram = -1, cardMb = 0; var vramHist = new Queue<KeyValuePair<DateTime, double>>(); HookSnapshot snap = null;
+            var timerSaid = new List<(DateTime When, double Ms, string Why)>(); bool world = false;   // (what the card timer said of stutters not seen among the frames yet)
             DateTime framesAt = DateTime.UtcNow; int stutterTotal = 0, stutterSeen = 0, ownTries = 0; DateTime ownTry = DateTime.MinValue;
             var stutters = new List<KeyValuePair<DateTime, string>>(); var handed = new Queue<HookSnapshot>(); var added = new List<LiveFrames.F>();
             Card card = null; CardReading cr = null; ICardReader cardNow = null; var meter = Os.Counters.Meter();
-            var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
+            var hist = new Dictionary<string, Queue<double>>(); double[] coreNow = null; string bestOf = null; double bestFps = double.NaN; DateTime bestAt = DateTime.MinValue;
             var o = new OverlayLines(); var cardTimes = new CardSplit(); var memoryKinds = new SteadyOrder(); string was = "off", failed = null; bool ready = false;
             void Keep(string k, double v) { if (!hist.TryGetValue(k, out var q)) hist[k] = q = new Queue<double>(); q.Enqueue(v); while (q.Count > 120) q.Dequeue(); }   // (a minute of half-second readings)
             double cpuPct = -1, threadPct = -1, ramGb = -1, readMbS = -1; TimeSpan lastCpu = TimeSpan.Zero; ulong lastRead = 0; var lastThreads = new Dictionary<int, TimeSpan>();
-            try { card = Os.Cards.GameCard(pid) ?? Os.Cards.Main(); cardMb = card?.VramMb ?? 0; if (card != null) cardNow = Os.Cards.Reader(card); } catch { }
+            try { card = Os.Cards.GameCard(pid) ?? Os.Cards.Main(); cardMb = card?.VramMb ?? 0; if (card != null) cardNow = Os.Cards.Reader(card); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             try
             {
                 while (!closing)
@@ -304,8 +307,8 @@ namespace Ltl
                     wake.WaitOne(250); var mode = Mode; bool detailed = mode == "detailed";   // (at once when the key is pressed)
                     if (mode == "off") { text = new string[0]; was = mode; ready = false; continue; }
                     if (was == "off") onSince = DateTime.UtcNow;
-                    if (benchCsv != null && !onBench && File.Exists(benchCsv)) { onBench = true; liveOk = true; live = new LiveFrames(benchCsv); }
-                    if (!liveAsked && !onBench) { liveAsked = true; var a = Os.Helper.Ensure() ? Os.Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
+                    if (benchCsv != null && !onBench && File.Exists(benchCsv)) { onBench = true; liveOk = true; live = new LiveFrames(benchCsv); stutters.Clear(); stutterTotal = stutterSeen = 0; }   // (the loading before it: hundreds of uneven frames that are no stutters of the test)
+                    if (!liveAsked && !onBench) { liveAsked = true; var a = Os.Helper.Ensure() ? Os.Helper.Request("live", new[] { pid.ToString() }, 15000) : "error: the Test Lab's helper did not start"; liveOk = a.StartsWith("ok"); liveSince.Restart(); if (!liveOk) Runner.Event("overlay: no live frame times: " + a); }
                     if (hook == null && DateTime.UtcNow > hookTry) { hook = HookReader.Open(pid); hookTry = DateTime.UtcNow.AddSeconds(1); }
                     // (the Lab's card timer is there before a build's own hook: that one is looked for a while longer)
                     if (hook != null && hook.Outside && !hook.Passive && DateTime.UtcNow > ownTry && ownTries < 90)
@@ -313,13 +316,14 @@ namespace Ltl
                         ownTry = DateTime.UtcNow.AddSeconds(2); ownTries++; var own = HookReader.Open(pid, hook.Level);
                         if (own != null && !own.Outside) { hook.Dispose(); hook = own; snap = null; } else own?.Dispose();
                     }
-                    if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = detailed ? HookReader.Detail : HookReader.Frames; }   // (a benchmark's Detailed overlay too: about 1% fps, the run marked)
+                    if (hook != null) { hook.Passive = bench != null && HookRecord.Recording == pid; hook.Level = detailed ? HookReader.Detail : HookReader.Frames; }   // (during a benchmark the run's own reader asks: HookRecord.Start)
                     var s2 = hook?.Read(); if (s2 != null) snap = s2;
                     // The Lab's card timer: the readings that need no names (in a build with its own hook, read beside it).
                     var tnew = hook != null && hook.Outside ? s2 : null;
                     if (hook != null && hook.Outside) tsnap = snap;
                     else if (hook != null) { if (timer == null && DateTime.UtcNow > timerTry) { timerTry = DateTime.UtcNow.AddSeconds(1); timer = HookReader.OpenTimer(pid); } if (timer != null) { timer.Passive = true; var ts = timer.Read(); if (ts != null) tsnap = tnew = ts; } }
                     if (!detailed) cardTimes.Clear(); else if (s2 != null) cardTimes.Add(s2);
+                    if (tnew != null && tnew.FrameMsAvg > 0) drawnAt = DateTime.UtcNow;
                     if (tnew != null) { handed.Enqueue(tnew); while (handed.Count > 0 && handed.Sum(h => h.PeriodMs) - handed.Peek().PeriodMs >= 5000) handed.Dequeue(); }
                     // Twice a second: the card, the game's CPU, its busiest thread, its memory and how fast it reads from disk
                     // (the settings once a second).
@@ -333,17 +337,17 @@ namespace Ltl
                         {
                             double dt = (now - lastProcess).TotalSeconds; processAt = now.AddSeconds(2); lastProcess = now;
                             if (dt > 5) { lastCpu = TimeSpan.Zero; lastThreads.Clear(); lastRead = 0; if (detailed) slowAt = now.AddMilliseconds(200); }   // (too old to count from)
-                            try { cr = cardNow?.Now(); } catch { }
+                            try { cr = cardNow?.Now(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                             try
                             {
                                 game.Refresh(); var cpu = game.TotalProcessorTime; ramGb = game.WorkingSet64 / 1073741824.0;   // (what it holds in RAM: its committed memory counts the console memory it reserves)
                                 if (lastCpu != TimeSpan.Zero && dt > 0) cpuPct = (cpu - lastCpu).TotalSeconds / dt / Environment.ProcessorCount * 100; lastCpu = cpu;
                                 double best = 0; var seen = new Dictionary<int, TimeSpan>();
-                                foreach (ProcessThread th in game.Threads) try { var tt = th.TotalProcessorTime; seen[th.Id] = tt; if (lastThreads.TryGetValue(th.Id, out var had) && dt > 0) best = Math.Max(best, (tt - had).TotalSeconds / dt * 100); } catch { }
+                                foreach (ProcessThread th in game.Threads) try { var tt = th.TotalProcessorTime; seen[th.Id] = tt; if (lastThreads.TryGetValue(th.Id, out var had) && dt > 0) best = Math.Max(best, (tt - had).TotalSeconds / dt * 100); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                                 if (lastThreads.Count > 0) threadPct = Math.Min(100, best); lastThreads = seen;
                                 if (meter.Used(pid, out var io)) { if (lastRead > 0 && dt > 0) readMbS = (io.ReadBytes - lastRead) / 1048576.0 / dt; lastRead = io.ReadBytes; }
                             }
-                            catch { }
+                            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                             // Each logical CPU's load (the system's own counters), and a minute of the readings that drift.
                             coreNow = Show("cores") ? meter.CpuLoads() : null;
                             if (!detailed) { }
@@ -351,7 +355,9 @@ namespace Ltl
                         }
                     }
                     added.Clear(); bool have = liveOk && live.Update(added);   // (never a file left from another game)
+                    if (have && !onBench && liveStart.Look(liveSince.Elapsed.TotalSeconds, added, new FileInfo(liveCsv).Length, tsnap?.FrameMsAvg > 0 ? 1000 / tsnap.FrameMsAvg : 0) is string lateRows) Runner.Event(lateRows);
                     if (added.Count > 0 || was == "off") framesAt = DateTime.UtcNow; bool still = (DateTime.UtcNow - framesAt).TotalSeconds > 5;   // (a frozen game: its last fps is not its fps now)
+                    if (!drawn) drawn = begun.Look((DateTime.UtcNow - onSince).TotalSeconds, have && added.Count > 0 || onBench || tsnap?.FrameMsAvg > 0 || snap?.FrameMsAvg > 0, vram, height);
                     var sec = live.Last(1000).ToList(); var all = live.Frames.Select(f => f.Ms).ToList();
                     double med = all.Count > 0 ? all.OrderBy(v => v).ElementAt(all.Count / 2) : double.NaN;
                     if (tnew != null)   // (the card timer says what happened in each stutter: its word, not a guess)
@@ -363,13 +369,21 @@ namespace Ltl
                         {
                             var why = m.Value.Substring(m.Value.IndexOf("): ") + 3); var ms = System.Text.RegularExpressions.Regex.Match(m.Value, @"stutter: (\d+) ms");
                             if (following) timerZero = read.AddMilliseconds(-(double)m.Key);
-                            var when = following || timerZero == DateTime.MinValue ? read : timerZero.AddMilliseconds(m.Key);
-                            stutters.Add(new KeyValuePair<DateTime, string>(when < read ? when : read, why + (ms.Success ? $" ({ms.Groups[1].Value} ms)" : "")));
+                            var when = following || timerZero == DateTime.MinValue ? read : timerZero.AddMilliseconds(m.Key); if (when > read) when = read;
+                            // (which frames are stutters is told by the frames themselves, as the result tells it: the timer names only those over 40 ms.
+                            //  Its word is the cause of the one it means, whichever of the two comes first. Without the frames it is all there is)
+                            double long_ = ms.Success ? double.Parse(ms.Groups[1].Value, U.Inv) : 0;
+                            if (all.Count >= 30 && liveOk) { int its = OverlayMath.Meant(stutters, when, long_); if (its >= 0) stutters[its] = new KeyValuePair<DateTime, string>(stutters[its].Key, $"{why} ({long_:0} ms)"); else timerSaid.Add((when, long_, why)); }
+                            else stutters.Add(new KeyValuePair<DateTime, string>(when, why + (ms.Success ? $" ({long_:0} ms)" : "")));
                         }
                     }
-                    foreach (var f in added.Where(f => tsnap == null && f.T >= added[added.Count - 1].T - 1000 && all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
+                    timerSaid.RemoveAll(c => (DateTime.UtcNow - c.When).TotalSeconds > 6);
+                    // (menus and what comes before the world are no play: where the build says so, their frames are left out)
+                    if (!onBench && !world && snap?.World == true) { world = true; stutters.Clear(); timerSaid.Clear(); stutterTotal = stutterSeen = 0; } bool playing = onBench || snap?.Menu != true;
+                    foreach (var f in added.Where(f => playing && f.T >= added[added.Count - 1].T - 1000 && all.Count >= 30 && f.Ms > 2 * med && f.Ms > med + 8))
                     {
                         bool loading = snap != null && snap.World == false && snap.Menu == false && hook != null && hook.Level == HookReader.Detail;
+                        int c = timerSaid.FindIndex(x => Math.Abs(x.Ms - f.Ms) <= 3); if (c >= 0) { stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, $"{timerSaid[c].Why} ({f.Ms:0} ms)")); timerSaid.RemoveAt(c); continue; }
                         stutters.Add(new KeyValuePair<DateTime, string>(DateTime.UtcNow, OverlayMath.StutterCause(snap?.Compiling == true, loading, cardMb > 0 && vram > 0 ? vram / cardMb : 0, f.Cpu, f.Gpu, readMbS > 200) + $" ({f.Ms:0} ms)"));
                     }
                     stutterTotal += stutters.Count - stutterSeen;
@@ -378,33 +392,36 @@ namespace Ltl
                     spark = hist.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
                     var outE = tsnap?.Entries.FirstOrDefault(x => x.Kind == HookReader.PlotValue && x.Name == "output size");
                     if (outE != null && outE.A > 0 && outE.B > 0) outAspect = outE.A / outE.B;
-                    var w30 = live.Last(30000).Select(f => f.Ms).ToList();
-                    if (still && sec.Count > 0) t.Add("T|No new frames|");
-                    else if (sec.Count > 0)
+                    // (a flight: the part being timed and nothing else, and no average in the wait before a part, as in its result)
+                    var part = bench != null && onBench ? OverlayMath.FlightNow(U.Lines(Lab.R(bench + "-route-now.txt")), DateTime.UtcNow) : null;
+                    var w30 = part?.Ms == 0 ? new List<double>() : live.Last(Math.Min(30000, part?.Ms ?? 30000)).Select(f => f.Ms).ToList();
+                    bool draws = still && drawnAt > DateTime.UtcNow.AddSeconds(-1.5);   // (the card timer sees frames that PresentMon has not handed over yet: not a frozen game)
+                    if (still && sec.Count > 0 && !draws) t.Add("T|No new frames|");
+                    else if (sec.Count > 0 && !draws)
                     {
                         // Now (the last second), then the average and lows of the same last 30 s: a low is never set
                         // against a different stretch of time than its average.
                         double fps = sec.Count * 1000 / Math.Max(1, sec.Sum(f => f.Ms)), avg = w30.Count * 1000 / Math.Max(1, w30.Sum()), low = OverlayMath.Low1(w30), low01 = OverlayMath.Low01(w30);
                         bool lows = !double.IsNaN(low) && w30.Count >= 100;   // (each keeps its place while there are too few frames for it)
-                        t.Add($"T|{fps:0}|{avg:0}|" + (lows ? $"{low:0}|" : OverlayLines.None + "|") + (double.IsNaN(low01) ? OverlayLines.None : $"{low01:0}"));
+                        t.Add($"T|{fps:0}|" + (w30.Count == 0 ? OverlayLines.None : $"{avg:0}") + "|" + (lows ? $"{low:0}|" : OverlayLines.None + "|") + (double.IsNaN(low01) ? OverlayLines.None : $"{low01:0}"));
                     }
-                    else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0}|{OverlayLines.None}|{OverlayLines.None}|{OverlayLines.None}");
+                    else if (snap != null && snap.FrameMsAvg > 0) t.Add($"T|{1000 / snap.FrameMsAvg:0}|{OverlayLines.None}|{OverlayLines.None}|{OverlayLines.None}|" + (hook?.Outside == true ? "fps, card timer" : "fps, the build's own"));   // (not PresentMon's count: it says whose it is)
                     else t.Add("T|" + (have ? "Waiting for frames\u2026" : liveAsked && !liveOk && bench == null ? "No frame times" : "Starting frame timing\u2026") + "|");
                     // A benchmark's timing: how far it is, and this run so far against the best earlier run of the same test.
                     if (bench != null && onBench)
                     {
-                        // (a flight: its zone's own length, not PresentMon's capture, which is only a limit; "Flying" before the
-                        // zone starts and after it ends)
-                        var rf = Lab.R(bench + "-route-now.txt"); bool flight = File.Exists(rf) || File.Exists(Lab.R(bench + "-route.txt"));
-                        var tf = U.Lines(flight ? rf : Lab.R(bench + "-timed.txt")); var sk = U.Key(tf, "start_utc"); double.TryParse(U.Key(tf, "seconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out var secsD); int secs = (int)Math.Round(secsD);
-                        string what = flight ? "Flight, " + (U.Key(tf, "zone") ?? "") : "Timing";
+                        // (a flight: its part's own length, not PresentMon's capture, which is only a limit; in the wait before a part, what comes)
+                        if (part?.Ms == 0) t.Add($"P|{part.Value.Text}||0|");
+                        bool flight = part != null || File.Exists(Lab.R(bench + "-route.txt"));
+                        var tf = U.Lines(flight ? Lab.R(bench + "-route-now.txt") : Lab.R(bench + "-timed.txt")); var sk = U.Key(tf, "start_utc"); double.TryParse(U.Key(tf, "seconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out var secsD); int secs = (int)Math.Round(secsD);
                         if (sk != null && secs > 0 && DateTime.TryParse(sk, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var st))
                         {
                             double el = Math.Max(0, Math.Min(secs, (DateTime.UtcNow - st).TotalSeconds));
-                            if (DateTime.UtcNow > bestAt) { bestAt = DateTime.UtcNow.AddSeconds(10); bestFps = OverlayMath.BestEarlier(bench); }
-                            var fr = live.Frames.Select(f => f.Ms).OrderBy(v => v).ToList(); double now = fr.Count > 30 ? 1000 / fr[fr.Count / 2] : double.NaN;
+                            if (part?.Part != bestOf) { bestOf = part?.Part; bestAt = DateTime.MinValue; }
+                            if (DateTime.UtcNow > bestAt) { bestAt = DateTime.UtcNow.AddSeconds(10); bestFps = OverlayMath.BestEarlier(bench, bestOf); }
+                            var fr = live.Last((int)(el * 1000)).Select(f => f.Ms).OrderBy(v => v).ToList(); double now = fr.Count > 30 ? 1000 / fr[fr.Count / 2] : double.NaN;
                             string vs = double.IsNaN(bestFps) || double.IsNaN(now) ? "" : $"{(now / bestFps - 1) * 100:+0;-0;0}% vs best ({bestFps:0.0})";
-                            t.Add($"P|{what.Trim()} {el:0} of {secs} s|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
+                            t.Add($"P|{part?.Text ?? $"Timing {el:0} of {secs} s"}|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
                         }
                     }
                     if (detailed)
@@ -529,7 +546,12 @@ namespace Ltl
                 }
                 catch (Exception ex) { text = new string[0]; ready = false; if (ex.Message != failed) Runner.Event("overlay: a reading failed: " + (failed = ex.Message)); }   // (hidden until the next good one: never old numbers)
             }
-            finally { hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); meter.Dispose(); } catch { } }
+            finally
+            {
+                hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); meter.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                // (here, not as the window closes: ending PresentMon takes seconds, and the Lab's window would stand still for them)
+                if (liveAsked) try { Os.Helper.Request("live_stop", new string[0], 5000); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            }
         }
     }
 }

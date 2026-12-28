@@ -1,4 +1,4 @@
-// The home line and buttons, builds as cards, the live graph of a run going on, and the settings check.
+// The home line and buttons, builds as cards, and the live graph of a run going on.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,7 +21,7 @@ namespace Ltl
         public string Build { get; set; } public bool Picked { get; set; } public BoardRow Row { get; set; } public string RankText { get; set; } public Brush RankColor { get; set; } public string Tests { get; set; }
         public string Title { get; set; } public string Version { get; set; } public string VersionLine => Version == "" ? " " : Version; public string VersionGap => Version == "" ? "" : "   " + Version;
         public ImageSource Pic { get; set; } public Brush Placeholder { get; set; } public Brush RankBg { get; set; } public Brush RankFg { get; set; }
-        public string MemLine { get; set; } public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
+        public string Fps { get; set; } public string FpsUnit { get; set; } public string LowText { get; set; } public Brush FpsColor { get; set; } public string Tip { get; set; }
         public bool IsAdd { get; set; } public bool List { get; set; } public string AddTitle { get; set; } = "Add a build"; public string AddSub { get; set; } = "a link, a folder or " + Words.AnExe;
         public Visibility AddVis => IsAdd ? Visibility.Visible : Visibility.Collapsed; public Visibility CardVis => IsAdd ? Visibility.Collapsed : Visibility.Visible;
         public Visibility GridVis => List ? Visibility.Collapsed : Visibility.Visible; public Visibility ListVis => List ? Visibility.Visible : Visibility.Collapsed;
@@ -35,14 +35,18 @@ namespace Ltl
         public bool Pinned { get; set; } public string PinTag => "pin:" + Build; public string PinTip => Pinned ? "Pinned: always first. Click to unpin" : "Pin: always first";
         public string StarText => Pinned ? "\uE735" : "\uE734"; public Brush StarFg => MainUi.Brush(Pinned ? "#FFD24A" : "#EEE8F2"); public Visibility StarVis => Pinned ? Visibility.Visible : Visibility.Hidden; public string StarInline => Pinned ? "\u2605 " : null;
         public bool CanPlay { get; set; } public string PlayTag => "play:" + Build; public Visibility PlayVis => CanPlay ? Visibility.Visible : Visibility.Hidden;
-        public double Dim { get; set; } = 1; public string Family { get; set; }
+        public double Dim { get; set; } = 1;
+        // its newest video, in the picture's place (Videos.cs): the button on it, and what lies over the picture, away while it is watched
+        public bool HasVideo { get; set; } public bool Watching { get; set; } public bool VideoPlays { get; set; } public string VideoTag => "video:" + Build; public string EnlargeTag => "video-big:" + Build;
+        public Visibility VideoVis => HasVideo ? Visibility.Visible : Visibility.Collapsed; public Visibility WatchVis => Watching ? Visibility.Visible : Visibility.Collapsed; public Visibility OverVis => Watching ? Visibility.Collapsed : Visibility.Visible;
+        public string VideoIcon => VideoPlays ? "\uE769" : "\uE768"; public string VideoText => Watching ? "" : "  Video"; public string VideoTip => VideoPlays ? "Pause" : Watching ? "Go on" : "Watch this build's newest benchmark video";
     }
     public partial class MainUi
     {
         bool playMode;
         void SetMode(bool play)
         {
-            playMode = play; Lab.Set("UiMode", play ? "play" : "bench"); ShowSeries(); SafeRefresh(); Enter((FrameworkElement)ui[play ? "PlayView" : "BenchView"]);
+            playMode = play; if (!start.Setup) Lab.Set("UiMode", play ? "play" : "bench"); ShowSeries(); SafeRefresh(); Enter((FrameworkElement)ui[play ? "PlayView" : "BenchView"]);
         }
 
         // The library's header: count, order, Add build. A build can also be dropped on the window or pasted (a link).
@@ -61,7 +65,7 @@ namespace Ltl
             };
             libSort = Lab.Get("LibSort", "fps"); sort.SelectedIndex = Math.Max(0, Array.FindIndex(opts, o => o.Key == libSort));
             sort.SelectionChanged += (s, e) => { libSort = opts[Math.Max(0, sort.SelectedIndex)].Key; Lab.Set("LibSort", libSort); cardsSig = null; Refresh(); };
-            ((Button)win.FindName("LibAdd")).Click += (s, e) => AddBuildDialog();
+            ((Button)win.FindName("LibRefresh")).Click += (s, e) => LookForBuilds(); ((Button)win.FindName("LibAdd")).Click += (s, e) => AddBuildDialog(); E<Button>("ShowHidden").Click += (s, e) => ShowHidden();
             var host = (FrameworkElement)win.FindName("DropHost");
             Func<DragEventArgs, string> what = e =>
             {
@@ -79,7 +83,7 @@ namespace Ltl
             {
                 if (e.Key != Key.V || (Keyboard.Modifiers & ModifierKeys.Control) == 0 || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox) return;
                 string v = null;
-                try { if (Clipboard.ContainsText()) { var tx = Clipboard.GetText().Trim(); if (Regex.IsMatch(tx, @"^https?://\S+$")) v = tx; } else if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList().Count == 1) v = Clipboard.GetFileDropList()[0]; } catch { }
+                try { if (Clipboard.ContainsText()) { var tx = Clipboard.GetText().Trim(); if (Regex.IsMatch(tx, @"^https?://\S+$")) v = tx; } else if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList().Count == 1) v = Clipboard.GetFileDropList()[0]; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (v == null) return; e.Handled = true; AddBuildDialog(v);
             };
         }
@@ -89,6 +93,7 @@ namespace Ltl
             // The two halves: Play (launcher) and Benchmark (the technical side); remembered.
             playMode = Lab.Get("UiMode", "play") != "bench";
             E<RadioButton>(playMode ? "ModePlay" : "ModeBench").IsChecked = true;
+            E<Button>("NowDetails").Click += (s, e) => CompileWindow(); ((UIElement)win.FindName("PlayWarmBox")).MouseLeftButtonUp += (s, e) => CompileWindow();
             E<RadioButton>("ModePlay").Checked += (s, e) => SetMode(true); E<RadioButton>("ModeBench").Checked += (s, e) => SetMode(false);
             picsReady = () => { cardsSig = null; ShowBest(); };
             E<Button>("PlayBig").Click += (s, e) => { if (playPick != null) PlayBuild(playPick); else AddBuildDialog(); };
@@ -134,21 +139,23 @@ namespace Ltl
             while (d != null && !(d is T t && (ok == null || ok(t)))) d = Shell.Above(d);
             return d as T;
         }
-        List<BoardRow> BoardRows() => (E<ItemsControl>("Board" + Series).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
+        List<BoardRow> BoardRows() => boards[Series];
         BoardRow BestRow() => BoardRows().Where(r => !r.Archived).OrderByDescending(r => r.Med).FirstOrDefault();
 
         KnownBuild FindBuild(string build)
         {
+            build = BuildProgram.Bare(build);
             var items = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>)?.ToList() ?? new List<KnownBuild>();
             // (a folder merged into another of the same clean name, in the menu: that one)
             var hidden = (allBuilds ?? new List<KnownBuild>()).FirstOrDefault(x => x.Name == build && !items.Contains(x));
             if (hidden != null) { var rep = items.FirstOrDefault(x => string.Equals(U.PrettyFull(x.Name), U.PrettyFull(hidden.Name), StringComparison.OrdinalIgnoreCase)); if (rep != null) return rep; }
             return items.FirstOrDefault(x => x.Name == build) ?? items.FirstOrDefault(x => string.Equals(Path.GetFileName((x.Dir ?? "").TrimEnd('\\')), build, StringComparison.OrdinalIgnoreCase))
-                ?? items.FirstOrDefault(x => string.Equals(U.BuildName(x.Dir), build, StringComparison.OrdinalIgnoreCase));   // (a build with two folders: "popstar-rr (bin)")
+                ?? items.FirstOrDefault(x => x.Is(build));   // (a build with two folders: "popstar-rr (bin)")
         }
         void PlayBuild(string build)
         {
             var box = E<ComboBox>("BuildBox"); var k = FindBuild(build);
+            if (k == null && StillReading("Play")) return;
             if (k == null) { Msg($"{build} is not among the builds on this PC (its folder may be gone), so the Test Lab does not know how to start it.", "Play"); return; }
             box.SelectedItem = k; E<Button>("BtnPlay").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         }
@@ -156,80 +163,79 @@ namespace Ltl
         // Called on every refresh (from ShowBest), for the board shown.
         void HomeExtras(List<BoardRow> rows, BoardRow best, string m)
         {
-            TB("BuildsTitle").Text = $"by Series {m} fps";
-            var pick = ShowPlayView(rows, m); Mark(" play view");
+            LookForVideos(); ShowPlayView(rows, m); Mark(" play view");
             // (the cards only in Play mode: switching to it refreshes them, so the Benchmark view does not wait on them)
             if (playMode) FillBuildCards(rows); Mark(" cards");
             ShowSay(); ToastTick();
             ShowLive(); Mark(" say, toasts, live");
-            FillSettingsCheck(playMode ? pick : cmp[0] ?? best); Mark(" settings check");
             ShowBench(); Mark(" benchmark view");
             // Play mode: the benchmark side is tucked away (Refresh shows its top cards again each time)
-            if (playMode) foreach (var n in new[] { "IdleStrip", "NowCard", "NextCard" }) ui[n].Visibility = Visibility.Collapsed;
+            if (playMode) foreach (var n in new[] { "IdleStrip", "NowCard" }) ui[n].Visibility = Visibility.Collapsed;
         }
 
         void ShowSeries()
         {
-            var m = Series;
             ui["PlayView"].Visibility = playMode ? Visibility.Visible : Visibility.Collapsed;
-            ui["BenchBar"].Visibility = ui["BenchView"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible; if (win.FindName("PlayBar") is UIElement pb) pb.Visibility = playMode ? Visibility.Visible : Visibility.Collapsed; { var q = playMode ? "" : E<TextBox>("HeadSearch").Text; foreach (var sm in new[] { "S", "X" }) if (E<TextBox>("Search" + sm).Text != q) E<TextBox>("Search" + sm).Text = q; }   // (the boards take the search in Benchmark only)
+            ui["BenchBar"].Visibility = ui["BenchView"].Visibility = playMode ? Visibility.Collapsed : Visibility.Visible; if (win.FindName("PlayBar") is UIElement pb) pb.Visibility = playMode ? Visibility.Visible : Visibility.Collapsed; { var q = playMode || SeenNow != Seen.All ? "" : E<TextBox>("HeadSearch").Text; FilterBoards(q); }
+            if (playMode) ((UIElement)win.FindName("HeadSearchBox")).Visibility = Visibility.Visible;   // (the first test's pages take it away in Benchmark: BarFor)
+              // (the boards take the search in Benchmark only)
             // (the runs counter is Benchmark's; in Play its place is kept, empty, so the title bar's right part, and with it
             //  the left, is the same width in both modes and nothing moves when the mode changes)
             ui["HeaderInfo"].Visibility = Visibility.Collapsed;   // (its text, the runs count, is shown at the top of More)
-            // (the old leaderboards, Recent tests and Compare stay filled for agents, sharing and export; the Benchmark view shows them its own way)
-            foreach (var n in new[] { "RecentCard", "CmpCard", "SplitXR", "SplitCmp", "SplitSX", "CardS", "CardX" }) if (win.FindName(n) is UIElement el) el.Visibility = Visibility.Collapsed;
             benchSig = null;
             ShowBest();
         }
 
         // The picked build, big: its picture, its best result, Play, its settings. Opens on the best build; a card click picks another.
         string playPick, countedPick; bool playPicked;   // (picked by a card click; until then the best build, once the boards are filled)
-        BoardRow ShowPlayView(List<BoardRow> rows, string m)
+        void ShowPlayView(List<BoardRow> rows, string m)
         {
-            var live = rows.Where(r => !r.Archived).ToList();
+            var live = rows.Where(r => !r.Archived).ToList(); var numbers = NumbersOf(live); hidden = HiddenBuild.All();
+            ui["ShowHidden"].Visibility = hidden.Count > 0 ? Visibility.Visible : Visibility.Collapsed; E<Button>("ShowHidden").ToolTip = $"Hidden here: {string.Join(", ", hidden.Select(h => U.PrettyFull(h.Build)))}";
             bool loading = E<ComboBox>("BuildBox").ItemsSource == null;   // (the first seconds after start: the builds are being read. A picked build with no result yet stays picked)
             if (!playPicked || playPick == null || (!loading && !live.Any(r => r.Build == playPick) && FindBuild(playPick) == null))
-                playPick = live.OrderByDescending(r => r.Med).FirstOrDefault()?.Build ?? (E<ComboBox>("BuildBox").SelectedItem as KnownBuild)?.Name;
+            {
+                var box = E<ComboBox>("BuildBox"); playPick = numbers.FirstOrDefault(n => hidden.Count == 0 || !IsHidden(n.Build, FindBuild(n.Build)))?.Build
+                    ?? new[] { box.SelectedItem as KnownBuild }.Concat(box.ItemsSource as IEnumerable<KnownBuild> ?? new KnownBuild[0]).FirstOrDefault(b => b != null && !IsHidden(b.Name, null))?.Name;
+            }
             Mark("   pick"); var k = playPick == null ? null : FindBuild(playPick); Mark("   find build");
             // (the BUILD menu shows the build the panel shows, also before a card is clicked)
             if (playMode && !playPicked && k != null && !ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k;
-            Mark("   menu"); var mine = live.Where(r => r.Build == playPick).OrderByDescending(r => r.Med).FirstOrDefault();
-            var ranked = live.GroupBy(r => r.Build).Select(g => g.Max(r => r.Med)).OrderByDescending(v => v).ToList();
+            Mark("   menu"); var number = numbers.FirstOrDefault(n => n.Build == playPick); var mine = number?.Best;
             var pretty = U.Pretty(playPick ?? "");
             TB("PlayKeyHint").Text = playPick == null ? "" : $"{OverlayKey.InUse()} in the game shows live readings";
-            TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
+            TB("PlayName").Text = playPick == null ? (loading ? "Reading your builds..." : hidden.Count > 0 ? "Every build is hidden" : "No build yet") : pretty[0]; TB("PlayName").ToolTip = playPick;
             ui["PlayVerChip"].Visibility = Visibility.Collapsed;   // (the version sits right after the name, smaller)
             if (pretty[1] != "") { var nm = TB("PlayName"); nm.Text = ""; nm.Inlines.Clear(); nm.Inlines.Add(new Run(pretty[0])); nm.Inlines.Add(new Run("   " + pretty[1]) { FontSize = 20, FontWeight = FontWeights.Normal, Foreground = Brush("#E4DDEE") }); }   // (on the picture: as bright as the lines below it, or it is lost on a bright sky)
             // one line: its fps big, its 1% low, its place among the builds
             var stat = TB("PlayStat"); stat.Inlines.Clear();
             if (mine != null)
             {
-                var fr = new Run(mine.Fps) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") }; stat.Inlines.Add(fr);
-                if (countedPick != playPick + mine.Fps && U.TryD(mine.Fps, out var fv)) { countedPick = playPick + mine.Fps; CountUp(fr, fv, "0.0"); }
+                var fr = new Run(number.FpsText) { FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = Brush("#FFA45C") }; stat.Inlines.Add(fr);
+                if (countedPick != playPick + number.FpsText) { countedPick = playPick + number.FpsText; CountUp(fr, number.Fps, "0.0"); }
                 stat.Inlines.Add(new Run(" fps") { FontSize = 13, Foreground = Brush("#D9D2E2") });
-                stat.Inlines.Add(new Run($"     1% low {mine.Low}     #{ranked.IndexOf(mine.Med) + 1} of {ranked.Count} on Series {m}") { FontSize = 13, Foreground = Brush("#D9D2E2") });
+                stat.Inlines.Add(new Run($"     1% low {number.LowText}" + (number.Older ? "" : $"     #{numbers.IndexOf(number) + 1} of {numbers.Count(n => !n.Older)} on Series {m}")) { FontSize = 13, Foreground = Brush("#D9D2E2") });
             }
-            var info = playPick == null ? (loading ? "" : "Add one from a link, a folder or " + Words.AnExe + ".") : mine == null ? NoFps(playPick, k, m) + (boardEvery.TryGetValue(m, out var tested) && tested.Any(o => o.Item1 == playPick) ? "." : ": Benchmark mode tests it.") : "";
+            var info = playPick == null ? (loading ? "" : hidden.Count > 0 ? "\u201CShow hidden builds\u201D brings them back." : "Add one from a link, a folder or " + Words.AnExe + ".") : mine == null ? NoFps(playPick, k, m) + (boardEvery.TryGetValue(m, out var tested) && tested.Any(o => o.Item1 == playPick) ? "." : ": Benchmark mode tests it.") : "";
             if (playPick != null && k == null && !loading) info += (info == "" ? "" : " ") + "It isn't among the builds on this PC, so Play can't start it.";
             TB("PlayInfo").Text = info; ui["PlayInfo"].Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
             TB("PlayBigText").Text = playPick == null ? "Add a build" : "Play " + pretty[0];
             // the picture: the newest deck picture of any of its runs, else its own colours with its name
-            Mark("   text"); var nd = NewestDeck(live.Where(r => r.Build == playPick)); Mark("   newest deck"); var pic = E<Image>("PlayPic"); var th = BigPic(nd); if (!ReferenceEquals(pic.Source, th)) pic.Source = th;
+            Mark("   text"); var nd = NewestDeck(live.Where(r => r.Build == playPick)); Mark("   newest deck"); var pic = E<Image>("PlayPic"); var th = VideoPic(playPick) ?? BigPic(nd); if (!ReferenceEquals(pic.Source, th)) pic.Source = th; ShowHeroVideo();
             ((Border)ui["PlayNoPic"]).Background = Placeholder(playPick ?? ""); TB("PlayPhTitle").Text = pretty[0]; TB("PlayPhVer").Text = pretty[1];
             var cur = Runner.Current; ui["PlayRunningBox"].Visibility = cur != null ? Visibility.Visible : Visibility.Collapsed;
             if (cur != null) TB("PlayRunning").Text = $"A test is running ({Shown(cur)}). Play waits until it is done; Benchmark shows how it is going.";
             ui["PlayBig"].IsEnabled = k != null || (playPick == null && !loading);   // (no build yet: the button adds one)
             Mark("  play hero"); FillPlayMore(k, playPick); Mark("  play extras");
-            if (playMode) try { FillPlaySettings(playPick, k, mine); } catch { }   // (Play mode only, as the cards)
+            if (playMode) try { FillPlaySettings(playPick, k, mine); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (Play mode only, as the cards)
             Mark("  play settings");
-            return mine;
         }
 
         const string ArchivedFps = "Its results are archived";
         // Why a build has no fps on the board shown: said on its card and in the big panel.
         string NoFps(string build, KnownBuild k, string m)
         {
-            bool mine(string b) => b != null && (b == build || b == k?.Name || (k != null && b == U.BuildName(k.Dir)));
+            bool mine(string b) => b != null && (b == build || k?.Is(b) == true);
             if (boardEvery.TryGetValue(m, out var every) && every.Any(o => mine(o.Item1)))
                 return every.FirstOrDefault(o => mine(o.Item1) && every.Any(n => BuildVersion.Newer(n.Item1, o.Item1))) is { } old ? $"An older version ({U.F(every.Where(o => o.Item1 == old.Item1).Max(o => o.Item2), "0.0")} fps)" : ArchivedFps;
             var runs = boardable.Where(r => mine(r.Build)).ToList();
@@ -238,8 +244,7 @@ namespace Ltl
 
         string cardsSig; string libSort = "fps";
         // every setup of each board, older versions too (the cards' "+2.0 fps vs 1.0.7"); filled with the boards
-        internal readonly Dictionary<string, List<Tuple<string, double>>> boardEvery = new Dictionary<string, List<Tuple<string, double>>>();
-        static readonly Dictionary<string, string> familyNames = new Dictionary<string, string> { ["larp"] = "Larp forks", ["darner"] = "Darner", ["victory"] = "VIctory", [""] = "Other" };
+        internal readonly Dictionary<string, List<Tuple<string, double, string>>> boardEvery = new Dictionary<string, List<Tuple<string, double, string>>>();
         // The order of the Play page's cards. They come in as the fps order has them: benchmarked builds best first, then the ones
         // never benchmarked. By name and by newest (a build never benchmarked counts from when it was added) every card is sorted,
         // and a pinned one is first whether it was benchmarked or not.
@@ -251,35 +256,30 @@ namespace Ltl
         }
         void FillBuildCards(List<BoardRow> rows)
         {
-            var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Best = g.OrderByDescending(r => r.Med).First(), N = g.Sum(r => r.Runs), Newest = g.Max(r => (r.Labels ?? "").Split('|').Where(l => l != "").Select(FileTime).DefaultIfEmpty(DateTime.MinValue).Max()) }).OrderByDescending(x => x.Best.Med).ToList();
-            Mark("   card groups"); var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1);
+            var groups = rows.Where(r => !r.Archived).GroupBy(r => r.Build).Select(g => new { Build = g.Key, Is = NumbersOf(g)[0], N = g.Sum(r => r.Runs), Newest = g.Max(r => (r.Labels ?? "").Split('|').Where(l => l != "").Select(StartedOf).DefaultIfEmpty(DateTime.MinValue).Max()) }).Select(x => new { x.Build, x.Is, x.Is.Best, x.N, x.Newest }).OrderBy(x => x.Is.Older).ThenByDescending(x => x.Is.Fps).ToList();
+            Mark("   card groups"); var rank = groups.Select((g, n) => new { g.Build, n }).ToDictionary(x => x.Build, x => x.n + 1); double fastest = groups.Select(g => g.Is.Fps).DefaultIfEmpty(0).Max();
             var pins = Pins();
             // builds added but never benchmarked: a card each too, after the others (else a new user's builds are nowhere in Play)
             var known = (E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>();
-            var fresh = known.Where(b => !groups.Any(g => g.Build == b.Name || g.Build == U.BuildName(b.Dir)) && (b.New || NoFps(b.Name, b, Series) != ArchivedFps)).ToList();   // (New is as of when the builds were last read; one just archived goes)
-            // the family of each build (from its program: the same switches, the same family), for the chips above the cards
+            var fresh = known.Where(b => !groups.Any(g => b.Is(g.Build)) && (b.New || NoFps(b.Name, b, Series) != ArchivedFps)).ToList();   // (New is as of when the builds were last read; one just archived goes)
             var kOf = groups.Select(g => g.Build).Concat(fresh.Select(b => b.Name)).Distinct().ToDictionary(b => b, b => FindBuild(b));
-            var fam = kOf.ToDictionary(x => x.Key, x => x.Value == null || string.IsNullOrEmpty(x.Value.Exe) || !File.Exists(x.Value.Exe) ? "" : Family(x.Value.Exe));
-            var libFam = "all";   // (no family filter: every build is shown)
-            if (libFam != "all") { groups = groups.Where(g => fam[g.Build] == libFam).ToList(); fresh = fresh.Where(b => fam[b.Name] == libFam).ToList(); }
+            if (hidden.Count > 0) { groups = groups.Where(g => !IsHidden(g.Build, kOf[g.Build])).ToList(); fresh = fresh.Where(b => !IsHidden(b.Name, null)).ToList(); foreach (var b in kOf.Keys.Where(b => !groups.Any(g => g.Build == b) && !fresh.Any(x => x.Name == b)).ToList()) kOf.Remove(b); }
             // the search in the title bar: cards whose name or version has it
             var find = (win.FindName("HeadSearch") as TextBox)?.Text.Trim() ?? "";
             if (find != "") { bool has(string s) => (s ?? "").IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0; groups = groups.Where(g => has(g.Build)).ToList(); fresh = fresh.Where(b => has(b.Name)).ToList(); }
             cardsAll = kOf.Count;   // (columns are chosen for every build, so a search does not blow the cards up)
             bool list = Lab.Get("LibView", "grid") == "list";
-            int shown = groups.Count + fresh.Count, all = kOf.Count;
-            if (win.FindName("LibCount") is TextBlock lc) lc.Text = E<ComboBox>("BuildBox").ItemsSource == null && shown == 0 ? "reading builds..." : (shown < all ? $"{shown} of {all}" : shown.ToString()) + (all == 1 ? " build" : " builds");
-            var every = boardEvery.TryGetValue(Series, out var ev) ? ev : new List<Tuple<string, double>>();
+            var every = boardEvery.TryGetValue(Series, out var ev) ? ev : new List<Tuple<string, double, string>>();
             var plays = Sessions(); var all0 = rows.Where(r => !r.Archived).ToList();
-            double top = groups.Count == 0 ? 1 : Math.Max(1, rank.Count == 0 ? 1 : rows.Where(r => !r.Archived).Max(r => r.Med));
+            double top = Math.Max(1, fastest);
             // (what can change without the boards changing: pictures, frame lines, fair checks, shader caches, updates, sessions)
             Func<string, string> live = b =>
             {
                 var k = kOf.TryGetValue(b, out var kk) ? kk : null;
-                return (shaderSize.TryGetValue(k?.Name ?? b, out var sz) ? (sz > 0 ? "s" : "0") : "?") + (k == null ? "" : Lab.Get("UpdChk:" + UpdateRepo(k), "")) + CardPic(b);
+                return (shaderSize.TryGetValue(k?.Name ?? b, out var sz) ? (sz > 0 ? "s" : "0") : "?") + (k != null && Hustler.Lacks(k.Exe) != null ? "parts" : "") + CardPic(b) + CardVideoSig(b);
             };
-            var sig = libSort + ";" + libFam + ";" + find + ";" + list + ";" + string.Join(",", pins) + ";" + playPick + ";" + plays.Count + ";" + Series + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.N + "|" + live(g.Build) + "|" + (FairCached(NewestTimed(g.Best))?.Ok) + "|" + (sparks.ContainsKey(NewestTimed(g.Best) ?? "") ? 1 : 0)))
-                + ";" + string.Join(";", fresh.Select(b => b.Name + NoFps(b.Name, b, Series) + live(b.Name))) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null) + ";" + (picsLoading.Count == 0);
+            var sig = libSort + ";" + find + ";" + list + ";" + string.Join(",", pins) + ";" + playPick + ";" + plays.Count + ";" + Series + ";" + string.Join(";", groups.Select(g => g.Build + "|" + g.Best.Key + "|" + g.Best.Fps + "|" + g.Is.FpsText + "|" + g.Is.LowText + "|" + g.N + "|" + live(g.Build) + "|" + (FairCached(NewestTimed(g.Best))?.Ok) + "|" + (sparks.ContainsKey(NewestTimed(g.Best) ?? "") ? 1 : 0)))
+                + ";" + string.Join(";", fresh.Select(b => b.Name + NoFps(b.Name, b, Series) + live(b.Name))) + ";" + (E<ComboBox>("BuildBox").ItemsSource == null) + ";" + (picsLoading.Count == 0) + ";" + hidden.Count;
             Mark("   card sig"); if (sig == cardsSig) return; cardsSig = sig;
             ((RadioButton)win.FindName(list ? "LibList" : "LibGrid")).IsChecked = true;
             DateTime added(KnownBuild b) { try { return Directory.GetCreationTime(b.Dir); } catch { return DateTime.MinValue; } }
@@ -287,24 +287,26 @@ namespace Ltl
             E<ItemsControl>("BuildCards").ItemsSource = groups.Select(g =>
             {
                 int i = rank[g.Build]; var p = U.Pretty(g.Build); var k = kOf[g.Build]; var label = NewestTimed(g.Best);
-                var c = NewCard(g.Build, k, p, list, pins.Contains(g.Build), plays, fam[g.Build]);
+                var c = NewCard(g.Build, k, p, list, pins.Contains(g.Build), plays);
                 c.Row = g.Best; c.Pic = CardImage(g.Build, all0.Where(r => r.Build == g.Build));
-                c.RankText = "#" + i; c.RankBg = Brush(i == 1 ? "#FFD24A" : "#B3120F18"); c.RankFg = Brush(i == 1 ? "#17141E" : "#D9D2E2");
-                c.Fps = g.Best.Fps; c.FpsUnit = " fps"; c.LowText = "   1% low " + g.Best.Low; c.FpsColor = Brush(i == 1 ? AccC : TxtC);
-                c.BarFrac = Math.Max(0.02, Math.Min(1, g.Best.Med / top)); c.BarTip = $"{g.Best.Fps} fps, {g.Best.Med / top * 100:0}% of the fastest build";
-                // the change since this build's previous version (the newest older one on the board)
+                if (g.Best.Older) i = 0;   // (of the older version of the test: no place among the others)
+                c.RankText = g.Best.Older ? "–" : "#" + i; c.RankBg = Brush(i == 1 ? "#FFD24A" : "#B3120F18"); c.RankFg = Brush(i == 1 ? "#17141E" : "#D9D2E2");
+                c.Fps = g.Is.FpsText; c.FpsUnit = " fps"; c.LowText = "   1% low " + g.Is.LowText; c.FpsColor = Brush(i == 1 ? AccC : TxtC);
+                c.BarFrac = Math.Max(0.02, Math.Min(1, g.Is.Fps / top)); c.BarTip = $"{g.Is.FpsText} fps, {g.Is.Fps / top * 100:0}% of the fastest build";
+                // the change since this build's previous version (the newest older one on the board), from its results of the same test at the same settings
                 var older = every.Where(o => o.Item1 != g.Build && BuildVersion.Newer(g.Build, o.Item1)).ToList();
-                var prev = older.Where(o => !older.Any(q => BuildVersion.Newer(q.Item1, o.Item1))).OrderByDescending(o => o.Item2).FirstOrDefault();
+                var test = every.FirstOrDefault(o => o.Item1 == g.Build && o.Item2 == g.Best.Med)?.Item3;
+                var prev = older.Where(o => test != null && o.Item3 == test && !older.Any(q => BuildVersion.Newer(q.Item1, o.Item1))).OrderByDescending(o => o.Item2).FirstOrDefault();
                 if (prev != null)
                 {
                     double d = g.Best.Med - prev.Item2; var pv = U.Pretty(prev.Item1)[1]; if (pv == "") pv = prev.Item1;
                     c.DeltaText = (d >= 0 ? "+" : "\u2212") + U.F(Math.Abs(d), "0.0") + " fps vs " + pv;
                     c.DeltaColor = Brush(Math.Abs(d) < Math.Max(0.5, typicalNoise) ? Txt3C : d > 0 ? GoodC : BadC);
-                    c.DeltaTip = $"Its previous version {prev.Item1}: {U.F(prev.Item2, "0.0")} fps on Series {Series}" + (Math.Abs(d) < Math.Max(0.5, typicalNoise) ? " (within the noise)" : "");
+                    c.DeltaTip = $"Its previous version {prev.Item1}: {U.F(prev.Item2, "0.0")} fps on Series {Series} at the same settings" + (Math.Abs(d) < Math.Max(0.5, typicalNoise) ? " (within the noise)" : "");
                 }
                 // tags: RR, stutters (on top of NewCard's)
-                if (label != null && Chips(label).Contains("DLSS RR")) c.Tags.Insert(0, Tag("RR", "#C9A2FF", "#2A2140", "Its best run used DLSS Ray Reconstruction"));
-                if (U.TryD(g.Best.Low, out var low) && g.Best.Med > 0 && low / g.Best.Med < 0.6) c.Tags.Add(Tag("Stutters", WarnC, "#33261A", $"Its 1% low ({g.Best.Low}) is only {low / g.Best.Med * 100:0}% of its fps: it hitches"));
+                if (UpscalerUsed(label)?.StartsWith("DL") == true && UpscalerUsed(label).EndsWith(" RR")) c.Tags.Insert(0, Tag("RR", "#C9A2FF", "#2A2140", "Its best run used DLSS Ray Reconstruction"));
+                if (g.Is.Low is double low && g.Is.Fps > 0 && low / g.Is.Fps < 0.6) c.Tags.Add(Tag("Stutters", WarnC, "#33261A", $"Its 1% low ({g.Is.LowText}) is only {low / g.Is.Fps * 100:0}% of its fps: it hitches"));
                 // a frame-time line (flat: smooth; spiky: stutters), from its best setup's newest timed run
                 c.Spark = SparkOf(label); c.SparkTip = c.Spark == null ? null : "Frame times of its newest timed run: flat is smooth, spikes are stutters";
                 // a ⚠ when that run's settings did not all take (the leaderboard's Fair column)
@@ -316,52 +318,38 @@ namespace Ltl
                 return c;
             }).Concat(fresh.Select(b =>
             {
-                var c = NewCard(b.Name, b, U.Pretty(b.Name), list, pins.Contains(b.Name), plays, fam[b.Name]);
+                var c = NewCard(b.Name, b, U.Pretty(b.Name), list, pins.Contains(b.Name), plays);
                 c.Pic = CardImage(b.Name, new BoardRow[0]); c.RankText = b.New && c.LowText == "Not benchmarked yet" ? "new" : "–"; c.RankBg = Brush("#B3120F18"); c.RankFg = Brush("#D9D2E2");
                 c.Fps = ""; c.FpsUnit = ""; c.LowText = NoFps(b.Name, b, Series); c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
                 c.Tip = $"{b.Name}\n{c.LowText}\nClick to pick, double-click to play, right-click for more";
                 return c;
-            })).OrderBy(c => order.IndexOf(c.Build)).Concat(shown == 0 && E<ComboBox>("BuildBox").ItemsSource != null && libFam == "all" ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
+            })).OrderBy(c => order.IndexOf(c.Build)).Concat(groups.Count + fresh.Count == 0 && E<ComboBox>("BuildBox").ItemsSource != null ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : hidden.Count > 0 ? "Add a build" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
             Mark("   card items");
             LayoutCards();
         }
-        static string NewestTimed(BoardRow r) => Timed(r).OrderByDescending(FileTime).FirstOrDefault();
+        static string NewestTimed(BoardRow r) => Timed(r).OrderByDescending(StartedOf).FirstOrDefault();
         static CardTag Tag(string text, string fg, string bg, string tip) => new CardTag { Text = text, Fg = Brush(fg), Bg = Brush(bg), Tip = tip };
-        // What a card shows whether or not the build was benchmarked: tags (DualSense, New, Needs warm-up, Update available), last played.
-        BuildCard NewCard(string build, KnownBuild k, string[] p, bool list, bool pinned, List<PlaySession> plays, string family)
+        // What a card shows whether or not the build was benchmarked: tags (DualSense, New, Needs warm-up), last played.
+        BuildCard NewCard(string build, KnownBuild k, string[] p, bool list, bool pinned, List<PlaySession> plays)
         {
-            var c = new BuildCard { Build = build, Picked = build == playPick, Title = p[0], Version = p[1], Placeholder = Placeholder(build), List = list, Pinned = pinned, CanPlay = k != null, Family = family, Tags = new List<CardTag>() };
+            var c = new BuildCard { Build = build, Picked = build == playPick, Title = p[0], Version = p[1], Placeholder = Placeholder(build), List = list, Pinned = pinned, CanPlay = k != null, Tags = new List<CardTag>() };
             if (k != null && !string.IsNullOrEmpty(k.Exe) && File.Exists(k.Exe))
             {
                 var eng = Engine.OfExe(k.Exe) ?? Engine.Victory;
                 if (ExeWords.Has(k.Exe, HookReader.Magic)) c.Tags.Add(Tag("Lab-ready", "#7FE0C2", "#143029", "It carries the Lab hook: it tells the Test Lab its own timings (time per game phase on the card, its CPU jobs, compiling, menu or world), for exact numbers in reports and the overlay"));
                 if (ExeWords.Has(k.Exe, eng.Env + "DS_TRIGGERS") || ExeWords.Has(k.Exe, eng.Env + "DS_LIGHTBAR")) c.Tags.Add(Tag("DualSense", "#7FB8FF", "#17263A", "Its own DualSense support: trigger resistance and the light bar"));
-                try { var made = Directory.GetCreationTime(k.Dir); if ((DateTime.Now - made).TotalDays < 2) c.Tags.Add(Tag("New", GoodC, "#14302A", "Added to this PC " + Ago(made))); } catch { }
+                try { var made = Directory.GetCreationTime(k.Dir); if ((DateTime.Now - made).TotalDays < 2) c.Tags.Add(Tag("New", GoodC, "#14302A", "Added to this PC " + Ago(made))); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 // shaders: an empty cache means a stutter whenever the game meets a new one; Warm up makes them all first
                 ShaderSizeLater(k);
-                if (shaderSize.TryGetValue(k.Name, out var sz) && sz == 0 && WarmCmd(k.Exe) != null && warming != k.Name)
+                if (Hustler.Lacks(k.Exe) is string parts) { c.Dim = 0.6; c.Tags.Add(Tag("Parts missing", WarnC, "#33261A", "It can't start yet: " + parts)); }
+                else if (shaderSize.TryGetValue(k.Name, out var sz) && sz == 0 && WarmCmd(k.Exe, CardsAgain) != null && warming != k.Name)
                 { c.Dim = 0.6; c.Tags.Add(Tag("Needs warm-up", WarnC, "#33261A", "No shaders made yet for this build: it stutters until they are. Right-click > Warm up makes them all first")); }
                 var bug = BugReport.BuildBug(k.Name, BugReport.Issues()); if (bug != null) c.Tags.Add(Tag("Known bug", WarnC, "#33261A", $"A confirmed bug in this build (GitHub issue #{bug.Number}): {bug.Title}"));
-                var up = UpdateOf(k); if (up != null) c.Tags.Add(Tag("Update available", "#7FB8FF", "#17263A", "A newer release is out: " + up.Item1 + (string.IsNullOrEmpty(up.Item2) ? "" : "\n" + up.Item2)));
             }
-            var last = plays.Where(s => s.Build == build).OrderByDescending(s => s.Start).FirstOrDefault();
+            var last = plays.Where(s => s.Build == build || k?.Is(s.Build) == true).OrderByDescending(s => s.Start).FirstOrDefault();
             c.MetaLine = last == null ? "Never played" : "Played " + Ago(last.Start);
+            c.HasVideo = NewestVideo(build) != null; c.Watching = OnCard(build); c.VideoPlays = c.Watching && cardVideo.Playing;
             return c;
-        }
-        // The family chips above the cards: All, then each family of the builds on this PC (only when there are two or more).
-        string chipsSig;
-        void FillFamilyChips(List<string> fams, string libFam)
-        {
-            var sp = (StackPanel)win.FindName("LibChips"); var sig = string.Join(",", fams.OrderBy(x => x)) + "|" + libFam; if (sig == chipsSig) return; chipsSig = sig; sp.Children.Clear();
-            if (fams.Count < 2) return;
-            foreach (var f in new[] { "all" }.Concat(fams.OrderBy(x => x == "" ? "zz" : x)))
-            {
-                bool on = f == libFam; var name = f == "all" ? "All" : familyNames.TryGetValue(f, out var nm) ? nm : f;
-                var b = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(11, 4, 11, 5), Margin = new Thickness(0, 0, 6, 0), Cursor = Cursors.Hand, Background = Brush(on ? "#3A2A1C" : RaisedC), BorderBrush = Brush(on ? AccC : LineC), BorderThickness = new Thickness(1),
-                    Child = new TextBlock { Text = name, FontSize = 12, Foreground = Brush(on ? AccC : Txt2C) }, ToolTip = f == "all" ? "Every build" : "Only " + name };
-                var fam = f; b.MouseLeftButtonUp += (s, e) => { e.Handled = true; Lab.Set("LibFamily", fam); cardsSig = null; chipsSig = null; SafeRefresh(); };
-                sp.Children.Add(b);
-            }
         }
         void WireLibraryView()
         {
@@ -373,6 +361,8 @@ namespace Ltl
                 var t = (e.OriginalSource as FrameworkElement)?.Tag as string; if (t == null) return;
                 if (t.StartsWith("play:")) { e.Handled = true; PlayBuild(t.Substring(5)); }
                 else if (t.StartsWith("pin:")) { e.Handled = true; TogglePin(t.Substring(4)); }
+                else if (t.StartsWith("video:")) { e.Handled = true; PlayOnCard(t.Substring(6)); }
+                else if (t.StartsWith("video-big:")) { e.Handled = true; EnlargeVideo(t.Substring(10)); }
             }));
         }
 
@@ -428,16 +418,17 @@ namespace Ltl
         static readonly Dictionary<string, long> keptSeen = new Dictionary<string, long>();
         ImageSource CardImage(string build, IEnumerable<BoardRow> rows)
         {
+            if (VideoPic(build) is ImageSource video) return video;
             var deck = NewestDeck(rows); var kept = CardPicFile(build);
             try
             {
                 if (deck != null && (!File.Exists(kept) || File.GetLastWriteTimeUtc(deck) > File.GetLastWriteTimeUtc(kept)))
                 {
-                    var from = deck; System.Threading.Tasks.Task.Run(() => { try { Directory.CreateDirectory(CardPicDir); File.Copy(from, kept, true); File.SetLastWriteTimeUtc(kept, File.GetLastWriteTimeUtc(from)); } catch { } });
+                    var from = deck; System.Threading.Tasks.Task.Run(() => { try { Directory.CreateDirectory(CardPicDir); File.Copy(from, kept, true); File.SetLastWriteTimeUtc(kept, File.GetLastWriteTimeUtc(from)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } });
                     return BigPic(deck);
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (File.Exists(kept)) { var t = File.GetLastWriteTimeUtc(kept).Ticks; lock (bigPics) { if (keptSeen.TryGetValue(kept, out var o) && o != t) bigPics.Remove(kept); keptSeen[kept] = t; } return BigPic(kept); }
             return BigPic(deck);
         }
@@ -459,7 +450,7 @@ namespace Ltl
                 while (true)
                 {
                     string l; lock (deckAsked) { if (deckLine.Count == 0) { deckWorking = false; deckNow = null; break; } l = deckNow = deckLine.Dequeue(); }
-                    try { Data.Picture(l); } catch { }
+                    try { Data.Picture(l); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), DispatcherPriority.Background);
             });
@@ -481,7 +472,7 @@ namespace Ltl
                     if (f != null && f.Exists && f.LastWriteTimeUtc > when) { when = f.LastWriteTimeUtc; best = f.FullName; }
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return best;
         }
         // A card's memory line: each timed run's pc-activity.csv, read in the background (ReadLater); blank until all are in
@@ -497,11 +488,11 @@ namespace Ltl
         static ImageSource BigPic(string path, bool wait = false)
         {
             if (path == null) return null; lock (bigPics) if (bigPics.TryGetValue(path, out var have)) return have;
-            if (wait) { ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch { } lock (bigPics) bigPics[path] = img; return img; }
+            if (wait) { ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } lock (bigPics) bigPics[path] = img; return img; }
             lock (bigPics) { if (!picsLoading.Add(path)) return null; }
             System.Threading.Tasks.Task.Run(() =>
             {
-                ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch { }
+                ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 bool last; lock (bigPics) { bigPics[path] = img; picsLoading.Remove(path); last = picsLoading.Count == 0; }
                 if (last) Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), DispatcherPriority.Background);
             });
@@ -528,11 +519,11 @@ namespace Ltl
         readonly TextBlock sayBlock = new TextBlock();   // (the newest test in plain words: shown at the top of Recent tests)
         void ShowSay()
         {
-            var say = sayBlock; var r0 = (E<ItemsControl>("Recent").ItemsSource as List<RecentRow>)?.FirstOrDefault();
-            if (r0 == null) { say.Text = "Pick a build and press Benchmark."; return; }
-            var board = (E<ItemsControl>("Board" + r0.Mode).ItemsSource as List<BoardRow>) ?? new List<BoardRow>();
+            var say = sayBlock; var r0 = recentTests.FirstOrDefault();
+            if (r0 == null) { say.Text = resultsIn ? "Pick a build and press Benchmark." : ""; return; }
+            var board = boards[r0.Mode];
             var last = (r0.Labels ?? "").Split('|').LastOrDefault() ?? "";
-            var br = board.FirstOrDefault(x => (x.Labels ?? "").Split('|').Contains(last)); var top = board.Where(x => !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
+            var br = board.FirstOrDefault(x => (x.Labels ?? "").Split('|').Contains(last)); var top = board.Where(x => !x.Archived && (br == null || x.Spin == br.Spin)).OrderByDescending(x => x.Med).FirstOrDefault();
             string text;
             if (br == null || top == null) text = $"Newest test: {r0.Name}, {r0.Fps} fps.";
             else if (ReferenceEquals(br, top)) text = $"Newest test: {br.Name} ({br.Build}) is the best so far.";
@@ -549,31 +540,17 @@ namespace Ltl
         // While a run is timed: its fps second by second so far, and the time left.
         void ShowLive()
         {
-            var live = ui["NowLive"]; var cur = Runner.Current; var timed = cur == null ? null : Lab.R(cur + "-timed.txt");
-            if (cur == null || !File.Exists(timed)) { live.Visibility = Visibility.Collapsed; return; }
-            DateTime start = DateTime.MinValue; double secs = 30;
-            foreach (var l in U.Lines(timed)) { if (l.StartsWith("start_utc=")) DateTime.TryParse(l.Substring(10), null, System.Globalization.DateTimeStyles.RoundtripKind, out start); if (l.StartsWith("seconds=")) U.TryD(l.Substring(8), out secs); }
-            if (start == DateTime.MinValue) { live.Visibility = Visibility.Collapsed; return; }
-            live.Visibility = Visibility.Visible;
+            var cur = Runner.Current; if (cur == null) { ui["NowLive"].Visibility = Visibility.Collapsed; timedNow = null; return; }
+            if (timedNow?.Label != cur) timedNow = new TimedSoFar(cur);
+            var test = timedNow; Reads.Ask("the test going on", test.Read, now => { if (ReferenceEquals(test, timedNow)) DrawLive(now); });
+        }
+        TimedSoFar timedNow;
+        void DrawLive((DateTime Start, double Seconds, List<double> Fps)? now)
+        {
+            var live = ui["NowLive"]; live.Visibility = now == null ? Visibility.Collapsed : Visibility.Visible; if (now == null) return;
+            var (start, secs, perSec) = now.Value;
             double left = (start.ToUniversalTime().AddSeconds(secs) - DateTime.UtcNow).TotalSeconds;
             TB("NowLeft").Text = left > 0 ? $"{Math.Ceiling(left):0} s left of {secs:0}" : "timed, finishing";
-            // fps per second from PresentMon's frames so far
-            var perSec = new List<double>();
-            try
-            {
-                var f = Lab.R(cur + "-presentmon.csv");
-                if (File.Exists(f))
-                    using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var sr = new StreamReader(fs))
-                    {
-                        var head = (sr.ReadLine() ?? "").Trim('﻿').Split(','); int col = Array.IndexOf(head, "MsBetweenPresents"); string line; double t = 0; int n = 0;
-                        while (col >= 0 && (line = sr.ReadLine()) != null)
-                        {
-                            var cc = line.Split(','); if (cc.Length <= col || !U.TryD(cc[col], out var ms) || ms <= 0) continue;
-                            t += ms; n++; if (t >= 1000) { perSec.Add(n * 1000 / t); t = 0; n = 0; }
-                        }
-                    }
-            }
-            catch { }
             var cv = E<Canvas>("NowGraph"); cv.Children.Clear();
             TB("NowFps").Text = perSec.Count > 0 ? U.F(perSec[perSec.Count - 1], "0.0") + " fps" : "";
             double w = cv.ActualWidth, h = cv.ActualHeight; if (perSec.Count < 2 || w < 20 || h < 10) return;
@@ -581,39 +558,6 @@ namespace Ltl
             var pts = new PointCollection(); for (int i = 0; i < perSec.Count; i++) pts.Add(new Point(w * i / Math.Max(1, total - 1), h - h * perSec[i] / hi));
             var pl = new Polyline { Stroke = Brush("#FFA45C"), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, Points = pts };
             cv.Children.Add(pl);
-        }
-
-        // The settings that matter most, as the test asked for them and as the game's own log reports them.
-        string checkFor;
-        void FillSettingsCheck(BoardRow row)
-        {
-            var note = TB("CheckNote"); var table = E<ItemsControl>("CheckTable");
-            if (row == null) { note.Text = "Mark a build A on the leaderboard (or run a test) to check its settings."; table.ItemsSource = null; E<ItemsControl>("PlayCheck").ItemsSource = null; TB("PlayCheckNote").Text = "Not tested yet: a benchmark of this build makes the check."; checkFor = null; return; }
-            var label = (row.Labels ?? "").Split('|').Where(l => l != "" && !l.EndsWith("-warm")).LastOrDefault() ?? "";
-            var dir = Path.Combine(Lab.Export, label == "" ? row.Key : Report.BuildName(label));   // (the results folder is named after the run, not the row: they differ for -roundN runs)
-            // (this run's own log first: the newest log of the build can belong to another setup of it)
-            var own = label == "" ? null : Report.RunDir(label); var runDir = own != null && File.Exists(Path.Combine(own, "game-log.txt")) ? own : Directory.Exists(dir) ? Directory.GetDirectories(dir).Where(d => File.Exists(Path.Combine(d, "game-log.txt"))).OrderByDescending(d => File.GetLastWriteTime(Path.Combine(d, "game-log.txt"))).FirstOrDefault() : null;
-            var sw = Lab.R(label + "-switches.txt"); var key = label + "|" + runDir + "|" + (File.Exists(sw) ? File.GetLastWriteTimeUtc(sw).Ticks : 0);
-            if (key == checkFor) return; checkFor = key;
-            var asked = SettingsCheck.Asked(U.Lines(sw));
-            var log = runDir == null ? new string[0] : File.ReadLines(Path.Combine(runDir, "game-log.txt")).Take(5000).ToArray();
-            string val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));
-            var rows = new List<CmpRow>();
-            Action<string, string, string, Func<string, string, bool?>> add = (name, keyRx, said, judge) =>
-            {
-                var a = asked.Where(l => Regex.IsMatch(l.Split('=')[0], keyRx)).ToList(); string status, color;
-                if (said == "") { status = a.Count > 0 ? "can't tell: not in the log" : "–"; color = a.Count > 0 ? "#FFB36B" : "#877D98"; }
-                else
-                {
-                    var ok = judge(val(a), said.ToLowerInvariant());
-                    if (ok == null) { status = a.Count > 0 ? "see the log" : "the build's default"; color = "#ADA4BC"; }
-                    else { status = ok.Value ? "yes" : "NO: check the log"; color = ok.Value ? "#4FD1C5" : "#FF8A8A"; }
-                }
-                rows.Add(new CmpRow { Name = name, A = a.Count > 0 ? string.Join(", ", a) : "–", B = said == "" ? "–" : said, Diff = status, DiffColor = Brush(color) });
-            };
-            foreach (var c in CheckRule.All) add(c.Name, c.KeyRx, c.Find(log, val(asked.Where(l => Regex.IsMatch(l.Split('=')[0], c.KeyRx)).ToList())), c.Judge);
-            table.ItemsSource = rows; E<ItemsControl>("PlayCheck").ItemsSource = rows; TB("PlayCheckNote").Text = runDir == null ? "No game log was kept for its newest test, so nothing can be checked." : "What its newest test asked for, and whether the game's own log shows it took effect. Hover a row for the log line.";
-            note.Text = $"{Shown(row.Key)} ({row.Build}), its newest run" + (runDir == null ? ": no game log was kept for it, so nothing can be checked." : ". Mark another build A on the leaderboard to check that one instead.");
         }
     }
 }

@@ -50,12 +50,12 @@ namespace Ltl
         {
             try
             {
-                BugReport.SendPending(); Stats.SendPending(); BugReport.Refresh();
+                Community.LookForWaiting(); Community.SendPending(); BugReport.SendPending(); Stats.SendPending(); BugReport.Refresh();
                 foreach (var i in BugReport.FixedNews())
                     win.Dispatcher.BeginInvoke(new Action(() => Toast("A bug you reported was fixed" + (i.FixedIn != null ? " in " + i.FixedIn : ""), i.Title, GoodC, () => U.Open($"https://github.com/{BugReport.Repo}/issues/{i.Number}", ""))));
                 win.Dispatcher.BeginInvoke(new Action(() => { cardsSig = null; SafeRefresh(); }));   // (a build with a confirmed bug gets its card's tag)
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         });
 
         // Once, the first time this Lab starts: may it send bug reports? (ReportsAsked=1 once Yes or No thanks is picked;
@@ -64,19 +64,45 @@ namespace Ltl
         Window reportsAsk;
         // (stats: asked once of a person who already said yes to bug reports; one who said no is not asked again)
         static bool NeedReportsAsk => Lab.Get("ReportsAsked", "0") != "1" && !BugReport.On;
-        static bool NeedStatsAsk => BugReport.On && Lab.Get("StatsAsked", "0") != "1" && !Stats.On;
+        static bool NeedStatsAsk => !Report.Preview && BugReport.On && Lab.Get("StatsAsked", "0") != "1" && !Stats.On;
         // (more in a crash report: asked once of a person whose yes was to a few log lines)
-        static bool NeedFullAsk => BugReport.On && !BugReport.Full && Lab.Get("ReportsFullAsked", "0") != "1";
+        static bool NeedFullAsk => BugReport.On && (!BugReport.Full ? Lab.Get("ReportsFullAsked", "0") != "1" : !BugReport.More && Lab.Get("ReportsMoreAsked", "0") != "1");   // (and once more in 4.0, of a person whose yes was to 3.1.0's list)
+        // Bug reports are asked about once there is something to report: a game that crashed, or a mistake in the Lab itself. (looked at once a minute)
+        long wrongAt = long.MinValue; bool wrong;
+        bool SomethingWrong()
+        {
+            if (wrong || wrongAt != long.MinValue && Environment.TickCount64 - wrongAt < 60000) return wrong; wrongAt = Environment.TickCount64;
+            try { wrong = File.Exists(Lab.R("window-errors.txt")) || Directory.EnumerateFiles(Lab.Results, "*-crash.txt").Any() || Directory.Exists(Lab.R("play")) && Directory.EnumerateFiles(Lab.R("play"), "*crash.txt", SearchOption.AllDirectories).Any(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            return wrong;
+        }
+        // Nothing going on that a question would be in the way of.
+        bool CanAsk => reportsAsk == null && Runner.Current == null && Runner.Warming == null && !GameOn && win.OwnedWindows.Count == 0 && win.IsVisible && win.WindowState != WindowState.Minimized;
+        // Once a Community test is there that could be shared: may they be? (ShareResults is written by the answer; closing the window
+        // answers nothing, so it asks again next start.) A copy under test never asks, and so never shares.
+        void AskShareLater()
+        {
+#if !TESTCOPY
+            if (Community.Answered || Environment.GetEnvironmentVariable("LTL_PREVIEW") != null) return;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            t.Tick += (s, e) => StandstillWatch.While("the question about sharing", () =>
+            {
+                if (Community.Answered) { t.Stop(); return; }
+                if (Community.SomethingWaits && CanAsk) { t.Stop(); AskShare(); }
+            });
+            t.Start();
+#endif
+        }
         void AskReportsLater()
         {
             if (!NeedReportsAsk && !NeedStatsAsk && !NeedFullAsk) return;
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-            t.Tick += (s, e) =>
+            t.Tick += (s, e) => StandstillWatch.While("the question about bug reports", () =>
             {
                 if (!NeedReportsAsk && !NeedStatsAsk && !NeedFullAsk) { t.Stop(); return; }
-                if (reportsAsk != null || Runner.Current != null || Runner.Warming != null || (playProc != null && !playProc.HasExited) || U.PlayingNow() || win.OwnedWindows.Count > 0 || !win.IsVisible || win.WindowState == WindowState.Minimized) return;
+                if (NeedReportsAsk && !Report.Preview && !SomethingWrong()) return;   // (a preview is there to be reported on: asked at its start)
+                if (!CanAsk) return;
                 t.Stop(); if (NeedReportsAsk) AskReports(); else if (NeedFullAsk) AskFullReports(); else AskStats();
-            };
+            });
             t.Start();
         }
     }

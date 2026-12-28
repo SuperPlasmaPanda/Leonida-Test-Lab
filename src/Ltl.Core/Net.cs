@@ -34,7 +34,7 @@ namespace Ltl
                 using (var w = new WebClient()) { w.Headers[HttpRequestHeader.UserAgent] = "Leonida-Test-Lab"; w.DownloadFile(url, part); }
                 good?.Invoke(part); File.Move(part, file, true);
             }
-            finally { try { File.Delete(part); } catch { } }
+            finally { try { File.Delete(part); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         }
         // A file of a GitHub release (https://github.com/<owner>/<repo>/releases/download/<tag>/<name>), checked against the
         // checksum GitHub publishes for it.

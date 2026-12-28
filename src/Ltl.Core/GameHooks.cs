@@ -14,6 +14,14 @@ namespace Ltl
         public static string GameExe(string folder) =>
             Directory.Exists(folder) ? new DirectoryInfo(folder).GetFiles("*.exe").OrderByDescending(f => f.Length).Select(f => f.FullName).FirstOrDefault() : null;
 
+        // Whether the file is a whole Windows program. Windows puts a message box on the screen for one that isn't, when it is started.
+        public static bool IsProgram(string exe)
+        {
+            using var f = File.OpenRead(exe); var b = new byte[0x40]; if (f.ReadAtLeast(b, b.Length, false) < b.Length || b[0] != 'M' || b[1] != 'Z') return false;
+            int pe = BitConverter.ToInt32(b, 0x3C); if (pe < 0x40 || pe > f.Length - 4) return false;
+            f.Position = pe; f.ReadExactly(b, 0, 4); return BitConverter.ToUInt32(b, 0) == 0x4550;
+        }
+
         // Every function the program imports by name, as "dll!name" (PE32+ and PE32; ordinals and delay-loaded imports left out).
         public static List<string> Imports(string exe)
         {

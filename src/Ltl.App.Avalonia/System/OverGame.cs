@@ -16,7 +16,7 @@ namespace Ltl
         public void Key(bool on) { if (!on) over.Key(false, 0, 0); else if (OverlayKey.Parse(OverlayKey.InUse(), out var mods, out var vk)) over.Key(true, mods, vk); }
         // The overlay's panel, and how high it may be: a higher one is shrunk.
         public UIElement Body(UIElement panel) => holder = new Viewbox { Child = body = panel, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
-        public void Fit(double room) => holder.MaxHeight = room > 100 ? room : double.PositiveInfinity;
+        public void Fit(double room) => holder.MaxHeight = room > 100 ? room * Scale / w.RenderScaling : double.PositiveInfinity;   // (room: by the main screen's scale; the window is drawn by its own)
         public void Raise() => over.Raise();
         public void Dispose() => over.Dispose();
     }

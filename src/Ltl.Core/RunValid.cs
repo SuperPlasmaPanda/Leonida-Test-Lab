@@ -25,7 +25,7 @@ namespace Ltl
 
         // Lines of a test that is about the Lab's own tools, not the build: the card's work read in detail, each pass timed, a
         // recording of everything, the Lab's add-on in the game.
-        static readonly string[] ToolTests = { "HOOK=2", "DEEP=1", "CARDTIMES=1", "FLIGHT=lab" };
+        static readonly string[] ToolTests = { "TRIAL=1", "HOOK=2", "DEEP=1", "CARDTIMES=1", "FLIGHT=lab", "READINGS=0" };
 
         const string OfTools = "a test of the Test Lab's own tools";
         // Refused only for that: an A/B set may still set such runs side by side, to see what a tool costs (AbSummary).
@@ -69,6 +69,9 @@ namespace Ltl
         }
         public static object Judge(object run, string dir)
         {
+            Frames.DropThinLow01(Json.At(run, "frames")); RouteResult.OneLow(run);
+            if (run is Dictionary<string, object> r && BuildProgram.WasLeftOut(run, dir)) r["path_tracing"] = BuildProgram.LeftOut;
+            if (run is Dictionary<string, object> named && !string.IsNullOrEmpty(Json.S(run, "benchmark_build"))) named["benchmark_build"] = BuildProgram.NameOf(run);   // (a run from before the program was in it)
             if (!(run is Dictionary<string, object> d) || !Json.B(run, "counted")) return run;
             var why = Reason(run, dir);
             if (why != null) { d["counted"] = false; d["integrity_issue"] = why; }

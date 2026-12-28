@@ -182,7 +182,7 @@ index 73d4536..1dbdd88 100644
      ($($text:tt)+) => {
 -        if false {
 -            $crate::__unused(format_args!($($text)+));
-+        if $crate::connected() {
++        if $crate::on() {
 +            $crate::lab::message(&format!($($text)+));
          }
 @@ -453,2 +531,4 @@ pub struct CardRow {

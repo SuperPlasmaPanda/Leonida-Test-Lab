@@ -15,9 +15,11 @@ save=NATIV64_SAVE_DIR
 saves_convert=--check --convert-larp-saves 7952987A "{saves}" "{into}.none" --stage "{into}"
 saves_into=game_scarlett_master.gamesave
 storage_into=game_scarlett_master/PersistentLocalStorage
+locked_tests=1
 test=NATIV64_SKIP_INTRO=1
 test=NATIV64_PAD=off
 test=NATIV64_VKX_ADAPTIVE_RES=off
+test=NATIV64_VKX_MOTION_BLUR=off
 test=NATIV64_STORAGE_INFLATE_STORE=0
 test=NATIV64_WINDOW_SIZE={NATIV64_VKX_RESOLUTION}
 shape_size=NATIV64_VKX_RESOLUTION

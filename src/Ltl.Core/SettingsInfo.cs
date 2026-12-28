@@ -32,20 +32,23 @@ namespace Ltl
             return "Debug and other";
         }
 
+        // Put before a pattern for the picture's own size or scale: not the shadows', the HUD's or another part's of the game.
+        internal const string OfThePicture = @"(?!.*(SHADOW|HUD|MENU|REFLECT|VOLUM|CLOUD|WATER|TEXTURE|PROBE|LOD|TIME|MOUSE|AUDIO|FONT|(^|_)(UI|RT|AO|GI)_))";
+
         // The common ones, whatever the engine's prefix (matched on the end of the name).
         static readonly (string rx, string label, string hint, string kind, string choices, string dflt)[] Known =
         {
-            (@"(^|_)UPSCALER$", "Upscaler", "-", "choice", "dlss-rr=DLSS + Ray Reconstruction|dlss=DLSS|dlaa=DLAA|fsr=AMD FSR|xess=Intel XeSS|dittosr=DittoSR|off=Off (native)", null),
-            (@"(UPSCALER_SCALE|RENDER_SCALE|RESOLUTION_SCALE)$", "Render scale", "How big the game draws before the upscaler: lower is faster and softer.", "choice", "1=Native|0.77=Ultra quality|0.6667=Quality|0.58=Balanced|0.5=Performance|0.333=Ultra performance", null),
-            (@"(^|_)RESOLUTION$", "Resolution", "-", "text", null, null),
-            (@"(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)$", "Frame cap", "-", "choice", "30=30|40=40|60=60|120=120|240=240|unlimited=No cap", null),
+            (SettingName.Upscaler, "Upscaler", "-", "choice", "dlss-rr=DLSS + Ray Reconstruction|dlss=DLSS|dlaa=DLAA|fsr=AMD FSR|xess=Intel XeSS|dittosr=DittoSR|off=Off (native)", null),
+            (SettingName.Scale, "Render scale", "How big the game draws before the upscaler: lower is faster and softer.", "choice", "1=Native|0.77=Ultra quality|0.6667=Quality|0.58=Balanced|0.5=Performance|0.333=Ultra performance", null),
+            (SettingName.Resolution, "Resolution", "-", "text", null, null),
+            (SettingName.Cap, "Frame cap", "-", "choice", "30=30|40=40|60=60|120=120|240=240|unlimited=No cap", null),
             (@"D3D12_ADAPTER$|(^|_)ADAPTER$", "Graphics card", "Which graphics card the game draws on: part of its name (e.g. RTX). Empty: Windows' choice.", "text", null, null),
             (@"DS_TRIGGERS?$", "DualSense adaptive triggers", "-", "bool", null, null),
             (@"DS_LIGHT(BAR)?$", "DualSense light bar", "-", "bool", null, null),
             (@"DS_HAPTICS$", "DualSense haptics", "-", "bool", null, null),
             (@"DS_TOUCHPAD$", "DualSense touchpad", "The touchpad works as the map button.", "bool", null, null),
             (@"PERF_OVERLAY$", "Performance overlay", "-", "bool", null, "0"),
-            (@"MOTION_BLUR$|(^|_)BLUR$", "Motion blur", "-", "bool", null, null),
+            (SettingName.Blur, "Motion blur", "-", "bool", null, null),
             (@"(^|_)HDR$", "HDR", "Windows must be in HDR mode too.", "bool", null, "0"),
             (@"HDR_(MAX|PEAK)_NITS$", "HDR peak brightness", "Brightest the picture goes, in nits (200 to 10000).", "int", null, null),
             (@"(^|_)RT_ULTRA$", "Extra ray tracing (RT Ultra)", "Ray tracing above the console's. Off: the game's own ray tracing, as on the console (still on). Raw and Max the most; Rr is tuned for Ray Reconstruction.", "choice", "off=Off|auto=Auto|crisp=Crisp|max=Max|raw=Raw|rr=Rr", "off"),
@@ -95,7 +98,7 @@ namespace Ltl
             {
                 Dictionary<string, SetInfo> d; try { d = Scan(top, prefix); } catch { d = new Dictionary<string, SetInfo>(); }
                 lock (cache) { cache[ck] = d; busy.Remove(ck); }
-                try { ready?.Invoke(); } catch { }
+                try { ready?.Invoke(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             });
             return null;
         }

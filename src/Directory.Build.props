@@ -5,7 +5,7 @@
     <RootNamespace>Ltl</RootNamespace>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <Version>3.1.0</Version>
+    <Version>4.0.0</Version>
     <Company>Leonida Test Lab</Company>
     <Product>Leonida Test Lab</Product>
     <Copyright>Leonida Test Lab, open source</Copyright>
@@ -14,5 +14,10 @@
     <!-- the old web and certificate calls still work on .NET 10; replaced as each file is ported -->
     <NoWarn>$(NoWarn);SYSLIB0014;SYSLIB0057</NoWarn>
     <DebugType>none</DebugType>
+    <!-- The Lab's self-checks are in every build but the downloads (-p:Checks=false, tools/pack-windows and build-linux.sh): nobody who
+         downloads it needs them, and their made-up logs, names and broken files made a virus scanner take the Lab for malware (28 Dec 2026) -->
+    <DefineConstants Condition="'$(Checks)' != 'false'">$(DefineConstants);CHECKS</DefineConstants>
+    <!-- (without them, a few fields that only a check sets are never set) -->
+    <NoWarn Condition="'$(Checks)' == 'false'">$(NoWarn);CS0649</NoWarn>
   </PropertyGroup>
 </Project>

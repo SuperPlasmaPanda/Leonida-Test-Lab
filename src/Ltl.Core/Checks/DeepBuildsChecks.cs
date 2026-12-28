@@ -9,13 +9,13 @@ namespace Ltl
     // Builds, their packs, settings and presets.
     static class DeepBuildsChecks
     {
-        internal static void Run(Action<string, Action> step)
+        internal static void Run(Action<string, Action> step, List<string> log)
         {
             static void Must(bool ok, string what) { if (!ok) throw new Exception(what); }
             step("build packs: every block of the list is one pack, and reads like that pack's own file", () =>
             {
                 string dir = null; for (var d = AppDomain.CurrentDomain.BaseDirectory; d != null && dir == null; d = Path.GetDirectoryName(d)) if (File.Exists(Path.Combine(d, "packs", "index.txt"))) dir = Path.Combine(d, "packs");
-                if (dir == null) return;   // (not beside its source: nothing to compare)
+                if (dir == null) { log?.Add("left out, not checked: every block of the build packs' list: no packs folder here"); return; }   // (not beside its source: nothing to compare)
                 var list = Regex.Split(File.ReadAllText(Path.Combine(dir, "index.txt")), @"(?m)^\s*---\s*$").Select(b => Packs.Parse(b, anySystem: true)).ToList();
                 Must(list.All(e => e != null), "a block of the list does not read as a pack");
                 foreach (var f in Directory.GetFiles(dir, "*.txt").Where(f => Path.GetFileName(f) != "index.txt"))
@@ -91,13 +91,79 @@ namespace Ltl
                 Must(of("NEW_RESOLUTION=4k", "output=1920x1080") == null, "4k was confirmed by a 1080p picture");
                 Must(of("NEW_RENDER_SCALE=quality", "display  drawn at 1280x720 output=2560x1440") == false && of("NEW_RENDER_SCALE=0.5", "display  1280x720 of 2560x1440") == true, "a render scale is not judged by the sizes");
             });
+            step("settings check: a DLSS feature gives the render and output sizes, not the window or a limit", () =>
+            {
+                var log = new[] { "Ray Reconstruction: to be had", "upscaler: the engine begins with it: at most [1920, 1080], to [3840, 2160], marks 0x29",
+                    "DLSS: made for [1920, 1080] to [3840, 2160], model not chosen, number 1" };
+                var r = SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss", "NEW_UPSCALER_MODE=performance", "NEW_RESOLUTION=3840x2160" }, log);
+                var u = r.Upscaler;
+                Must(r.Ok == true && u?.Kind == "dlss" && u.Mode == "performance" && u.Ratio == 0.5 && u.OutW == 3840 && u.OutH == 2160, r.Why);
+                Must(u.Line == log[2] && u.Rr == null && u.Preset == null, "the feature must not invent a preset or RR");
+                var wrong = SettingsCheck.Run(new[] { "NEW_RESOLUTION=1920x1080", "NEW_UPSCALER_MODE=quality" }, log);
+                Must(wrong.Items.Count(i => i.Ok == false) == 2, "the render size passed as output or Performance passed as Quality");
+                Must(SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss-rr" }, log).Ok != true, "RR availability was read as RR in use");
+                Must(Upscale.Read(log.Take(2).ToArray())?.Ratio is null or 0, "the maximum sizes passed as a picture");
+            });
+            step("settings check: Ray Reconstruction's own feature gives the sizes, and is in use once it makes the pictures", () =>
+            {
+                var log = new[] { "Ray Reconstruction: to be had", "upscaler: the engine begins with it: at most [1712, 960], to [2560, 1440], marks 0x29",
+                    "Ray Reconstruction: made for [1712, 960] to [2560, 1440], mode 2, model E, number 1", "Ray Reconstruction: makes the pictures now" };
+                var r = SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss", "NEW_RR=on", "NEW_UPSCALER_MODE=quality", "NEW_RESOLUTION=2560x1440" }, log); var u = r.Upscaler;
+                Must(r.Ok == true && u?.Kind == "dlss" && u.Mode == "quality" && u.Rr == true && u.OutW == 2560 && u.OutH == 1440, r.Why);
+                Must(Upscale.Read(log.Take(3).ToArray())?.Rr == null, "a feature only made passed as one in use");
+            });
+            step("sharing: a run whose settings check couldn't read the upscaler is read again from its log", () =>
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "ltl-reread-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+                try
+                {
+                    foreach (var old in new[] { "null", "{\"ratio\":null,\"mode\":null}" })
+                    {
+                        File.WriteAllText(Path.Combine(dir, "settings-check.json"), "{\"ok\":true,\"upscaler\":" + old + "}"); File.Delete(Path.Combine(dir, "game-log.txt"));
+                        Must(Community.Upscale(Community.CheckOf(dir)) == null, "a mode out of nothing");
+                        File.WriteAllText(Path.Combine(dir, "game-log.txt"), "DLSS: made for [1704, 960] to [2560, 1440], model M, number 1\n");
+                        Must(Community.Upscale(Community.CheckOf(dir)) == "quality", "not read from the log");
+                    }
+                    File.WriteAllText(Path.Combine(dir, "settings-check.json"), "{\"upscaler\":{\"ratio\":0.5,\"mode\":\"performance\"}}");
+                    Must(Community.Upscale(Community.CheckOf(dir)) == "performance", "what the check knew was replaced");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+            step("settings check: styled feature fields after an earlier upscaler message", () =>
+            {
+                var log = new[] { "upscaler: the title's own upscaler keeps its two thirds of the output",
+                    "upscaler: the title made its FidelityFX context upscaler=\"DLSS\" max_render=2560x1440 max_upscale=3840x2160",
+                    "DLSS: feature made render\u001b[0m\u001b[2m=\u001b[0m1920x1088 output\u001b[2m=\u001b[0m3840x2160 preset=\"M\"" };
+                var r = SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss", "NEW_UPSCALER_MODE=performance", "NEW_RESOLUTION=3840x2160" }, log);
+                Must(r.Ok == true && r.Upscaler?.Preset == "M" && r.Upscaler.Changed == null, r.Why);
+                var actual = log.Append("dlss_first_dispatch=1 render=1707x960 output=2560x1440").ToArray();
+                var live = SettingsCheck.Run(new[] { "NEW_RESOLUTION=2560x1440", "NEW_UPSCALER_MODE=quality" }, actual);
+                Must(live.Ok == true && live.Upscaler?.OutW == 2560, "feature size won over the first dispatch");
+                Must(log[2].Contains('\u001b'), "checking the log changed it");
+            });
+            step("settings check: DLSS behind FidelityFX's interface, and motion blur in a line that sums up the settings", () =>
+            {
+                string[] Log(string by, string blur) => new[] { $"config: read config.toml -> win=Fullscreen res=2560x1440 fps=Uncapped vsync=0 ups={by} q=Quality (67%) fg=2x fg_backend=Off hdr=0 blur={blur}/1",
+                    $"ultrawide: FidelityFX FSR render_size output=2560x1440 -> render=1696x960 (backend={by}, quality=Quality (67%))", "graphics settings: 2 written over the preset (motionBlur, sharpenEnabled)" };
+                var asked = new[] { "NEW_UPSCALER=dlss", "NEW_MOTION_BLUR=0" };
+                var r = SettingsCheck.Run(asked, Log("NVIDIA DLSS", "0")); Must(r.Ok == true && r.Upscaler?.Kind == "dlss", r.Why);
+                var other = SettingsCheck.Run(asked, Log("AMD FSR 3", "1")); Must(other.Items.Count(i => i.Ok == false) == 2, "FSR or blur left on passed: " + other.Why);
+            });
+            step("settings check: a DLSS feature made far into a long log is still read", () => { var made = "DLSS: made for [1920, 1080] to [3840, 2160], model not chosen"; Must(SettingsCheck.Window(Enumerable.Repeat("x", 6000).Append(made).Concat(Enumerable.Repeat("x", 1000)).ToArray()).Contains(made), "left out"); });
+            step("settings check: a log in colour gives the same page as a plain one", () =>
+            {
+                var file = Path.Combine(Path.GetTempPath(), "ltl-colour-" + Guid.NewGuid().ToString("N") + ".log"); var asked = new[] { "NEW_UPSCALER=dlss", "NEW_UPSCALER_MODE=performance", "NEW_RESOLUTION=3840x2160" };
+                string Page(string e, string m) { File.WriteAllLines(file, new[] { $"DLSS: feature made render{e}{m}={e}1920x1080 output{m}={e}3840x2160 preset{m}={e}\"M\" ray_reconstruction{m}={e}true" }); var r = SettingsCheck.Of("", asked, file, "none"); return Json.Write(SettingsRows.ToJson(r.Page)) + r.Why; }
+                try { string plain = Page("", ""), colour = Page("\u001b[0m", "\u001b[2m"); Must(plain == colour && plain.Contains("1920"), plain + " / " + colour); } finally { File.Delete(file); }
+            });
             step("settings check: a DLSS preset the log writes small", () => Must(SettingsCheck.Run(new[] { "NEW_DLSS_PRESET=k" }, new[] { "dlss: started preset=k" }).Items.First(i => i.Name == "DLSS preset").Ok == true, "preset k was called not applied"));
             step("runtimes: a second Play waits for the download the first one started", () =>
             {
                 int times = 0; var on = new System.Threading.ManualResetEventSlim(); var go = new System.Threading.ManualResetEventSlim();
                 Func<string> get = () => { System.Threading.Interlocked.Increment(ref times); on.Set(); go.Wait(5000); return "said"; };
                 var a = System.Threading.Tasks.Task.Run(() => Runtimes.Once("game.exe", get)); on.Wait(5000);
-                var b = System.Threading.Tasks.Task.Run(() => Runtimes.Once("GAME.exe", get)); System.Threading.Thread.Sleep(100); Must(!b.IsCompleted, "the second did not wait"); go.Set();
+                var second = new System.Threading.ManualResetEventSlim(); var b = System.Threading.Tasks.Task.Run(() => { second.Set(); return Runtimes.Once("GAME.exe", get); }); second.Wait(5000); System.Threading.Thread.Sleep(100);   // (a busy PC may start it late)
+                Must(!b.IsCompleted, "the second did not wait"); go.Set();
                 Must(a.Result == "said" && b.Result == "said" && times == 1, $"downloaded {times} times");
                 Must(Runtimes.Once("game.exe", () => null) == null, "a later download was not run");
             });
@@ -166,6 +232,45 @@ namespace Ltl
                     Must(!At(new List<KnownBuild> { new KnownBuild { Name = "other", Dir = bin } }), "a build that is listed is read again and again");
                 }
                 finally { Directory.Delete(root, true); }
+            });
+            step("a build still being copied is not taken for a whole one", () =>
+            {
+                var tree = Path.Combine(Path.GetTempPath(), "ltl-whole-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Path.Combine(tree, "bin")); var file = Path.Combine(tree, "bin", "data.pack");
+                try
+                {
+                    File.WriteAllText(file, "x"); Must(!Data.Settled(tree, DateTime.UtcNow), "just written"); Must(Data.Settled(tree, DateTime.UtcNow.AddSeconds(60)), "quiet for a minute");
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddYears(1)); Must(Data.Settled(tree, DateTime.UtcNow.AddSeconds(60)), "a file dated next year holds it back for ever");
+                    if (OperatingSystem.IsWindows()) using (File.Open(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) Must(!Data.Settled(tree, DateTime.UtcNow.AddSeconds(60)), "a file still open for writing");
+                }
+                finally { Directory.Delete(tree, true); }
+            });
+            step("a build pack put in while the Lab is open counts without a restart", () =>
+            {
+                Directory.CreateDirectory(Packs.Dir); var file = Path.Combine(Packs.Dir, "selftest-late.txt"); string seen = Engine.PacksSeen; int again = Engine.LookAgainMs;
+                try
+                {
+                    Engine.LookAgainMs = 100; Must(Engine.Named("selftest-late") == null, "there already"); File.WriteAllText(file, "name=selftest-late\nexe=selftest-late.exe\nrun=x\n"); System.Threading.Thread.Sleep(150);
+                    Must(Engine.Named("selftest-late") != null && Engine.PacksSeen != seen, "not noticed"); File.Delete(file); System.Threading.Thread.Sleep(150); Must(Engine.Named("selftest-late") == null, "still there once deleted");
+                }
+                finally { Engine.LookAgainMs = again; File.Delete(file); Engine.Reload(); }
+            });
+            step("the first build of a kind: its program is found once its build pack is here, not only when it is added again", () =>
+            {
+                string program = Os.Name == "Windows" ? "selftest-first-run.exe" : "selftest-first-run", pack = $"name=selftest-first\nsystem={Os.Name.ToLowerInvariant()}\nexe={program}\ndetect=exe:{program}\nrun=x\n";
+                var tree = Path.Combine(Path.GetTempPath(), "ltl-first-" + Guid.NewGuid().ToString("N")); var index = Path.Combine(Packs.Dir, "index-cache.txt"); Directory.CreateDirectory(Packs.Dir); Directory.CreateDirectory(Path.Combine(tree, "bin"));
+                var before = File.Exists(index) ? File.ReadAllText(index) : null; var get = Packs.Download; var agreed = Lab.Get("PacksApproved", "");
+                try
+                {
+                    File.WriteAllText(Path.Combine(tree, "bin", program), "x"); File.WriteAllText(index, pack); Packs.Download = name => pack;
+                    var (exe, status) = Runner.AddedAs(tree, "AUTO=1", "PACK_OK=1", "BUILD_ONLY=1");
+                    Must(exe == Path.Combine(tree, "bin", program), $"found {exe ?? "nothing"}: {status}");
+                }
+                finally
+                {
+                    Packs.Download = get; Lab.Set("PacksApproved", agreed); Directory.Delete(tree, true); foreach (var f in Directory.GetFiles(Packs.Dir, "selftest-first*")) File.Delete(f);
+                    if (before != null) File.WriteAllText(index, before); else File.Delete(index);
+                    Engine.Reload(); Engine.WriteList();
+                }
             });
             step("a build's parts and settings are read whatever the folders above it are called", () =>
             {

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Starts PengVIn from its own folder, for the Lab and by hand (try.sh). Changes nothing on the system.
+
+  pengvin-run --game DIR              the game
+  pengvin-run --prepare --game DIR    makes every shader and ends
+  pengvin-run --check --game DIR      says what it would do, no window
+  pengvin-run --setup dlss --game DIR fetches NVIDIA's DLSS files
+
+PengVIn takes its settings from a file, the Lab gives them as PENGVIN_ variables: they are written into that file here.
+Any other setting of PengVIn's: PENGVIN_SET="display.vignette=false; title.menu=false".
+PengVIn removes the Vulkan variables of its surroundings, so the Lab's frame timer is handed on in driver.env.
+"""
+import json, os, re, shutil, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+# variable -> PengVIn's setting, what it is when nobody says
+SETTINGS = {
+    "PENGVIN_RESOLUTION": ("display.output", "2560x1440"),
+    "PENGVIN_FULLSCREEN": ("display.fullscreen", False),
+    "PENGVIN_MONITOR": ("display.monitor", None),
+    "PENGVIN_VSYNC": ("display.vsync", False),
+    "PENGVIN_FRAME_INTERVAL": ("display.frame_interval", 0),
+    "PENGVIN_UPSCALER": ("display.upscaler", "dlss"),
+    "PENGVIN_UPSCALER_QUALITY": ("display.upscaler_quality", "quality"),
+    "PENGVIN_DLSS_PRESET": ("display.dlss_preset", "m"),
+    "PENGVIN_DLSS_RR": ("display.ray_reconstruction", "off"),
+    "PENGVIN_FRAME_GENERATION": ("display.frame_generation", "off"),
+    "PENGVIN_PRESET": ("graphics.preset", "series_x"),
+    "PENGVIN_MOTION_BLUR": ("graphics.motion_blur", False),
+    "PENGVIN_DRIVER": ("driver.vulkan", "nvk"),
+    "PENGVIN_PRECOMPILE": ("run.precompile", "first"),
+}
+
+
+def value(text, like):
+    """A setting's text as the kind of value PengVIn expects there."""
+    if isinstance(like, bool):
+        return text.lower() in ("1", "on", "true", "yes")
+    if isinstance(like, int):
+        return float(text) if "." in text else int(text)
+    return text
+
+
+def settings(env, game, saves):
+    out = {"game": str(game), "paths.saves": str(saves), "run.compile_keep_free": "5G"}
+    for name, (key, usual) in SETTINGS.items():
+        v = value(env[name], usual) if env.get(name) else usual
+        if v is not None:
+            out[key] = v
+    for part in filter(None, (p.strip() for p in env.get("PENGVIN_SET", "").split(";"))):
+        if "=" not in part:
+            sys.exit(f"pengvin-run: PENGVIN_SET wants name=value; name=value, not {part}")
+        key, text = (x.strip() for x in part.split("=", 1))
+        out[key] = text == "true" if text in ("true", "false") else int(text) if re.fullmatch(r"-?\d+", text) else text
+    if env.get("VK_INSTANCE_LAYERS"):
+        out["driver.env.VK_INSTANCE_LAYERS"] = env["VK_INSTANCE_LAYERS"]
+    return out
+
+
+def toml(flat):
+    tables = {}
+    for key, v in flat.items():
+        table, _, name = key.rpartition(".")
+        tables.setdefault(table, []).append(f"{name} = {json.dumps(v, ensure_ascii=False)}")   # (JSON's words, numbers and yes/no are TOML's too; not its \u pairs)
+    return "\n".join((f"[{t}]\n" if t else "") + "\n".join(lines) + "\n" for t, lines in sorted(tables.items()))
+
+
+def folders(env):
+    """Shaders go where the Lab keeps this build's; made by hand before, they move there once."""
+    own = ROOT / "cache"
+    lab = env.get("LOCALAPPDATA", "") or (env.get("XDG_CACHE_HOME", "") if env.get("LTL_START") else "")
+    cache = Path(lab) if lab.startswith("/") else own
+    mine, there = own / "PengVIn", cache / "PengVIn"
+    if cache != own and mine.is_dir() and not mine.is_symlink() and not there.exists():
+        cache.mkdir(parents=True, exist_ok=True)
+        shutil.move(mine, there)
+        mine.symlink_to(there)
+    env.update(XDG_CONFIG_HOME=str(ROOT / "config"), XDG_DATA_HOME=str(ROOT / "data"),
+               XDG_STATE_HOME=str(ROOT / "state"), XDG_CACHE_HOME=str(cache))
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
+        Path(env[name]).mkdir(parents=True, exist_ok=True)
+
+
+def driver_here():
+    """The driver's file names its library by full path: that of the folder as it is now."""
+    nvk = ROOT / "data/PengVIn/deps/nvk-inst"
+    icd = nvk / "share/vulkan/icd.d/nouveau_icd.x86_64.json"
+    if not icd.is_file():   # (another driver, or not fetched yet: PengVIn says itself what it lacks)
+        return
+    said = json.loads(icd.read_text())
+    library = str(nvk / "lib/x86_64-linux-gnu/libvulkan_nouveau.so")
+    if said["ICD"]["library_path"] != library:
+        said["ICD"]["library_path"] = library
+        icd.write_text(json.dumps(said, indent=4))
+
+
+def main(args):
+    if "--game" not in args or args[-1] == "--game":
+        sys.exit(__doc__)
+    game = Path(args[args.index("--game") + 1]).resolve()
+    env = dict(os.environ)
+    saves = Path(env.get("PENGVIN_SAVE_DIR") or ROOT / "home-saves")
+    saves.mkdir(parents=True, exist_ok=True)
+    folders(env)
+    driver_here()
+    file = ROOT / "config/PengVIn/config.toml"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    text = toml(settings(env, game, saves))
+    file.write_text(text, encoding="utf-8")
+    print("pengvin-run: settings\n" + text, flush=True)
+    # (the Lab's choice of NVIDIA's own Vulkan driver, which PengVIn doesn't draw with here)
+    for name in ("VK_INSTANCE_LAYERS", "VK_LOADER_DRIVERS_SELECT", "MESA_VK_DEVICE_SELECT"):
+        env.pop(name, None)
+    if "--setup" in args:
+        command = ["setup", args[args.index("--setup") + 1]]
+    elif "--prepare" in args:
+        command = ["shaders", "compile"]
+    else:
+        command = ["run", "--profile", "default"] + (["--dry-run"] if "--check" in args else [])
+    if command[0] != "run" or "--dry-run" in command:
+        env.pop("LD_PRELOAD", None)   # (the Lab's camera flight is for the game alone)
+    program = str(ROOT / "pengvin")
+    os.execve(program, [program] + command, env)
+
+
+main(sys.argv[1:])

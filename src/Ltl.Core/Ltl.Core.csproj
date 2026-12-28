@@ -10,11 +10,23 @@
     <InternalsVisibleTo Include="Leonida Test Lab" />
     <InternalsVisibleTo Include="ltl" />
     <InternalsVisibleTo Include="leonida-test-lab" />
+    <!-- the build packs of this version, for a preview (Packs.Newest) -->
+    <EmbeddedResource Include="..\..\packs\*.txt" LogicalName="Ltl.pack.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Checks)' == 'false'">
+    <Compile Remove="Checks\**" />
+  </ItemGroup>
+  <!-- what only the self-checks read -->
+  <ItemGroup Condition="'$(Checks)' != 'false'">
     <!-- real runs recorded on 12 Dec 2026 (their <run>-state.csv): the self test plays them back through GameWatch -->
     <EmbeddedResource Include="..\..\tests\recordings\*.csv" LogicalName="Ltl.rec.%(Filename)%(Extension)" />
     <!-- saved bug reports with what the settings check must say about them (tests\reports\README.md) -->
     <EmbeddedResource Include="..\..\tests\reports\*.json" LogicalName="Ltl.report.%(Filename)%(Extension)" />
     <!-- texts that the bug report's scrubber and the relay's must clean alike (tools\report-relay\test.mjs asks the relay's) -->
     <EmbeddedResource Include="..\..\tools\report-relay\fixtures\scrub.json" LogicalName="Ltl.scrub.json" />
+    <!-- a made-up leaderboard as the relay sends it, which the relay, the website and the Lab must show alike (test-board.mjs checks the first two) -->
+    <EmbeddedResource Include="..\..\tools\report-relay\fixtures\board.json" LogicalName="Ltl.board.json" />
+    <!-- example uploads: the Lab makes them, the relay must take the ones the Lab shares (Checks\UploadChecks.cs, test.mjs) -->
+    <EmbeddedResource Include="..\..\tools\report-relay\fixtures\uploads.json" LogicalName="Ltl.uploads.json" />
   </ItemGroup>
 </Project>

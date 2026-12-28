@@ -2,6 +2,7 @@
 // reading a process's settings (its environment), pictures of a window, file signatures.
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -73,7 +74,7 @@ namespace Ltl
         {
             new System.Threading.Thread(() =>
             {
-                try { using (var r = new System.IO.StreamReader(from, new UTF8Encoding(false))) for (string l; (l = r.ReadLine()) != null;) line(l); } catch { }
+                try { using (var r = new System.IO.StreamReader(from, new UTF8Encoding(false))) for (string l; (l = r.ReadLine()) != null;) line(l); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }) { IsBackground = true, Name = "game output" }.Start();
         }
         static IntPtr Open(string path, bool write)
@@ -86,8 +87,8 @@ namespace Ltl
         // own: a game, or a program that starts the game (a launcher, `victory play`, `victory preload`): it is started
         // suspended, put in this program's job (OwnGames) and only then let run, so it and every game it starts count as
         // this program's own, the only games U.KillGame ever closes.
-        // load: a DLL the game loads before its own code runs (the Lab's card timer; own games only).
-        public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
+        // load: DLLs the game loads before its own code runs, in this order (the Lab's card timer, its flight add-on; own games only).
+        public static int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string[] load = null)
         {
             using (var child = StartTracked(exe, args, dir, outFile, errFile, env, own, load)) return child.Id;
         }
@@ -102,9 +103,10 @@ namespace Ltl
             static extern bool GetExitCodeProcess(Microsoft.Win32.SafeHandles.SafeWaitHandle process, out int code);
             [DllImport("kernel32.dll", SetLastError = true)]
             static extern bool TerminateProcess(Microsoft.Win32.SafeHandles.SafeWaitHandle process, int code);
-            internal Child(int id, IntPtr process)
+            readonly System.Threading.Thread reads;   // (its output on the way to `to`)
+            internal Child(int id, IntPtr process, System.Threading.Thread reads = null)
             {
-                Id = id;
+                Id = id; this.reads = reads;
                 handle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(process, true);
             }
             public bool HasExited
@@ -121,13 +123,30 @@ namespace Ltl
             {
                 if (!TerminateProcess(handle, 1) && !HasExited) throw new Win32Exception(Marshal.GetLastWin32Error());
             }
-            public void Dispose() => handle.Dispose();
+            public void Dispose() { handle.Dispose(); reads?.Join(5000); }   // (then its file is free again)
+        }
+        // A program's output on its way into a file that is kept small. Read to its end whatever happens to the file: a program
+        // whose output nobody takes stands still.
+        static System.Threading.Thread Pump(System.IO.Stream from, System.IO.Stream to)
+        {
+            var t = new System.Threading.Thread(() =>
+            {
+                using (from) using (to)
+                {
+                    var b = new byte[65536]; bool told = false;
+                    try { for (int n; (n = from.Read(b, 0, b.Length)) > 0;) try { to.Write(b, 0, n); } catch (System.IO.IOException e) { if (!told) Diagnostics.Log("a program's output", e); told = true; } }
+                    catch (System.IO.IOException) { }   // (the program is gone)
+                }
+            }) { IsBackground = true, Name = "output into a file" };
+            t.Start(); return t;
         }
 
         public static bool LoadQueued { get; internal set; }
-        internal static Child StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
+        // to: its output goes through this program into it, instead of straight into outFile. It is closed when the program ends.
+        internal static Child StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string[] load = null, System.IO.Stream to = null)
         {
-            IntPtr o = Open(outFile, true), e = Open(errFile, true), i = Open("NUL", false);
+            var pipe = to == null ? null : new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, System.IO.HandleInheritability.Inheritable, 1 << 20);
+            IntPtr o = pipe == null ? Open(outFile, true) : pipe.ClientSafePipeHandle.DangerousGetHandle(), e = Open(errFile, true), i = Open("NUL", false); bool begun = false;
             IntPtr envPtr = env == null ? IntPtr.Zero : Marshal.StringToHGlobalUni(env);
             try
             {
@@ -135,13 +154,13 @@ namespace Ltl
                 var cmd = new StringBuilder("\"" + exe + "\" " + args);
                 if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, true, 0x08000000u | (env == null ? 0u : 0x400u) | (own ? 0x4u : 0u), envPtr, dir, ref si, out var pi)) throw new Win32Exception(Marshal.GetLastWin32Error());
                 LoadQueued = false;
-                if (own) { try { OwnGames.Assign(pi.hProcess); if (load != null) LoadQueued = QueueLoad(pi.hProcess, pi.hThread, load); } finally { ResumeThread(pi.hThread); } }   // (CREATE_SUSPENDED: it always runs on)
+                if (own) { try { OwnGames.Assign(pi.hProcess); if (load?.Length > 0) LoadQueued = load.All(dll => QueueLoad(pi.hProcess, pi.hThread, dll)); } finally { ResumeThread(pi.hThread); } }   // (CREATE_SUSPENDED: it always runs on)
                 CloseHandle(pi.hThread);
-                var child = new Child(pi.dwProcessId, pi.hProcess);
+                begun = true; pipe?.DisposeLocalCopyOfClientHandle(); var child = new Child(pi.dwProcessId, pi.hProcess, pipe == null ? null : Pump(pipe, to));
                 try { if (own) OwnGames.Add(pi.dwProcessId); return child; }
                 catch { child.Dispose(); throw; }
             }
-            finally { CloseHandle(o); CloseHandle(e); CloseHandle(i); if (envPtr != IntPtr.Zero) Marshal.FreeHGlobal(envPtr); }
+            finally { if (pipe == null) CloseHandle(o); else if (!begun) { pipe.Dispose(); to.Dispose(); } CloseHandle(e); CloseHandle(i); if (envPtr != IntPtr.Zero) Marshal.FreeHGlobal(envPtr); }
         }
         public static bool Alive(int pid)
         {
@@ -235,7 +254,7 @@ namespace Ltl
                             if (p.Length == 2 && int.TryParse(p[0], out var pid) && long.TryParse(p[1], out var t) && t != 0 && StartTicks(pid) == t) started[pid] = t;
                         }
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 Save();
             }
         }
@@ -244,7 +263,7 @@ namespace Ltl
             foreach (var kv in new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<int, long>>(started)) if (StartTicks(kv.Key) != kv.Value) started.Remove(kv.Key);
             if (file == null) return;
             var sb = new StringBuilder(); foreach (var kv in started) sb.Append(kv.Key).Append(' ').Append(kv.Value).Append("\r\n");
-            try { System.IO.File.WriteAllText(file, sb.ToString()); } catch { }
+            try { System.IO.File.WriteAllText(file, sb.ToString()); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
     }
 
@@ -288,7 +307,7 @@ namespace Ltl
                 using (var s = new System.Management.ManagementObjectSearcher("SELECT CommandLine, ExecutablePath FROM Win32_Process WHERE ProcessId=" + pid))
                     foreach (System.Management.ManagementObject o in s.Get()) return Convert.ToString(o["CommandLine"]) + "\n" + Convert.ToString(o["ExecutablePath"]);
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return "\n";
         }
     }
@@ -311,9 +330,12 @@ namespace Ltl
         [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
         [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
         // The game's own picture inside its window, in the window's coordinates (title bar and borders left out).
-        public static System.Drawing.Rectangle ClientIn(IntPtr h)
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out RECT r, int size);
+        // seen: counted from the frame Windows shows (the capture tool's picture), not from its whole one, which is some pixels wider and not drawn.
+        public static System.Drawing.Rectangle ClientIn(IntPtr h, bool seen = false)
         {
             if (!GetWindowRect(h, out var w) || !GetClientRect(h, out var c)) return System.Drawing.Rectangle.Empty;
+            if (seen && DwmGetWindowAttribute(h, 9, out var shown, 16) == 0) w = shown;   // (9: DWMWA_EXTENDED_FRAME_BOUNDS)
             var p = new POINT(); if (!ClientToScreen(h, ref p)) return System.Drawing.Rectangle.Empty;
             return new System.Drawing.Rectangle(p.X - w.L, p.Y - w.T, c.R - c.L, c.B - c.T);
         }
@@ -326,6 +348,15 @@ namespace Ltl
         // (a key down and up posted to one window: nothing is typed anywhere else)
         public static void PressKey(IntPtr h, int vk, int scan) { if (h == IntPtr.Zero) return; PostMessage(h, 0x0100, (IntPtr)vk, (IntPtr)(1 | (scan << 16))); PostMessage(h, 0x0101, (IntPtr)vk, unchecked((IntPtr)(long)(0xC0000001 | ((uint)scan << 16)))); }
         public static void PressEnter(IntPtr h) { if (h == IntPtr.Zero) return; PostMessage(h, 0x0100, (IntPtr)0x0D, (IntPtr)0x001C0001); PostMessage(h, 0x0101, (IntPtr)0x0D, unchecked((IntPtr)(long)0xC01C0001)); }
+        // A key as from the keyboard, for a game that asks Windows which keys are down and never sees a posted one. It goes to the window in
+        // front, so only while that is this one, and not while Shift, Ctrl, Alt or the Windows key is held (Alt+Enter changes the window).
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        public static void Type(IntPtr h, int vk, int scan)
+        {
+            if (h == IntPtr.Zero || GetForegroundWindow() != h) return; foreach (var held in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C, vk }) if (GetAsyncKeyState(held) < 0) return;
+            keybd_event((byte)vk, (byte)scan, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); keybd_event((byte)vk, (byte)scan, 2, UIntPtr.Zero);   // (2: up. 80 ms: a game looks once a frame)
+        }
         public delegate bool EnumProc(IntPtr h, IntPtr l);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -335,6 +366,31 @@ namespace Ltl
         // When a person last pressed a key or moved or clicked the mouse, anywhere (Windows' tick count). Keys the Test Lab
         // posts to a window (PressEnter, PressKey) and a build's input script are not counted: neither goes through Windows' input.
         public static uint LastInputTick() { var li = new LastInput { Size = 8 }; return GetLastInputInfo(ref li) ? li.Tick : 0; }
+        // What is open that somebody watches or plays without touching the PC: a program that asks Windows to keep the screen on (a film,
+        // a call, most games), or a window without a title bar over a whole screen. null: neither. Nothing is asked of the programs themselves.
+        [DllImport("powrprof.dll")] static extern int CallNtPowerInformation(int level, IntPtr input, int inputSize, out uint output, int outputSize);
+        [DllImport("user32.dll")] internal static extern int GetWindowLongW(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int max);
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmNumber(IntPtr h, int what, out int value, int size);
+        [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int Size; public RECT Screen, Work; public uint Flags; }
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr screen, ref MonitorInfo about);
+        public static string InUse()
+        {
+            if (CallNtPowerInformation(16, IntPtr.Zero, 0, out var asked, 4) == 0 && (asked & 2) != 0) return "a program keeps the screen on, as a film or a call does";   // (16: SystemExecutionState; 2: ES_DISPLAY_REQUIRED)
+            bool full = false;
+            EnumWindows((h, l) =>
+            {
+                var on = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+                if (!IsWindowVisible(h) || !GetWindowRect(h, out var r) || !GetMonitorInfoW(MonitorFromWindow(h, 2), ref on) || r.L > on.Screen.L || r.T > on.Screen.T || r.R < on.Screen.R || r.B < on.Screen.B) return true;
+                int style = GetWindowLongW(h, -16), more = GetWindowLongW(h, -20); if ((style & 0xC00000) == 0xC00000 || IsZoomed(h) || (more & 0x080000A0) != 0) return true;   // (a title bar, or maximized; a tool window, one that clicks go through, one that is never active: overlays)
+                if (DwmNumber(h, 14, out int hidden, 4) == 0 && hidden != 0) return true;   // (14: DWMWA_CLOAKED: an app that sleeps, another desktop)
+                var name = new System.Text.StringBuilder(64); GetClassNameW(h, name, 64); if (name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd") return true;   // (the desktop itself)
+                full = true; return false;
+            }, IntPtr.Zero);
+            return full ? "a program fills a whole screen" : null;
+        }
         // The process whose window has the keyboard (0: none).
         public static uint FrontProcess() { GetWindowThreadProcessId(GetForegroundWindow(), out var p); return p; }
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
@@ -363,6 +419,7 @@ namespace Ltl
             SetForegroundWindow(h); BringWindowToTop(h);
             if (front != me) AttachThreadInput(me, front, false);
         }
+        public static int Height(IntPtr h) => h != IntPtr.Zero && GetClientRect(h, out var r) ? r.B - r.T : 0;
         // The largest visible window of a process (the game's, not a helper window).
         public static IntPtr Largest(uint pid)
         {

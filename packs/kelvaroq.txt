@@ -13,7 +13,8 @@ needs=rust,git
 note=Kelvaroq starts the game with an engine of its own: one fixed version of victory-fork with Kelvaroq's patches. Its guide builds that with a Python script; the steps below do the same without Python.
 step=skip_if_exists {build}\target\release\native\kelvaroq-engine.exe
 step=read {build}\scripts\build_native.py REVISION REVISION\s*=\s*.([0-9a-f]{40})
-step=github_zip fxceless/victory-fork {REVISION} {work}\source
+# (victory-fork is gone from GitHub: this is GTA Hub's copy. Git checks that it is the very commit Kelvaroq names)
+step=git_commit https://git.gtahub.st/github/fxceless--victory-fork {REVISION} {work}\source
 step=git_apply {work}\source {build}\native\patches
 step=copy_dir {build}\native\kelvaroq-render {work}\source\crates\kelvaroq-render
 step=cargo {work}\source build --release -p victory --bin victory --features diagnostics

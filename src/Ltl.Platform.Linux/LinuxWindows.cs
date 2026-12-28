@@ -32,6 +32,7 @@ namespace Ltl
         public IntPtr Front() { var w = X11Windows.Here ? x11.Front() : IntPtr.Zero; return w != IntPtr.Zero ? w : Desktop?.Front()?.Handle ?? IntPtr.Zero; }
         // (for a Wayland window only the game's own program is known: 0 for every other one)
         public uint FrontProcess() { var w = X11Windows.Here ? x11.Front() : IntPtr.Zero; if (w != IntPtr.Zero) return x11.ProcessOf(w); w = Desktop?.Front()?.Handle ?? IntPtr.Zero; return w != IntPtr.Zero && w == game.window ? game.pid : 0; }
+        public int Height(IntPtr w) => w == IntPtr.Zero ? 0 : (int)(PlaceOf(w, XScreens.All())?.Height ?? 0);
         public bool Exists(IntPtr w) => w != IntPtr.Zero && (OnWayland(w) != null || X11Windows.Here && x11.Exists(w));
         // (a Wayland game can only be asked by the desktop itself, which tells no other program: there a dead game is ended by the rule for one that does nothing for 5 minutes)
         public bool NotAnswering(IntPtr w) => w != IntPtr.Zero && OnWayland(w) == null && X11Windows.Here && x11.NotAnswering(w);
@@ -67,7 +68,7 @@ namespace Ltl
         {
             var screens = XScreens.All(); var p = w == IntPtr.Zero ? null : PlaceOf(w, screens); if (p == null) return null; double x = p.X + p.Width / 2, y = p.Y + p.Height / 2;
             var s = screens.FirstOrDefault(z => x >= z.X && x < z.X + z.Width && y >= z.Y && y < z.Y + z.Height); if (s == null) return null;
-            string card = null; try { foreach (var d in Directory.GetDirectories("/sys/class/drm", "card*-" + s.Name)) if (File.ReadAllText(d + "/status").Trim() == "connected") card = File.ReadAllText(d + "/device/device/vendor").Trim(); } catch { }
+            string card = null; try { foreach (var d in Directory.GetDirectories("/sys/class/drm", "card*-" + s.Name)) if (File.ReadAllText(d + "/status").Trim() == "connected") card = File.ReadAllText(d + "/device/device/vendor").Trim(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             card = card == "0x10de" ? "NVIDIA" : card == "0x1002" ? "AMD" : card == "0x8086" ? "Intel" : null;
             return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}, {1}x{2} at {3:0} Hz{4}; the game's window is {5:0}x{6:0} there", s.Name, s.Width, s.Height, s.Hz, card == null ? "" : ", plugged into the " + card + " card", p.Width, p.Height);
         }
@@ -90,18 +91,37 @@ namespace Ltl
             var t = Desktop?.LastInput() ?? x11.LastInputTick(); if (unchecked(t - WaylandWindows.LabInput + 400) > 800 || WaylandWindows.LabInput == 0) lastInput = t; return lastInput;   // (the Lab's own key presses are not a person's)
         }
 
+        // When a person last touched the PC at all: by the desktop's notices (KDE, COSMIC, where they tell of input alone), GNOME's own clock, or
+        // that of an X11 desktop. Elsewhere nobody says, and work for when the person is away isn't offered (Away.cs).
+        static bool OnX11 => X11Windows.Here && WaylandWire.SocketFile() == null; uint touched;
+        public bool TellsTouch() { try { return Desktop?.TellsTouch == true || GnomeIdle.Ms() != null || OnX11 && x11.IdleMs() != null; } catch (Exception e) when (e is IOException || e is TimeoutException || e is InvalidOperationException) { Diagnostics.Skipped(e); return false; } }
+        public uint LastTouch()
+        {
+            if (Desktop?.TellsTouch == true) return LastInputTick(); var idle = GnomeIdle.Ms() ?? (OnX11 ? x11.IdleMs() : null); if (idle == null) return 0;   // (0: not told)
+            var t = unchecked((uint)Environment.TickCount64 - idle.Value); if (touched == 0 || unchecked(t - touched + 300) > 600) touched = t; return touched;   // (the same touch, told a few milliseconds apart)
+        }
+        public string InUse()
+        {
+            // (no sound: a program that keeps the PC awake while it works, as the Claude app does for an agent. Its own tests would wait for it)
+            if ((Desktop?.KeptOn() == true || GnomeIdle.KeptOn()) && LinuxSound.Heard() != false) return "a program keeps the screen on, as a film or a call does";
+            return Desktop?.All().Any(x => x.Fullscreen && !x.Minimized) == true || X11Windows.Here && x11.AnyFullScreen() ? "a program fills a whole screen" : null;
+        }
+
         // The system is asked not to sleep or blank the screen for the next minutes, and asked again while a test goes on.
         // (StayOn is what the desktops follow; a key press wakes a COSMIC screen that is off before a test)
-        Process awake; long awakeUntil;
+        Process awake; long awakeUntil, wokenUntil;
         public void KeepAwake(bool wake = true)
         {
-            if (Environment.TickCount64 < awakeUntil) return; awakeUntil = Environment.TickCount64 + 60000; StayOn.Ask(); WaylandWindows.NoteScreens = true; 
+            bool now = Environment.TickCount64 >= awakeUntil; if (now) { awakeUntil = Environment.TickCount64 + 60000; StayOn.Ask(); WaylandWindows.NoteScreens = true; }
+            // (its own minute: a test asks for no sleep long before it needs the screen, and the game then opened on a dark one)
+            wake = wake && Environment.TickCount64 >= wokenUntil; if (wake) wokenUntil = Environment.TickCount64 + 60000;
             try { if (wake && Desktop?.WakeAfter(30000) == true) System.Threading.Thread.Sleep(1500); else _ = Desktop; } catch (Exception e) when (e is IOException || e is TimeoutException) { }   // (until its screens are on)
+            if (!now) return;
             var tool = Sys.Program("systemd-inhibit") ?? Sys.Program("elogind-inhibit"); if (tool == null) { _ = LinuxPlatform.Not("keeping the PC awake during a test (no systemd-inhibit)"); return; }   // (said once; no reason to give up a test)
             var before = awake; awake = Process.Start(new ProcessStartInfo(tool, "--what=idle:sleep --who=\"Leonida Test Lab\" --why=\"a game is being tested\" sleep 90") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });   // (its own output: it would keep the Lab's open for 90 s)
             before?.Dispose();   // (the earlier one ends by itself)
         }
-        public void LetSleep() { StayOn.LetGo(); WaylandWindows.NoteScreens = false; awakeUntil = 0; var a = awake; awake = null; if (a != null) { try { if (!a.HasExited) a.Kill(true); } catch { } a.Dispose(); } }
+        public void LetSleep() { StayOn.LetGo(); WaylandWindows.NoteScreens = false; awakeUntil = wokenUntil = 0; var a = awake; awake = null; if (a != null) { try { if (!a.HasExited) a.Kill(true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } a.Dispose(); } }
         // COSMIC opens every window on the screen in use, and does not read the place it asks for: the Lab's goes back to the
         // screen where the person last had it. A place on a screen that is gone is left to the desktop. Never another window's.
         public void BackTo(IntPtr w, int x, int y)
@@ -139,5 +159,12 @@ namespace Ltl
             else using (var b = Desktop.Picture(o, out why)) if (b != null) using (var data = b.Encode(SKEncodedImageFormat.Jpeg, 75)) File.WriteAllBytes(path, data.ToArray());
             if (why != null) error($"screenshot {Path.GetFileName(path)}: {why}");
         }
+        // (out of the game's next frame, as above; no other way, for the desktop's makes the game wait)
+        public Action KeepPicture(int pid, string png, System.Drawing.Size drawn, Func<int> moment, out string why)
+        {
+            var own = FrameRing.TakePicture(pid, Math.Max(0, moment()), out why); if (own == null) return null;
+            return () => { using (own) using (var data = own.Encode(SKEncodedImageFormat.Png, 100)) File.WriteAllBytes(png, data.ToArray()); };
+        }
+        public double PictureDelay => 0;
     }
 }

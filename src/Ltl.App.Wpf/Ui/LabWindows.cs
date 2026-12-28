@@ -24,18 +24,24 @@ namespace Ltl
         // A window in the Test Lab's frame. body: XAML for the area under the title bar; extra: more resources.
         Window Framed(string title, double w, double h, string body, string extra = "")
         {
-            var main = Res("MainWindow.xaml");
+            w = Math.Min(w, SystemParameters.WorkArea.Width); h = Math.Min(h, SystemParameters.WorkArea.Height);   // (a small screen, or everything shown large)
             var xaml = Res("Dialog.xaml").Replace("{TITLE}", SecurityElement.Escape(title))
                 .Replace("Width=\"640\" SizeToContent=\"Height\"", $"Width=\"{(int)w}\" Height=\"{(int)h}\" MinWidth=\"720\" MinHeight=\"460\"").Replace("ResizeMode=\"NoResize\"", "ResizeMode=\"CanResize\"").Replace("ResizeBorderThickness=\"0\"", "ResizeBorderThickness=\"6\"").Replace("ShowInTaskbar=\"False\"", "ShowInTaskbar=\"True\"")
-                .Replace("</Window.Resources>", Between(main, "<Style TargetType=\"ScrollBar\">", "<Style x:Key=\"H\"") + extra + "</Window.Resources>");
+                .Replace("</Window.Resources>", LabResources() + extra + "</Window.Resources>");
             int b0 = xaml.IndexOf("<StackPanel Margin=\"20,16,20,18\">", StringComparison.Ordinal), b1 = xaml.LastIndexOf("</StackPanel>", StringComparison.Ordinal);
             xaml = xaml.Substring(0, b0) + body + xaml.Substring(b1 + "</StackPanel>".Length);
-            var w2 = (Window)XamlReader.Parse(xaml); w2.Owner = win; w2.FontFamily = LabFont.Family; try { w2.Icon = win.Icon; } catch { }
+            var w2 = (Window)XamlReader.Parse(xaml); if (win.IsVisible) w2.Owner = win; else w2.WindowStartupLocation = WindowStartupLocation.CenterScreen; w2.FontFamily = LabFont.Family; try { w2.Icon = win.Icon; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            Shell.FitWhenMaximized(w2); var max = (Button)w2.FindName("DlgMax"); max.Visibility = Visibility.Visible;
+            max.Click += (s, e) => w2.WindowState = w2.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            w2.StateChanged += (s, e) => { max.Content = MaxIcon(w2); max.ToolTip = w2.WindowState == WindowState.Maximized ? "Back to its size" : "Maximize"; };
             ((Button)w2.FindName("DlgClose")).Click += (s, e) => w2.Close();
             w2.KeyDown += (s, e) => { if (e.Key == Key.Escape) w2.Close(); };
             return w2;
         }
-        // the main window's drop-down, for the windows here
+        static string MaxIcon(Window w) => w.WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
+        // the main window's scroll bars, for the windows here
+        static string LabResources() => Between(Res("MainWindow.xaml"), "<Style TargetType=\"ScrollBar\">", "<Style TargetType=\"Button\">");
+        // and its drop-down
         static string BuildBoxStyle() => Between(Res("MainWindow.xaml"), "<Style x:Key=\"BuildBox\"", "<Style x:Key=\"Seg\"").Replace("Text=\"BUILD\"", "Text=\"\"");
         static readonly FontFamily Mdl2 = LabFont.Icons, MonoF = new FontFamily("Cascadia Mono, Consolas"), DisplayF = LabFont.Family;
         static Brush Tint(string hex, byte a) { var c = (Color)ColorConverter.ConvertFromString(hex); return Paint.Solid(Color.FromArgb(a, c.R, c.G, c.B)); }
@@ -62,7 +68,7 @@ namespace Ltl
         }
 
         // ---------------- Events ----------------
-        class EvRun { public string Label, Start, End, Result, Status, Color, Icon, Reason, Kind, Name, Ver, World, Vram, Busy, Total, Fps, Low, Dir; public bool Named; public List<string> Lines = new List<string>(); public List<Tuple<string, string>> Steps = new List<Tuple<string, string>>(); }
+        class EvRun { public string Label, Day = "", Start, End, Result, Status, Color, Icon, Reason, Kind, Name, Ver, World, Vram, Busy, Total, Fps, Low, Dir; public bool Named; public List<string> Lines = new List<string>(); public List<Tuple<string, string>> Steps = new List<Tuple<string, string>>(); public EvRun Copy() => (EvRun)MemberwiseClone(); }
 
         // runner-events.txt as runs (newest first) and the lines that belong to no run.
         static List<EvRun> EventRuns(string[] lines, List<string> lab)
@@ -70,11 +76,11 @@ namespace Ltl
             var byLabel = new Dictionary<string, EvRun>(); var order = new List<EvRun>();
             foreach (var l in lines)
             {
-                var m = Regex.Match(l, @"^\[(?:\d{4}-\d\d-\d\d )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8)
+                var m = Regex.Match(l, @"^\[(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d)\] (.*)$");   // (dated since 2.0.8)
                 if (!m.Success) { if (l.Trim() != "") lab.Add(l); continue; }
-                string t = m.Groups[1].Value, x = m.Groups[2].Value;
+                string t = m.Groups[2].Value, x = m.Groups[3].Value;
                 var s = Regex.Match(x, @"^started: (\S+)$");
-                if (s.Success) { var r = new EvRun { Label = s.Groups[1].Value, Start = t }; r.Steps.Add(Tuple.Create(t, "Started")); byLabel[r.Label] = r; order.Add(r); r.Lines.Add(l); continue; }
+                if (s.Success) { var r = new EvRun { Label = s.Groups[1].Value, Day = m.Groups[1].Value, Start = t }; r.Steps.Add(Tuple.Create(t, "Started")); byLabel[r.Label] = r; order.Add(r); r.Lines.Add(l); continue; }
                 var d = Regex.Match(x, @"^done: (\S+)(?: \((.*)\))?$");   // (no brackets: a build added, or only built)
                 if (d.Success && byLabel.TryGetValue(d.Groups[1].Value, out var rd) && rd.Result == null)
                 {
@@ -123,7 +129,7 @@ namespace Ltl
         static void Fill(EvRun r, Dictionary<string, string> fps)
         {
             if (r.Name != null) return;
-            string src = U.Key(U.Lines(Lab.R(r.Label + "-switches.txt")), "REPO");
+            string src = U.Key(U.Lines(Lab.R(r.Label + "-switches.txt")), "REPO"), ran = null;
             try
             {
                 var rd = Report.RunDir(r.Label);   // Results\<build>\<run>: the label without its -warm / -rN end, then that end
@@ -131,13 +137,13 @@ namespace Ltl
                 {
                     r.Dir = rd; var j = Json.Parse(U.Read(System.IO.Path.Combine(rd, "run.json"))); var f = Json.At(j, "frames");
                     if (Json.N(f, "fps_median") > 0) { r.Fps = Json.N(f, "fps_median").Value.ToString("0.0", U.Inv); r.Low = (Json.N(f, "fps_1pct_low") ?? 0).ToString("0.0", U.Inv); }
-                    if (string.IsNullOrEmpty(src)) src = Json.S(j, "source");
+                    if (string.IsNullOrEmpty(src)) src = Json.S(j, "source"); if (Json.S(j, "benchmark_build") is { Length: > 0 }) ran = BuildProgram.NameOf(j);
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (r.Fps == null && fps.TryGetValue(r.Label, out var fv) && U.D(fv) > 0 && r.Status == "Done") r.Fps = fv;
             r.Named = !string.IsNullOrEmpty(src);   // (a run that ended before its game started has no build on record: its own name stands in)
-            var p = U.Pretty(r.Named ? U.BuildName(src) : r.Label); r.Name = p[0]; r.Ver = p[1];
+            var p = U.Pretty(r.Named ? ran ?? U.BuildName(src) : r.Label); r.Name = p[0]; r.Ver = p[1];
         }
 
         Window eventsWin;
@@ -160,7 +166,7 @@ namespace Ltl
             var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right }; DockPanel.SetDock(right, Dock.Right); top.Children.Insert(0, right);
             var raw = new CheckBox { Content = "Raw log", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), ToolTip = "The runner's own lines, as written" }; right.Children.Add(raw);
             right.Children.Add(Flat("Open file", "\uE8E5", () => Os.Desktop.OpenText(file), file));
-            int shown = 120; var open = new HashSet<EvRun>(); var openLabels = new HashSet<string>(); bool labOpen = false; List<EvRun> runs = new List<EvRun>(); var lab = new List<string>(); long len = -1;
+            int shown = 120; var open = new HashSet<EvRun>(); var openLabels = new HashSet<string>(); bool labOpen = false; List<EvRun> runs = new List<EvRun>(); var lab = new List<string>(); string[] rawLines = new string[0]; bool read = false;
             var fps = new Dictionary<string, string>();
             // (a finished run's card facts are read once: the log grows every few seconds during a run, and each read made
             //  new cards whose run.json files were all read again on the window's thread)
@@ -172,14 +178,14 @@ namespace Ltl
                 Fill(r, fp); if (r.End != null) lock (filled) filled[k] = r;
             };
             Action<EvRun> FillC = r => FillWith(r, fps);
-            bool loading = false, swapping = false;
+            bool swapping = false;
             Action render = null;
             render = () =>
             {
                 double at = scroll.VerticalOffset; list.Children.Clear();
                 if (raw.IsChecked == true)
                 {
-                    list.Children.Add(new TextBox { Text = string.Join("\n", U.Tail(file, 600)), IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#C4BBD1"), FontFamily = MonoF, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+                    list.Children.Add(new TextBox { Text = string.Join("\n", rawLines), IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#C4BBD1"), FontFamily = MonoF, FontSize = 12, TextWrapping = TextWrapping.Wrap });
                     w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToEnd()), DispatcherPriority.ContextIdle); return;
                 }
                 string q = search.Text.Trim(); string only = (buildBox.SelectedItem as RunItem)?.Name;
@@ -200,39 +206,44 @@ namespace Ltl
                     lh.MouseLeftButtonUp += (s, e) => { labOpen = !labOpen; render(); }; list.Children.Add(lh);
                     if (labOpen) list.Children.Add(new Border { Background = Brush(BgC), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 12), Child = new TextBox { Text = string.Join("\n", lab.Skip(Math.Max(0, lab.Count - 80)).Reverse()), IsReadOnly = true, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brush("#C4BBD1"), FontFamily = MonoF, FontSize = 11.5, TextWrapping = TextWrapping.Wrap } });
                 }
-                if (pick.Count == 0) list.Children.Add(Tx(runs.Count == 0 ? "No runs yet. Benchmarked runs show here as they go." : "No runs match.", 13, Txt2C));
-                foreach (var r in pick.Take(shown)) { FillC(r); list.Children.Add(EventCard(r, openLabels, render)); }
+                if (pick.Count == 0) list.Children.Add(Tx(!read ? "Reading the events..." : runs.Count == 0 ? "No runs yet. Benchmarked runs show here as they go." : "No runs match.", 13, Txt2C));
+                string day = null;
+                foreach (var r in pick.Take(shown))
+                {
+                    // (a heading per day, as Recent tests has: the cards themselves tell only the time)
+                    var d = Day(DateTime.TryParse(r.Day, U.Inv, System.Globalization.DateTimeStyles.None, out var on) ? on : DateTime.MinValue);
+                    if (d != day) { var c = Caps(d); c.Margin = new Thickness(2, day == null ? 0 : 14, 0, 8); day = d; list.Children.Add(c); }
+                    FillC(r); list.Children.Add(EventCard(r, openLabels, render));
+                }
                 if (pick.Count > shown) { var more = Flat($"Show {Math.Min(120, pick.Count - shown)} older runs", null, () => { shown += 120; render(); }); more.HorizontalAlignment = HorizontalAlignment.Left; more.Margin = new Thickness(0, 8, 0, 0); list.Children.Add(more); }
                 if (at > 0) w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToVerticalOffset(at)), DispatcherPriority.ContextIdle);
             };
-            // (the log is read and its runs' facts gathered in the background: it grows every few seconds during a run)
-            Action reload = () =>
+            // (the log is read and its runs' facts gathered in the background, only the lines new since the last look: it grows every few
+            //  seconds during a run. log and lines are used by that read alone.)
+            var log = new GrowingFile(file); var lines = new List<string>(); bool first = true;
+            Action reload = () => Reads.Ask("the events", () =>
             {
-                long now = File.Exists(file) ? new FileInfo(file).Length : 0; if (now == len || loading) return; len = now; loading = true;
-                System.Threading.Tasks.Task.Run(() =>
-                {
-                    var labN = new List<string>(); List<EvRun> runsN = null; var fpsN = new Dictionary<string, string>(); List<string> namesN = null;
-                    try
-                    {
-                        runsN = EventRuns(U.Lines(file), labN); for (int i = 0; i < runsN.Count; i++) Classify(runsN[i], i == 0);
-                        foreach (var l in U.Lines(Lab.R("summary.csv")).Skip(1)) { var c = l.Split(','); if (c.Length > 3) fpsN[c[0]] = c[3]; }
-                        namesN = runsN.Take(400).Where(r => { FillWith(r, fpsN); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n).ToList();
-                    }
-                    catch { runsN = null; }
-                    w.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        loading = false; if (runsN == null) { len = -1; return; }
-                        runs = runsN; lab = labN; fps = fpsN;
-                        var names = new[] { "All builds" }.Concat(namesN).Select(n => new RunItem { Name = n }).ToList();
-                        var keep = (buildBox.SelectedItem as RunItem)?.Name; swapping = true; buildBox.ItemsSource = names; buildBox.SelectedItem = names.FirstOrDefault(n => n.Name == keep) ?? names[0]; swapping = false; render();
-                    }));
-                });
-            };
+                var more = log.Read(out var fresh); if (more.Count == 0 && !fresh && !first) return null;
+                if (fresh) lines.Clear(); lines.AddRange(more); first = false;
+                var labN = new List<string>(); var fpsN = new Dictionary<string, string>();
+                var runsN = EventRuns(lines.ToArray(), labN); for (int i = 0; i < runsN.Count; i++) Classify(runsN[i], i == 0);
+                foreach (var l in U.Lines(Lab.R("summary.csv")).Skip(1)) { var c = l.Split(','); if (c.Length > 3) fpsN[c[0]] = c[3]; }
+                var namesN = runsN.Take(400).Where(r => { FillWith(r, fpsN); return r.Named; }).Select(r => r.Name).Distinct().OrderBy(n => n).ToList();
+                return Tuple.Create(runsN, labN, fpsN, namesN, lines.Skip(Math.Max(0, lines.Count - 600)).ToArray());
+            }, now =>
+            {
+                if (now == null || !ReferenceEquals(eventsWin, w)) return;
+                runs = now.Item1; lab = now.Item2; fps = now.Item3; rawLines = now.Item5; read = true;
+                var names = new[] { "All builds" }.Concat(now.Item4).Select(n => new RunItem { Name = n }).ToList();
+                var keep = (buildBox.SelectedItem as RunItem)?.Name; swapping = true; buildBox.ItemsSource = names; buildBox.SelectedItem = names.FirstOrDefault(n => n.Name == keep) ?? names[0]; swapping = false; render();
+                // (the facts of the runs further down too, for a search, which looks through all of them)
+                var older = now.Item1.Skip(400).Where(r => r.End != null).Select(r => r.Copy()).ToList(); if (older.Count > 0) Reads.Ask("the events' older runs", () => { foreach (var r in older) FillWith(r, now.Item3); return true; }, _ => { });
+            });
             foreach (RadioButton rb in seg.Children) rb.Checked += (s, e) => { filter = (string)((RadioButton)s).Content; shown = 120; render(); };
             search.TextChanged += (s, e) => { hint.Visibility = search.Text == "" ? Visibility.Visible : Visibility.Collapsed; shown = 120; render(); };
-            buildBox.SelectionChanged += (s, e) => { if (len >= 0 && !swapping) render(); };   // (not while the list itself is swapped: render() follows)
+            buildBox.SelectionChanged += (s, e) => { if (read && !swapping) render(); };   // (not while the list itself is swapped: render() follows)
             raw.Checked += (s, e) => render(); raw.Unchecked += (s, e) => render();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; timer.Tick += (s, e) => reload(); w.Closed += (s, e) => timer.Stop();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; timer.Tick += (s, e) => StandstillWatch.While("the events' list", reload); w.Closed += (s, e) => timer.Stop();
             reload(); timer.Start(); w.Show();
         }
         UIElement EventCard(EvRun r, HashSet<string> openLabels, Action render)
@@ -290,7 +301,7 @@ namespace Ltl
             System.Threading.Tasks.Task.Run(() =>
             {
                 Dictionary<string, object> h = null, wf = null; List<Tuple<string, double, string>> gpus = null;
-                try { h = Os.Pc.Hardware(); wf = Os.Pc.SystemFacts(); gpus = Os.Pc.Gpus().Select(x => Tuple.Create(x.Item1, x.Item2, x.Item3)).ToList(); } catch { }
+                try { h = Os.Pc.Hardware(); wf = Os.Pc.SystemFacts(); gpus = Os.Pc.Gpus().Select(x => Tuple.Create(x.Item1, x.Item2, x.Item3)).ToList(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 w.Dispatcher.BeginInvoke(new Action(() => FillPc(w, list, h ?? new Dictionary<string, object>(), wf ?? new Dictionary<string, object>(), gpus ?? new List<Tuple<string, double, string>>())));
             });
             w.Show();
@@ -317,7 +328,7 @@ namespace Ltl
                 text.AppendLine(); return new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 0, 10, 10), Child = sp };
             };
             var head = new DockPanel { Margin = new Thickness(0, 0, 10, 14) };
-            var copy = Flat("Copy all", "\uE8C8", () => { try { Clipboard.SetText(text.ToString()); } catch { } }, "Everything on this page as plain text, to paste in a message", true); DockPanel.SetDock(copy, Dock.Right); head.Children.Add(copy);
+            var copy = Flat("Copy all", "\uE8C8", () => { try { Clipboard.SetText(BugReport.ForSharing(text.ToString())); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }, "Everything on this page as plain text, to paste in a message", true); DockPanel.SetDock(copy, Dock.Right); head.Children.Add(copy);
             var ht = Tx(H("cpu") + ", " + (H("gpu") != "" ? H("gpu") : gpus.Count > 0 ? gpus[0].Item1 : "") + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
             // What this system sets that can change a game's speed: its page file, or swap, and its own card.
             List<string[]> PagingRows() => Os.Name == "Linux"
@@ -366,7 +377,7 @@ namespace Ltl
                     Grid.SetColumn(track, 1); row.Children.Add(track); var lab2 = Tx($"{fr:0} GB free of {tot:0}", 12.5, Txt2C); Grid.SetColumn(lab2, 2); row.Children.Add(lab2); dstack.Children.Add(row);
                     text.AppendLine($"  {d}: {fr:0} GB free of {tot:0} GB");
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             // raw recordings (WPR, AMD's profiler, crash dumps; PIX and Tracy files of older runs) and their limit: the oldest go first when a new one needs room
             try
@@ -376,7 +387,7 @@ namespace Ltl
                 rrow.ToolTip = (Os.Name == "Linux" ? "Raw recordings (captures, crash dumps)" : "Raw recordings (Windows' recorder, AMD's profiler, crash dumps)") + ". The oldest are deleted when a new one needs room. Change the limit with the CaptureBudgetGB setting.";
                 dstack.Children.Add(rrow); text.AppendLine($"  recordings: {used:0.0} of {cap} GB allowed");
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             grid.Children.Add(dcard);
             // folders: open or copy each
             var fl = new StackPanel(); text.AppendLine("Folders");
@@ -386,7 +397,7 @@ namespace Ltl
                 var g = new Grid { Margin = new Thickness(0, 2, 0, 2) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.Children.Add(Tx(f.Item1, 13, TxtC)); var p = Tx(f.Item2, 12, Txt2C); p.FontFamily = MonoF; p.ToolTip = f.Item2; Grid.SetColumn(p, 1); g.Children.Add(p);
                 var bs = new StackPanel { Orientation = Orientation.Horizontal }; var path = f.Item2;
-                bs.Children.Add(Flat("Open", "\uE838", () => Os.Desktop.OpenFolder(path), "Open in " + Words.FolderWindow)); bs.Children.Add(Flat("", "\uE8C8", () => { try { Clipboard.SetText(path); } catch { } }, "Copy the path"));
+                bs.Children.Add(Flat("Open", "\uE838", () => Os.Desktop.OpenFolder(path), "Open in " + Words.FolderWindow)); bs.Children.Add(Flat("", "\uE8C8", () => { try { Clipboard.SetText(path); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }, "Copy the path"));
                 Grid.SetColumn(bs, 2); g.Children.Add(bs); fl.Children.Add(g); text.AppendLine($"  {f.Item1}: {f.Item2}");
             }
             list.Children.Add(new Border { Background = Brush(SurfC), BorderBrush = Brush(LineC), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 12), Margin = new Thickness(0, 0, 10, 0), Child = fl });

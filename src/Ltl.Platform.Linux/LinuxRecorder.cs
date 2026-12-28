@@ -15,11 +15,11 @@ namespace Ltl
         const string Name = "ltl-recorder", Asked = "the system gave no administrator rights for the recorder (the question was closed, or this user may not)";
         static readonly object one = new object(); static Process now; static string recording; static string file;
 
-        // The program's file, in the person's own cache folder: an administrator may not reach every drive a Lab can stand on.
+        // The program's file, in the system's folder in memory for this person, empty again at the next start of the PC: an administrator
+        // may not reach every drive a Lab can stand on.
         static string Unpacked()
         {
-            var home = Environment.GetEnvironmentVariable("XDG_CACHE_HOME"); if (string.IsNullOrEmpty(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
-            var dir = Path.Combine(home, "leonida-test-lab"); Directory.CreateDirectory(dir); var f = Path.Combine(dir, Name);
+            var run = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"); var dir = string.IsNullOrEmpty(run) || !Directory.Exists(run) ? Path.Combine(Lab.AppDir, "Recorder") : Path.Combine(run, "leonida-test-lab"); Directory.CreateDirectory(dir); var f = Path.Combine(dir, Name);
             byte[] bytes; using (var s = typeof(LinuxRecorder).Assembly.GetManifestResourceStream("Ltl." + Name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
             if (File.Exists(f) && File.ReadAllBytes(f).AsSpan().SequenceEqual(bytes)) return f;
             File.WriteAllBytes(f + ".new", bytes); if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(f + ".new", (UnixFileMode)0b111_101_101); File.Move(f + ".new", f, true); return f;

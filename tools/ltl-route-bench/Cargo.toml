@@ -8,6 +8,13 @@ build = "build.rs"
 name = "ltl_route_bench"
 crate-type = ["cdylib"]
 
+[features]
+# (only in our own tests, never in the Lab others get: `watch` in a route, stage.ps1 -Watch)
+watch = []
+
+[dependencies]
+visecore = { path = "visecore" }
+
 [build-dependencies]
 cc = "1"
 

@@ -21,7 +21,7 @@ namespace Ltl
                 case string s: Str(sb, s); return;
                 case bool b: sb.Append(b ? "true" : "false"); return;
                 case double d: sb.Append(double.IsNaN(d) || double.IsInfinity(d) ? "null" : (d == 0 ? 0 : d).ToString("R", CultureInfo.InvariantCulture)); return;   // (0 for -0, which .NET 10 writes as "-0")
-                case float f: sb.Append((f == 0 ? 0 : (double)f).ToString("R", CultureInfo.InvariantCulture)); return;
+                case float f: W(sb, (double)f, lvl); return;
                 case int _: case long _: case short _: case byte _: case uint _: case ulong _: case decimal _: sb.Append(Convert.ToString(o, CultureInfo.InvariantCulture)); return;
                 case DateTime dt: Str(sb, dt.ToString("s")); return;
                 case IDictionary dict:
@@ -102,7 +102,7 @@ namespace Ltl
         // Helpers for parsed objects.
         public static object At(object o, string key) => o is Dictionary<string, object> d && d.TryGetValue(key, out var v) ? v : null;
         public static string S(object o, string key) { var v = At(o, key); return v == null ? null : v is double d ? d.ToString(CultureInfo.InvariantCulture) : v is bool b ? (b ? "true" : "false") : v.ToString(); }
-        public static double? N(object o, string key) { var v = At(o, key); if (v is double d) return d; if (v is string s && U.TryD(s, out var x)) return x; return null; }
+        public static double? N(object o, string key) { var v = At(o, key); if (v is double d) return d; if (v is int or long) return Convert.ToDouble(v); if (v is string s && U.TryD(s, out var x)) return x; return null; }   // (a whole number: only in what this program made itself, not in what was read)
         public static bool B(object o, string key, bool def = false) { var v = At(o, key); if (v is bool b) return b; if (v is string s) return s == "true" || s == "1"; if (v is double d) return d != 0; return def; }
         public static List<object> L(object o, string key) => At(o, key) as List<object> ?? new List<object>();
     }

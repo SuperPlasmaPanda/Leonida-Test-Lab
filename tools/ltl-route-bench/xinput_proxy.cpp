@@ -5,12 +5,15 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <vise/near_hook.hpp>
 
 extern "C" {
 BOOL WINAPI vise_core_unused_DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved);
 void ltl_route_start_from_thread();
+void ltl_game_at(uint64_t base);
 }
 
 namespace {
@@ -93,6 +96,15 @@ DWORD WINAPI bootstrap_thread(LPVOID) {
         if (found) break;
         Sleep(250);
     }
+    // A build with a script host of its own (the Lab says so): that one places its hook first, and takes only the game's own code
+    // there. This one goes in front of it afterwards. The game's lists can't wait for that: a build that is the game's own program has
+    // made them by then (Golden Hour, 27 Dec 2026: 200 to 232 of 640 cars found no place), so they are made longer first. (Where the
+    // process's program isn't the game, but a host that loads it, that finds nothing to do, and VISE says later where the game is.)
+    wchar_t host[4]{};
+    if (GetEnvironmentVariableW(L"LTL_OTHER_HOST", host, 4) > 0) {
+        ltl_game_at(reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr)));
+        Sleep(10000);
+    }
     ltl_route_start_from_thread();
     return 0;
 }
@@ -105,11 +117,13 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
     vise_core_unused_DllMain(hinst, reason, reserved);
     if (reason == DLL_PROCESS_ATTACH) {
         wchar_t guard[4]{};
-        if (GetEnvironmentVariableW(L"LTL_INPUT_GUARD", guard, 4) > 0 && guard[0] == L'1') {
+        if (GetEnvironmentVariableW(L"LTL_INPUT_GUARD", guard, 4) > 0 && (guard[0] == L'1' || guard[0] == L'2')) {
             g_input_guard = true;
         }
+        if (guard[0] == L'2') return TRUE;   // (only the stand-in: a build with a camera of its own flies the route itself)
         wchar_t probe[4]{};
-        if (GetEnvironmentVariableW(L"LARP_BENCH_ROUTE", probe, 4) > 0 ||
+        if (GetEnvironmentVariableW(L"LTL_BENCH_ROUTE", probe, 4) > 0 ||
+            GetEnvironmentVariableW(L"LARP_BENCH_ROUTE", probe, 4) > 0 ||
             GetEnvironmentVariableW(L"LARP_TELEPORT_TO", probe, 4) > 0) {
             HANDLE th = CreateThread(nullptr, 0, bootstrap_thread, nullptr, 0, nullptr);
             if (th) CloseHandle(th);
@@ -141,5 +155,13 @@ FWD(ltl_XInputOrd108, ord108, ERROR_DEVICE_NOT_CONNECTED)
 FWD(ltl_XInputOrd109, ord109, ERROR_DEVICE_NOT_CONNECTED)
 
 #undef FWD
+
+// For the test in src/lib.rs.
+int32_t ltl_in_front(void* target, void* detour, void** before) {
+    std::atomic<void*> was{nullptr};
+    const bool in = vise::core::install_in_front(target, detour, was);
+    *before = was.load();
+    return in;
+}
 
 } // extern "C"

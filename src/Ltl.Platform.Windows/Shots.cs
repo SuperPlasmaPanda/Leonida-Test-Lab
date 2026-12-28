@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 
@@ -26,13 +27,13 @@ namespace Ltl
                         var err = cp.StandardError.ReadToEndAsync();
                         if (cp.WaitForExit(6000) && cp.ExitCode == 0 && File.Exists(bmpFile))
                         {
-                            using (var img = new Bitmap(bmpFile)) { var cut = Cut(img, ZWin.ClientIn(h)); (cut ?? img).Save(path, ImageFormat.Jpeg); cut?.Dispose(); }
+                            using (var img = new Bitmap(bmpFile)) { var cut = Cut(img, ZWin.ClientIn(h, true)); (cut ?? img).Save(path, ImageFormat.Jpeg); cut?.Dispose(); }
                             File.Delete(bmpFile); return;
                         }
-                        try { if (!cp.HasExited) cp.Kill(); } catch { }
+                        try { if (!cp.HasExited) cp.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                         why = cp.HasExited && err.Wait(1000) && err.Result.Trim() != "" ? err.Result.Trim() : "the capture tool did not answer in 6 s";
                     }
-                    try { File.Delete(bmpFile); } catch { }
+                    try { File.Delete(bmpFile); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
                 bool ofWindow = false; if (h != IntPtr.Zero && ZWin.GetWindowRect(h, out var rc) && rc.R - rc.L > 320) { b = new Rectangle(rc.L, rc.T, rc.R - rc.L, rc.B - rc.T); ofWindow = true; }
@@ -61,6 +62,44 @@ namespace Ltl
                 }
             }
             catch (Exception e) { error($"screenshot {Path.GetFileName(path)}: {e.Message}"); }
+        }
+        // Only by the window's own content: what a picture is laid over another for has to be the game's alone. Cut to the window's inside and no
+        // further (Cut takes black edges away too: a dark street would be cut otherwise in each build, and the pictures no longer fit).
+        public static Action Keep(int pid, string png, Size drawn, Func<int> moment, out string why)
+        {
+            var h = ZWin.Largest((uint)pid); var tool = Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"); var bmp = png + ".bmp";
+            if (h == IntPtr.Zero || !File.Exists(tool)) { why = h == IntPtr.Zero ? "the game has no window" : "no capture tool in Data\\App\\Capture"; return null; }
+            using (var cp = Process.Start(new ProcessStartInfo(tool, $"{h.ToInt64()} \"{bmp}\" when-told") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true }))
+            {
+                // (it starts up and captures while there is time: its first frame takes 0.2 s or 1.5 s, and the cars drive on)
+                int limitMs = moment(); try { cp.StandardInput.WriteLine(); cp.StandardInput.Flush(); } catch (IOException gone) { Diagnostics.Skipped(gone); }
+                if (!cp.WaitForExit(Math.Max(0, limitMs)))
+                {
+                    try { cp.Kill(); cp.WaitForExit(1000); File.Delete(bmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                    why = $"the capture tool did not answer in {limitMs} ms"; return null;
+                }
+                else if (cp.ExitCode != 0 || !File.Exists(bmp)) { why = "the window could not be captured"; return null; }
+            }
+            why = null; var inside = ZWin.ClientIn(h, true);
+            return () =>
+            {
+                using (var all = new Bitmap(bmp))
+                {
+                    var part = Rectangle.Intersect(inside, new Rectangle(0, 0, all.Width, all.Height)); if (part.Width < 16 || part.Height < 16) part = new Rectangle(0, 0, all.Width, all.Height);
+                    // (a 16:9 picture that fills a 4:3 screen: back to its own shape and size, or the pictures of another screen would be others)
+                    if (!drawn.IsEmpty && part.Size != drawn) using (var g = new GdiPicture(all, false)) part = ShotCrop.Shown(g, part, drawn); else drawn = part.Size;
+                    using (var game = new Bitmap(drawn.Width, drawn.Height, PixelFormat.Format24bppRgb))
+                    {
+                        using (var g = Graphics.FromImage(game)) using (var edge = new ImageAttributes())
+                        {
+                            g.InterpolationMode = part.Size == drawn ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; edge.SetWrapMode(WrapMode.TileFlipXY);
+                            g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(all, new Rectangle(Point.Empty, drawn), part.X, part.Y, part.Width, part.Height, GraphicsUnit.Pixel, edge);
+                        }
+                        game.Save(png, ImageFormat.Png);
+                    }
+                }
+                File.Delete(bmp);
+            };
         }
         static Bitmap Cut(Bitmap b, Rectangle client)
         {

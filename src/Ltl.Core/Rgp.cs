@@ -36,7 +36,7 @@ namespace Ltl
         public class Session
         {
             public Process P; public string Output, Log; readonly StringBuilder text = new StringBuilder();
-            public void Add(string line) { lock (text) text.AppendLine(line); try { File.AppendAllText(Log, line + "\r\n"); } catch { } }
+            public void Add(string line) { lock (text) text.AppendLine(line); try { File.AppendAllText(Log, line + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             public string Text { get { lock (text) return text.ToString(); } }
         }
 
@@ -45,10 +45,10 @@ namespace Ltl
         {
             Os.OnlyWindows("AMD's Radeon GPU Profiler");
             why = null; var cli = Cli();
-            if (cli == null) { why = "AMD's Radeon Developer Tool Suite is not on this PC (Settings > All tools > Get it)"; return null; }
+            if (cli == null) { why = "AMD's Radeon Developer Tool Suite is not on this PC (Settings > Advanced > All tools > Get it)"; return null; }
             if (!Tools.Signed(cli, "Advanced Micro Devices")) { why = "RadeonDeveloperPanelCLI.exe is not signed by AMD: not run"; return null; }
             var s = new Session { Output = Lab.R(label + ".rgp"), Log = Lab.R(label + "-rgp.log") };
-            try { File.Delete(s.Output); File.Delete(s.Log); } catch { }
+            try { File.Delete(s.Output); File.Delete(s.Log); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             var psi = new ProcessStartInfo(cli, Args(exe, s.Output)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(cli) };
             try { s.P = Process.Start(psi); } catch (Exception e) { why = "AMD's panel did not start: " + e.Message; return null; }
             s.P.OutputDataReceived += (o, e) => { if (e.Data != null) s.Add(e.Data); };
@@ -88,8 +88,8 @@ namespace Ltl
         public static void Stop(Session s)
         {
             if (s?.P == null) return;
-            try { if (!s.P.HasExited) { s.P.StandardInput.WriteLine("q"); s.P.StandardInput.Flush(); } } catch { }
-            try { if (!s.P.WaitForExit(10000)) s.P.Kill(); } catch { }
+            try { if (!s.P.HasExited) { s.P.StandardInput.WriteLine("q"); s.P.StandardInput.Flush(); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try { if (!s.P.WaitForExit(10000)) s.P.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
 
         static string LastLine(string t)

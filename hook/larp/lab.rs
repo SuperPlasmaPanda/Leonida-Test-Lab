@@ -6,8 +6,8 @@
 //! block of shared memory, `Local\LTL-hook-<pid>`, and a thread that
 //! keeps it, and gathers only while the Lab says it reads the block: the
 //! Lab writes the time (`GetTickCount64`) into it at least every second,
-//! and how much to gather: level 1 frames, plots and messages only (costs
-//! nothing measurable), level 2 also the zones and the card's rows (what
+//! and how much to gather: level 1 frames and plots only (costs nothing
+//! measurable), level 2 also messages, the zones and the card's rows (what
 //! [`crate::connected`] answers; the build's own timing costs a few
 //! percent of fps).
 //! Four times a second, while read, the thread puts there what was
@@ -20,7 +20,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -107,6 +107,9 @@ pub fn detailed() -> bool {
 pub const SAMPLE_EVERY: u64 = 4;
 /// Whether the frame going on now is timed (kept by [`frame`]).
 static SAMPLED: AtomicBool = AtomicBool::new(true);
+/// Every present so far. (Not the count of one reading, which starts again four times a second: a game under 16 fps never
+/// had a fourth frame in one, so no more of its frames were timed.)
+static PRESENTS: AtomicU64 = AtomicU64::new(0);
 
 /// Whether to time now: in detail, on a sampled frame (what [`crate::connected`] answers).
 #[inline(always)]
@@ -219,7 +222,7 @@ pub fn frame() {
         s.presents += 1;
         if detailed() {
             s.sampled += u64::from(SAMPLED.load(Ordering::Relaxed));
-            SAMPLED.store(s.presents % SAMPLE_EVERY == 0, Ordering::Relaxed);
+            SAMPLED.store((PRESENTS.fetch_add(1, Ordering::Relaxed) + 1) % SAMPLE_EVERY == 0, Ordering::Relaxed);
         } else {
             SAMPLED.store(true, Ordering::Relaxed);
         }
@@ -315,7 +318,13 @@ pub struct Entry {
 fn snapshot(sums: Sums, period_ms: f64, messages: Vec<(u64, String)>) -> Snapshot {
     let frames = if sums.game_frames > 0 { sums.game_frames } else { sums.presents }.max(1) as f64;
     // Timed on some frames only: their sums stand for that share of the frames.
-    let timed = if sums.sampled > 0 && sums.presents > 0 { frames * sums.sampled as f64 / sums.presents as f64 } else { frames };
+    // At few frames a second a reading holds one timed frame or none: each then stands for SAMPLE_EVERY frames, so the
+    // mean over the readings is right.
+    let timed = match (sums.sampled, sums.presents) {
+        (_, 0) => frames,
+        (sampled, presents) if sampled > 0 && presents >= 2 * SAMPLE_EVERY => frames * sampled as f64 / presents as f64,
+        _ => frames / SAMPLE_EVERY as f64,
+    };
     let mut snap = Snapshot {
         period_ms: period_ms as f32,
         presents: sums.presents as u32,
@@ -644,6 +653,29 @@ mod tests {
         let snap = snapshot(sums, 250.0, vec![]);
         assert_eq!(snap.entries[0].a, 2.0);
         assert_eq!(snap.entries[0].b, 1.0);
+    }
+
+    /// Ten seconds of a pass of 10 ms a frame, published four times a second: told as 10 ms at any frame rate.
+    #[test]
+    fn few_frames_a_second_are_timed_too() {
+        for fps in [5, 12, 20, 60] {
+            let (mut told, mut readings, mut sums) = (0.0, 0, Sums::default());
+            let mut timed = true;
+            for frame in 1..=fps * 10u64 {
+                if timed {
+                    sums.phases.entry((0, "phase 22: cascade shadows".into())).or_default().add(10.0);
+                }
+                sums.presents += 1;
+                sums.sampled += u64::from(timed);
+                timed = frame % SAMPLE_EVERY == 0;
+                if frame * 4 / fps != (frame - 1) * 4 / fps {
+                    told += snapshot(std::mem::take(&mut sums), 250.0, vec![]).entries.first().map_or(0.0, |e| e.a);
+                    readings += 1;
+                }
+            }
+            let mean = told / readings as f32;
+            assert!((9.0..=11.0).contains(&mean), "{fps} fps: {mean} ms");
+        }
     }
 
     #[test]

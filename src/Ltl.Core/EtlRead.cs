@@ -55,7 +55,7 @@ namespace Ltl
                 if (pendT >= 0) flush();
                 if (k == 'I' && (line.StartsWith("I-DCStart,") || line.StartsWith("I-Start,")))
                 {
-                    var mf = line.Split(','); if (mf.Length >= 9 && isGame(Proc(mf[2], out _))) { string file = mf[8].Trim().Trim('"'); try { var mn = U.Leaf(file); bases[mn] = Convert.ToUInt64(mf[3].Trim().Replace("0x", ""), 16); paths[mn] = file; } catch { } }
+                    var mf = line.Split(','); if (mf.Length >= 9 && isGame(Proc(mf[2], out _))) { string file = mf[8].Trim().Trim('"'); try { var mn = U.Leaf(file); bases[mn] = Convert.ToUInt64(mf[3].Trim().Replace("0x", ""), 16); paths[mn] = file; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                     continue;
                 }
                 if (k != 'C' && k != 'R' && k != 'T' && k != 'D') continue;
@@ -94,7 +94,7 @@ namespace Ltl
                 else if (kind == "DiskRead" && f.Length >= 16)
                 {
                     if (!isGame(Proc(f[2], out _))) continue; int q = line.LastIndexOf(", \""); if (q < 0) continue; string file = line.Substring(q + 3).TrimEnd().TrimEnd('"');
-                    double size = 0; try { size = Convert.ToInt64(f[7].Trim().Replace("0x", ""), 16); } catch { } double el = U.D(f[8].Trim());
+                    double size = 0; try { size = Convert.ToInt64(f[7].Trim().Replace("0x", ""), 16); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } double el = U.D(f[8].Trim());
                     if (!files.TryGetValue(file, out var fv)) files[file] = fv = new double[4]; fv[0]++; fv[1] += size; fv[2] = Math.Max(fv[2], el); fv[3] += el;
                 }
             }
@@ -146,7 +146,7 @@ namespace Ltl
                     uint fr = BitConverter.ToUInt32(d, funcs + BitConverter.ToUInt16(d, ords + i * 2) * 4); res.Add(new KeyValuePair<uint, string>(fr, name));
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return res.OrderBy(x => x.Key).ToList();
         }
 
@@ -159,9 +159,9 @@ namespace Ltl
                 var psi = new ProcessStartInfo(xperf, $"-i \"{etl}\" -a dumper -stacktimeshifting -range 0 5000000") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
                 using (var p = Process.Start(psi))
                 {
-                    var killer = new System.Threading.Timer(_ => { try { p.Kill(); } catch { } }, null, 300000, System.Threading.Timeout.Infinite);
+                    var killer = new System.Threading.Timer(_ => { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }, null, 300000, System.Threading.Timeout.Infinite);
                     var res = Parse(ReadLines(p.StandardOutput), game, 2000000);   // (from the start: the list of the game's modules is written in the first seconds; the lists count from 2 s)
-                    killer.Dispose(); try { p.WaitForExit(5000); } catch { }
+                    killer.Dispose(); try { p.WaitForExit(5000); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     if (res.Count < 2) return false; File.WriteAllLines(outFile, res); return true;
                 }
             }

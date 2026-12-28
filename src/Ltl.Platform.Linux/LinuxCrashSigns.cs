@@ -15,8 +15,13 @@ namespace Ltl
         {
             // (a game mostly crashes in a thread with a name of its own, and the kernel writes that name: the Lab's own dump knows it)
             var small = Small(since).Select(f => System.IO.Path.ChangeExtension(f.FullName, ".txt")).Where(System.IO.File.Exists).Select(f => System.IO.File.ReadAllText(f).Trim()).ToList();
-            var o = Read(Journal("-k", since), program ?? "", small.Select(ThreadIn).Where(t => t != "").ToArray());
-            o.AddRange(Journal("-u systemd-oomd", since).Where(l => l.Contains("Killed ")).Select(l => $"out of resources (systemd-oomd): {Short(l)}"));
+            var o = new List<string>();
+            try
+            {
+                o = Read(Journal("-k", since), program ?? "", small.Select(ThreadIn).Where(t => t != "").ToArray());
+                o.AddRange(Journal("-u systemd-oomd", since).Where(l => l.Contains("Killed ")).Select(l => $"out of resources (systemd-oomd): {Short(l)}"));
+            }
+            catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { o.Add("the system's log could not be read: " + e.Message); }   // (where the game stopped is known all the same)
             o.AddRange(small);
             return o;
         }

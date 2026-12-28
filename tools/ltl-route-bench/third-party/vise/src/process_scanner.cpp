@@ -1,4 +1,5 @@
 #include <vise/process_scanner.hpp>
+#include <vise/near_hook.hpp>
 
 #ifdef _WIN32
 
@@ -92,8 +93,10 @@ bool try_match_bytes_guarded(const void* address,
     }
 }
 
-bool verify_mapped_code_region(std::uintptr_t image_base, const Profile& profile) noexcept
+// (hooked: the function to hook has another program's hook already, that of a build's own script host)
+bool verify_mapped_code_region(std::uintptr_t image_base, const Profile& profile, bool& hooked) noexcept
 {
+    hooked = false;
     if (!profile.script_tick.has_value())
         return true;
 
@@ -114,7 +117,9 @@ bool verify_mapped_code_region(std::uintptr_t image_base, const Profile& profile
     if (code_mbi.State != MEM_COMMIT || !is_executable_protection(code_mbi.Protect))
         return false;
 
-    return try_match_bytes_guarded(target_addr, hook.prologue.data(), hook.prologue.size());
+    if (try_match_bytes_guarded(target_addr, hook.prologue.data(), hook.prologue.size()))
+        return true;
+    return hooked = hooked_by_another(target_addr) != 0u;
 }
 
 } // namespace
@@ -126,6 +131,9 @@ std::optional<MappedImageMatch> find_mapped_pe_for_profile(const Profile& profil
 
     std::array<std::byte, pe_header_scan_bytes> header_buffer{};
 
+    // A build may keep a copy of the title's code as it was. The one that somebody hooked is the one that runs, so it goes
+    // before one with its first bytes unchanged.
+    std::optional<MappedImageMatch> unhooked;
     std::uintptr_t address = 0;
     MEMORY_BASIC_INFORMATION mbi{};
     while (VirtualQuery(reinterpret_cast<LPCVOID>(address), &mbi, sizeof(mbi)) == sizeof(mbi)) {
@@ -141,11 +149,15 @@ std::optional<MappedImageMatch> find_mapped_pe_for_profile(const Profile& profil
             if (try_copy_pe_header_bytes(mbi.BaseAddress, copy_size, header_buffer.data())) {
                 const auto pe = inspect_pe_header(
                     std::span<const std::byte>(header_buffer.data(), copy_size));
+                bool hooked = false;
                 if (pe.has_value() &&
                     pe->image_size == profile.pe_image_size &&
                     pe->coff_timestamp == profile.coff_timestamp &&
-                    verify_mapped_code_region(region_base, profile)) {
-                    return MappedImageMatch{region_base, *pe};
+                    verify_mapped_code_region(region_base, profile, hooked)) {
+                    if (hooked)
+                        return MappedImageMatch{region_base, *pe};
+                    if (!unhooked.has_value())
+                        unhooked = MappedImageMatch{region_base, *pe};
                 }
             }
         }
@@ -158,7 +170,7 @@ std::optional<MappedImageMatch> find_mapped_pe_for_profile(const Profile& profil
         address = next_address;
     }
 
-    return std::nullopt;
+    return unhooked;
 }
 
 } // namespace vise::core

@@ -26,7 +26,7 @@ namespace Ltl
                     MessageBuffer Call() { using var w = c.GetMessageWriter(); w.WriteMethodCallHeader(Service, At, Service, "Inhibit", "ss"); w.WriteString("Leonida Test Lab"); w.WriteString("A game is open"); return w.CreateMessage(); }
                     await c.CallMethodAsync(Call(), (Message m, object _) => m.GetBodyReader().ReadUInt32(), null); got = true;
                 }
-                catch { }   // (a desktop without it: the next call asks again)
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (a desktop without it: the next call asks again)
                 lock (gate) { asking = false; if (got && mine == turn) { held = c; c = null; } }
                 c?.Dispose();   // (the game closed meanwhile)
             });

@@ -19,8 +19,24 @@ namespace Ltl
                 : w.Contains("stream") || w.Contains("disk") || w.Contains("load") || w.Contains("memory made") || w.Contains("video memory") ? "streaming"
                 : w.Contains("cpu") ? "cpu" : w.Contains("card") || w.Contains("graphics") || w.Contains("present") ? "card" : "other";
         }
+        // Where a flight is, from what the runner writes as it goes (<run>-route-now.txt, RouteProgress): the part being timed and for how
+        // long, or in the wait before a part which one comes and when. Ms: how much of the newest frames is that part's, 0 in a wait: the
+        // overlay's average and lows are of a part's own frames, as the result is. null: nothing told.
+        public static (string Text, double Share, double Ms, string Part)? FlightNow(IList<string> told, DateTime now)
+        {
+            DateTime? At(string key) => DateTime.TryParse(U.Key(told, key), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
+            var part = U.Key(told, "part") ?? ""; var name = FlightPlaces.Shown(part); if (name == "") name = "Camera flight";
+            if (At("next_utc") is DateTime next)
+            {
+                double left = Math.Ceiling((next - now).TotalSeconds);
+                return ((U.Key(told, "again") != null ? "Second try. " : "") + $"Next: {char.ToLowerInvariant(name[0])}{name.Substring(1)} " + (left > 0 ? $"in {left:0} s" : "in a moment"), 0, 0, part);
+            }
+            if (!(At("start_utc") is DateTime start) || !U.TryD(U.Key(told, "seconds"), out var of) || of <= 0) return null;
+            double s = Math.Max(0, Math.Min(of, (now - start).TotalSeconds)); return ($"{name} {Math.Floor(s):0} of {of:0} s", s / of, s * 1000, part);
+        }
         // The best earlier result of the same test (its label without the last "-r2", "-a", "-b" or number), warm-ups left out; NaN when none.
-        public static double BestEarlier(string label)
+        // part: of a run of several parts, that part's own.
+        public static double BestEarlier(string label, string part = null)
         {
             string Test(string l) => System.Text.RegularExpressions.Regex.Replace(l, @"-(?:r\d+|round\d+|[a-z]|\d+)$", "");
             var test = Test(label); double best = double.NaN;
@@ -28,7 +44,11 @@ namespace Ltl
             {
                 var c = l.Split(','); if (c.Length < 4 || c[0] == label || c[0].Contains("warm")) continue;
                 if (Test(c[0]) != test) continue;
-                if (double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && f > 0 && !(f <= best)) best = f;
+                if (double.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && f > 0)
+                {
+                    var parts = part == null ? null : SavedResult.PlacesOf(c[0]); if (parts?.Count > 1) f = parts.Where(p => Json.S(p, "name") == part).Select(p => Json.N(p, "fps_median") ?? 0).FirstOrDefault();
+                    if (f > 0 && !(f <= best)) best = f;
+                }
             }
             return best;
         }
@@ -44,6 +64,9 @@ namespace Ltl
         }
 
         // Why one frame took long: what the build said it was doing (with the hook), else memory, else which side was busy.
+        // Which of these stutters the card timer means by one of so many ms at that moment; -1: none.
+        internal static int Meant(System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<DateTime, string>> stutters, DateTime when, double ms) =>
+            stutters.FindLastIndex(x => Math.Abs((x.Key - when).TotalSeconds) < 6 && System.Text.RegularExpressions.Regex.Match(x.Value, @"\((\d+) ms\)$") is { Success: true } m && Math.Abs(double.Parse(m.Groups[1].Value) - ms) <= 3);
         public static string StutterCause(bool compiling, bool loading, double vramFrac, double cpuMs, double gpuMs, bool streaming = false)
         {
             if (compiling) return "shader compile";
@@ -85,7 +108,7 @@ namespace Ltl
         // 1% low as benchmarks count it: 1000 over the 99th percentile frame time.
         public static double Low1(IList<double> ms) => Low(ms, 0.99, 10);
         // 0.1% low the same way (1000 over the 99.9th percentile), once there are enough frames for it to mean something.
-        public static double Low01(IList<double> ms) => Low(ms, 0.999, 1000);
+        public static double Low01(IList<double> ms) => Low(ms, 0.999, Frames.FramesForLow01);
         static double Low(IList<double> ms, double pct, int min)
         {
             if (ms.Count < min) return double.NaN;
@@ -143,6 +166,38 @@ namespace Ltl
         public void Empty(int rows) { for (int i = 0; i < rows; i++) All.Add("E"); }
     }
 
+    // How the overlay's frame times come in after it asked for them, in words for the Lab's events, and only when they are late: Max
+    // saw "Waiting for frames" for over half a minute (24 Dec 2026) while the game drew all along, and nothing had been written
+    // down that tells why. What the numbers point at: all of them at once and the newest from just now: something was stuck and let
+    // go. Still as far behind ten seconds later: PresentMon holds them back (it keeps up to 2,048 finished frames).
+    sealed class LiveStart
+    {
+        const double Late = 5, Waiting = 15, Again = 10;
+        double looked = double.NaN, late = double.NaN; bool told, over;
+        // seconds: since the capture was asked for. added: the rows of this look. timerFps: what the Lab's card timer counts, 0 for nothing.
+        public string Look(double seconds, IList<LiveFrames.F> added, long bytes, double timerFps)
+        {
+            if (over) return null;
+            // (the overlay was off or the Lab stood still: rows that waited for the reader are not late)
+            if (seconds - looked > 2) { over = true; return null; }
+            looked = seconds;
+            if (double.IsNaN(late))
+            {
+                if (added.Count == 0)
+                {
+                    if (told || seconds < Waiting) return null; told = true;
+                    return FormattableString.Invariant($"overlay: no frame times {seconds:0} s after asking (their file: {bytes} bytes, the card timer: {timerFps:0} fps)");
+                }
+                // (a row's time counts from the start of the capture. On Linux the file starts 30 s earlier: never late there)
+                double waited = seconds - added[0].T / 1000; if (!(waited > Late)) { over = true; return null; }
+                late = seconds; return FormattableString.Invariant($"overlay: the first frame times came {seconds:0.0} s after asking, {waited:0.0} s late: {added.Count} at once, the newest {Behind(seconds, added):0.0} s behind (the card timer: {timerFps:0} fps)");
+            }
+            if (seconds - late < Again || added.Count == 0) return null;
+            over = true; return FormattableString.Invariant($"overlay: {seconds - late:0} s later its frame times are {Behind(seconds, added):0.0} s behind");
+        }
+        static double Behind(double seconds, IList<LiveFrames.F> added) => seconds - added[added.Count - 1].T / 1000;
+    }
+
     // PresentMon's live file, read as it grows.
     sealed class LiveFrames
     {
@@ -173,7 +228,8 @@ namespace Ltl
                     var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
                     if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed"); iTaken = h.IndexOf("MsUntilTaken");
                         iDisp = h.IndexOf("MsBetweenDisplayChange"); iLat = Math.Max(h.IndexOf("MsAllInputToPhotonLatency"), h.IndexOf("MsAllInputUntilTaken")); iCw = h.IndexOf("MsCPUWait"); iGw = h.IndexOf("MsGPUWait"); iAe = h.IndexOf("MsAnimationError");
-                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing"); if (iT < 0) { iT = h.IndexOf("TimeInSeconds"); tScale = 1000; }
+                        iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing");
+                        if (iT < 0) { iT = h.IndexOf("TimeInSeconds"); tScale = PmTable.TimeInSecondsIsMs(h) ? 1 : 1000; }
                         // (a flight run's capture is in QPC ticks, --qpc_time: TimeInMs is then missing, and without a time every
                         // frame's was NaN, so the overlay said "Waiting for frames" for the whole flight)
                         if (iT < 0) { iT = h.IndexOf("TimeInQPC"); tScale = 1000.0 / System.Diagnostics.Stopwatch.Frequency; }

@@ -17,10 +17,8 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        bool cmpReal = true;
-
         // Assess the repeated runs only after verifying they are comparable.
-        string Verdict(BoardRow a, BoardRow b, out bool real) { var t = Setups.VerdictOf(a, b, out real); cmpReal = real; return t; }
+        string Verdict(BoardRow a, BoardRow b, out bool real) => Setups.VerdictOf(a, b, out real);
         // A question with a line to type in: the text, or null when cancelled.
         string Ask(string text, string title, string initial, string yes, Window owner = null)
         {
@@ -59,38 +57,35 @@ namespace Ltl
         {
             var lines = Setups.AgainLines(r, Setups.NextRun(r), $"Benchmark of {r.Build} again ({r.Key})", out var problem);
             if (lines == null) { Box(problem, "Benchmark again"); return; }
+            lines.Add(LockedTest.FromWindow); if (Runner.CheckBenchmark(lines).Older is string older && !Box(older, "Benchmark again", "Test anyway")) return;
             BusyThen(() => { Data.Enqueue($"t{DateTime.Now:yyyyMMddHHmmssfff}-01.txt", lines); SafeRefresh(); EnsureRunner(false); });
         }
 
-        void AbTest()
+        // queued: what follows once its runs are in the queue.
+        void AbTest(Action queued = null)
         {
             var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
             int rounds = Lab.GetInt("AbRounds", 3, 2, 5);
             var unlike = RunTools.Mismatch(a.Tools, b.Tools);
-            if (!Box((unlike != null ? $"A and B are on different leaderboards: {unlike}. Each is run again with its own tools, so the answer compares unlike runs.\n\n" : "") + $"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, A, B, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {rounds * 7} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says whether the gap is real or noise." + (Os.Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
-            BusyThen(() => { if (Setups.QueueAb(a, b, rounds, out var problem) == null) { Box(problem, "Fair A/B test"); return; } SafeRefresh(); EnsureRunner(false); });
+            double minutes = rounds * new[] { a, b }.Sum(r => Setups.AgainLines(r, 1, "", out _) is { } l ? SpinLength.MinutesOf(l) : 6);
+            if (!Box((unlike != null ? $"A and B are on different leaderboards: {unlike}. Each is run again with its own tools, so the answer compares unlike runs.\n\n" : "") + $"A ({a.Key}) and B ({b.Key}) are run again in turns: A, B, B, A, and so on, {rounds} times each.\n\n{rounds * 2} runs, about {Math.Round(minutes)} minutes. Taking turns is what makes it fair: heat and background work hit both the same. The new runs join each setup, and Compare then says from these runs " + (rounds < 3 ? "and the older ones " : "") + "whether the gap is real or noise." + (Os.Helper.Running() ? "" : "\n\n" + AdminNote), "Fair A/B test", "Start")) return;
+            BusyThen(() => { if (Setups.QueueAb(a, b, rounds, out var problem) == null) { Box(problem, "Fair A/B test"); return; } queued?.Invoke(); SafeRefresh(); EnsureRunner(false); });
         }
 
-        // The numbers as text, for Discord or a GitHub post.
-        string CompareText()
-        {
-            var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return "";
-            var rows = (E<ItemsControl>("CmpTable").ItemsSource as List<CmpRow>) ?? new List<CmpRow>();
-            Func<BoardRow, string> who = r => $"{r.Key} (Series {r.Mode}, {r.Build}, {r.Runs} run{(r.Runs != 1 ? "s" : "")}{(string.IsNullOrEmpty(r.Note) ? "" : ", " + r.Note)})";
-            var t = new StringBuilder();
-            t.AppendLine("A: " + who(a)); t.AppendLine("B: " + who(b));
-            bool real; t.AppendLine(Verdict(a, b, out real)); t.AppendLine("```");
-            int w = Math.Max(14, rows.Count > 0 ? rows.Max(r => r.Name.Length) : 0);
-            t.AppendLine("".PadRight(w) + "A".PadLeft(8) + "B".PadLeft(8) + "B vs A".PadLeft(9));
-            foreach (var r in rows) t.AppendLine(r.Name.PadRight(w) + r.A.PadLeft(8) + r.B.PadLeft(8) + r.Diff.PadLeft(9));
-            t.AppendLine("```"); t.Append("Leonida Test Lab " + Report.Version);
-            return t.ToString();
-        }
+        // The numbers as text, for Discord or a GitHub post. (Every frame of every run is read for it: off the window's thread)
         void CopyText()
         {
-            var t = CompareText(); if (t == "") return;
-            try { Clipboard.SetText(t); Box("Copied: the numbers as text, ready to paste into Discord or a GitHub post.", "Copy as text"); }
-            catch (Exception ex) { Box("Could not copy: " + ex.Message, "Copy as text"); }
+            var a = cmp[0]; var b = cmp[1]; if (a == null || b == null) return;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string text = null, problem = null; try { text = CompareExport.ChatText(a, b); } catch (Exception ex) { Diagnostics.Log("comparison as text", ex, a.Key + " " + b.Key); problem = ex.Message; }
+                win.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (text != null) try { Clipboard.SetText(text); } catch (Exception ex) { problem = ex.Message; }
+                    if (problem == null) Toast("Copied", "The comparison as text, ready to paste into a chat or a GitHub post", GoodC, null);
+                    else Box("Could not copy: " + problem, "Copy as text");
+                }));
+            });
         }
 
         // So an AI program finds the Test Lab by itself: at each start the Test Lab writes where it is into
@@ -103,16 +98,32 @@ namespace Ltl
             return vscode ? "{\n  \"servers\": {\n    \"leonida-test-lab\": {\n      \"type\": \"stdio\",\n      \"command\": \"" + exe + "\",\n      \"args\": [\"agent\", \"mcp\"]\n    }\n  }\n}\n"
                 : "{\n  \"mcpServers\": {\n    \"leonida-test-lab\": {\n      \"command\": \"" + exe + "\",\n      \"args\": [\"agent\", \"mcp\"]\n    }\n  }\n}\n";
         }
+        // The Lab's own entry put into such a file; the person's other servers stay. null: nothing to write (it is right already, or it
+        // is no plain JSON, such as one with comments: left as it is).
+        internal static string WithOwnServer(string had, string ours)
+        {
+            if (had == ours) return null; if (had.Trim() == "") return ours;
+            try
+            {
+                var now = Json.Parse(had) as Dictionary<string, object>; var mine = (Dictionary<string, object>)Json.Parse(ours); if (now == null) return null; var key = mine.Keys.First();
+                if (!now.TryGetValue(key, out var s) || !(s is Dictionary<string, object> servers)) now[key] = servers = new Dictionary<string, object>();
+                var name = "leonida-test-lab"; var entry = ((Dictionary<string, object>)mine[key])[name];
+                if (servers.TryGetValue(name, out var was) && Json.Write(was) == Json.Write(entry)) return null;
+                if (now.Count == 1 && servers.Keys.All(k => k == name)) return ours;
+                servers[name] = entry; return Json.Write(now) + "\n";
+            }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); return null; }
+        }
         public static void WriteAgentFiles()
         {
             Action<string, string> put = (rel, text) =>
             {
-                try { var f = Path.Combine(Lab.Root, rel); if (File.Exists(f) && File.ReadAllText(f) == text) return; Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); File.WriteAllText(f, text); } catch { }
+                try { var f = Path.Combine(Lab.Root, rel); if (File.Exists(f)) { text = WithOwnServer(File.ReadAllText(f), text); if (text == null) return; } Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); File.WriteAllText(f, text); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             };
-            string was = null; try { was = Json.S(Json.At(Json.At(Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))), "mcpServers"), "leonida-test-lab"), "command"); } catch { }   // (where the Lab was when it last wrote these)
+            string was = null; try { was = Json.S(Json.At(Json.At(Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))), "mcpServers"), "leonida-test-lab"), "command"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (where the Lab was when it last wrote these)
             put(".mcp.json", AgentJson()); put(".cursor/mcp.json", AgentJson()); put(".vscode/mcp.json", AgentJson(true));
             // (hidden, so the folder stays tidy: AI programs find them all the same)
-            foreach (var h in new[] { ".mcp.json", ".cursor", ".vscode" }) { try { var hp = Path.Combine(Lab.Root, h); if (File.Exists(hp) || Directory.Exists(hp)) File.SetAttributes(hp, File.GetAttributes(hp) | FileAttributes.Hidden); } catch { } }
+            foreach (var h in new[] { ".mcp.json", ".cursor", ".vscode" }) { try { var hp = Path.Combine(Lab.Root, h); if (File.Exists(hp) || Directory.Exists(hp)) File.SetAttributes(hp, File.GetAttributes(hp) | FileAttributes.Hidden); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             var md = Path.Combine(Lab.Root, "AGENTS.md"); if (!File.Exists(md)) return;
             var old = File.ReadAllText(md); string exe = Words.LabProgram;
             var now = Regex.Replace(old, @"[A-Za-z]:\\\\[^""\r\n]*?Leonida Test Lab\.exe", m => exe.Replace("\\", "\\\\"));
@@ -126,10 +137,10 @@ namespace Ltl
         // against this version; a newer one opens its download page. Nothing is downloaded or replaced by itself.
         // The GitHub notes of every published release newer than this one, newest first, as "## Version x" sections
         // (each release's install lines, "Already on ..." and the zip's SHA-256, left out: the box has its own)
-        public static string NotesSince(string mine)
+        public static string NotesSince()
         {
-            Version.TryParse(mine, out var me); var sb = new System.Text.StringBuilder();
-            foreach (var r in Updates.Releases().Where(r => me == null || r.Version > me))
+            var sb = new System.Text.StringBuilder();
+            foreach (var r in Updates.Releases().Where(r => Updates.IsNewer(r.Version)))
             {
                 var body = string.Join("\n", r.Notes.Replace("\r", "").Split('\n').Where(l => !l.StartsWith("Already on ") && !l.StartsWith("SHA-256 of the zip"))).Trim();
                 sb.Append($"## Version {r.Number}\n\n{(body == "" ? "No notes." : body)}\n\n");
@@ -147,43 +158,14 @@ namespace Ltl
         {
             if (bad == null)
             {
-                if (newer == null) { Box($"This is the newest version ({Report.Version}).", "Updates", owner: owner); return; }
-                if (Box($"Version {newer} is out (this is {Report.Version}).\n\nIts download page opens in your browser. Unzip it over this folder: your builds, results and settings stay.", "Updates", "Open the download page", owner: owner)) U.Open(page, "");
+                if (newer == null) { Box($"This is the newest version ({Updates.Mine}).", "Updates", owner: owner); return; }
+                if (!Box($"Version {newer} is out (this is {Updates.Mine}).\n\nUpdate now downloads it, checks it and restarts the Test Lab. Your builds, results and settings stay.", "Updates", "Update now", owner: owner)) return;
+                if (owner != null && owner != win) owner.Close(); win.Dispatcher.BeginInvoke(new Action(UpdateLab));   // (its steps show in a window of their own)
             }
             else
             {
                 if (Box("Could not look for a newer version (" + bad.Message + ").\n\nOpen the Test Lab's GitHub page to look yourself?", "Updates", "Open the page", owner: owner)) U.Open(page, "");
             }
-        }
-
-        // Asked once, the first time the window opens (Settings.txt: FirstRunAsked=1 afterwards): turn on advanced mode.
-        // It downloads nothing: PresentMon comes with the Test Lab; Windows' own recorder and nvidia-smi (with NVIDIA's
-        // driver) are already on the PC. Then the Tools window, where Windows Performance Analyzer and the like can be got from their makers.
-        // Not now: the cog has the same choice later.
-        // preview: shown as it is on a first start, for a picture (window request open first-run); its answer changes nothing.
-        void FirstRunOffer(bool preview = false)
-        {
-            try
-            {
-                if (!preview)
-                {
-                    if (Lab.Get("FirstRunAsked", "0") == "1") return;
-                    Lab.Set("FirstRunAsked", "1");
-                    if (AdvancedMode) return;
-                }
-                var tools = Os.Name == "Linux" ? "Nothing is downloaded. The frame timer comes with the Test Lab, and nvidia-smi with NVIDIA's driver.\n\n"
-                    : "Nothing is downloaded. PresentMon comes with the Test Lab; Windows Performance Recorder, and nvidia-smi with NVIDIA's driver, are already on Windows.\n\n"
-                    + "Next, a list of the other tools that open what it records (Windows Performance Analyzer; Radeon GPU Profiler on an AMD card). They are not open source: \"Get it\" downloads each one straight from its maker, checks its signature and installs it, only if you want it.\n\n";
-                var text = "Turn on advanced mode?\n\n"
-                    + "Advanced mode adds the Analysis window: charts and breakdowns of every run (where each frame's time goes, the CPU, the graphics card, memory, stutters and their causes).\n\n"
-                    + tools
-                    + "You can change this later in Settings (the cog).";
-                if (!Box(text, "Advanced mode", "Turn it on") || preview) return;
-                Lab.Set("Advanced", "1");
-                SafeRefresh();
-                ToolsDialog();
-            }
-            catch (Exception e) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " first-run offer: " + e.Message); }
         }
 
         // The tools: each one's maker, licence, what it is for, how it is got, and whether it is on this PC. Open-source
@@ -255,74 +237,65 @@ namespace Ltl
         void OfferUse(string id, Window owner = null)
         {
             var t = Tools.Get(id); if (t == null || !RunTools.IsUsable(id) || RunTools.On(id) || !t.Here) return;
-            if (!Box($"{t.Name} is installed. Use it in every run?\n\nEach run then gets {RunTools.InRuns(id)}.\n\n{RunTools.CostLine}\n\nYou can change this any time: Settings > Tools in every run.", "Use in every run?", "Use in every run", false, owner)) return;
+            if (!Box($"{t.Name} is installed. Use it in every run?\n\nEach run then gets {RunTools.InRuns(id)}.\n\n{RunTools.CostLine}\n\nYou can change this any time: Settings > Advanced.", "Use in every run?", "Use in every run", false, owner)) return;
             RunTools.Set(id, true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet());
         }
 
 
-        // The cog: the Test Lab's own settings.
-        void SettingsDialog()
+        // The marks (Settings.xaml, Why) in a page, and what each does: its words come at once, and a click on it does not press the line it is in.
+        static IEnumerable<TextBlock> Marks(DependencyObject o, Style why)
         {
-            Func<string, string, string> row = (title, hint) => $"<TextBlock Text=\"{title}\" Style=\"{{StaticResource Lbl}}\" Margin=\"0,16,0,0\"/><TextBlock Text=\"{SecurityElement.Escape(hint)}\" Foreground=\"#A39AB3\" TextWrapping=\"Wrap\" Margin=\"0,3,0,6\"/>";
-            Func<string, int, string> combo = (n, from) => $"<Border Style=\"{{StaticResource SegBox}}\"><StackPanel x:Name=\"{n}\" Orientation=\"Horizontal\">" + string.Concat(Enumerable.Range(from, 6 - from).Select(i => $"<RadioButton GroupName=\"{n}\" Content=\"{i}\"/>")) + "</StackPanel></Border>";
-            // (the choices scroll on a screen that is too low for them, so the buttons under them are always there)
-            var body = $"<ScrollViewer VerticalScrollBarVisibility=\"Auto\" MaxHeight=\"{Math.Max(300, (int)SystemParameters.WorkArea.Height - 190)}\">" + "<Grid Margin=\"0,0,8,0\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"32\"/><ColumnDefinition Width=\"*\"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text=\"GAME FOLDER (XBOX SERIES FILES)\" Style=\"{StaticResource Lbl}\"/><DockPanel Margin=\"0,6,0,0\"><Button x:Name=\"Change\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"Game\" IsReadOnly=\"True\"/></DockPanel><TextBlock x:Name=\"Ps5Lbl\" Text=\"PS5 GAME FOLDER\" Style=\"{StaticResource Lbl}\" Margin=\"0,14,0,0\"/><DockPanel x:Name=\"Ps5Row\" Margin=\"0,6,0,0\"><Button x:Name=\"ChangePs5\" DockPanel.Dock=\"Right\" Content=\"Change…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\"/><TextBox x:Name=\"GamePs5\" IsReadOnly=\"True\" ToolTip=\"For PS5 builds (Kyty, AnyPS5): the folder of your PS5 copy that has eboot.bin in it.\"/></DockPanel>"
-                + row("BENCHMARK", "What the Benchmark window starts with.")
-                + "<StackPanel Orientation=\"Horizontal\"><TextBlock Text=\"Runs\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/>" + combo("Runs", 1) + "<CheckBox x:Name=\"Warm\" Content=\"Warm-up run first (not counted)\" Margin=\"24,0,0,0\" VerticalAlignment=\"Center\"/></StackPanel>"
-                + row("TIMED SECONDS", "How long each run is timed. Longer: steadier numbers, a longer wait; 20 s is the quick one; 44 s is two full turns of the spinning camera (one turn is 22 s and the frame rate differs by a third with the direction), so every run sees the same views. For new benchmarks only; compare runs timed the same length (What differs shows it as TIMED).")
-                + "<Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"Timed\" Orientation=\"Horizontal\"><RadioButton GroupName=\"Timed\" Content=\"20 s\"/><RadioButton GroupName=\"Timed\" Content=\"44 s\"/><RadioButton GroupName=\"Timed\" Content=\"60 s\"/><RadioButton GroupName=\"Timed\" Content=\"90 s\"/></StackPanel></Border>"
-                + row("FAIR A/B TEST", "How many times A and B are each run, in turns. More rounds: a surer answer, a longer wait (about 7 minutes per round).")
-                + combo("Rounds", 2)
-                + row("BEFORE A BENCHMARK", "Programs busy in the background make the numbers lower and jumpier.")
-                + "<CheckBox x:Name=\"Busy\" Content=\"Warn me when other programs are busy\"/>"
-                + row("WHEN THE TESTS ARE DONE", "When the last queued test has finished.")
-                + "<StackPanel Orientation=\"Horizontal\"><CheckBox x:Name=\"Flash\" Content=\"" + Shell.FlashWords + "\"/><CheckBox x:Name=\"Sound\" Content=\"Play a sound\" Margin=\"24,0,0,0\"/></StackPanel>"
-                + "</StackPanel><StackPanel Grid.Column=\"2\" Margin=\"0,-16,0,0\">"
-                + row("COMPILING", "A build is compiled once, and again only when its source code changes; otherwise the game as built is used. Off: nothing is ever compiled unless you tick Compile when adding a build. On: for people changing the code. What compiling needs (" + Words.CompilerFiles + ", " + Words.CompilerSize + ") is downloaded once into Tools.")
-                + "<CheckBox x:Name=\"Comp\" Content=\"Compile source code when it is new or was changed\"/>"
-                + row("PLAYING", "For Play only (benchmarks always skip them). A build without its own switch for it gets Enter pressed for the first 40 seconds instead.")
-                + "<CheckBox x:Name=\"Intro\" Content=\"Skip the intro videos\"/>" + "<CheckBox x:Name=\"MinPlay\" Content=\"Minimize the Test Lab while playing\" Margin=\"0,6,0,0\"/>" + "<CheckBox x:Name=\"RestorePlay\" Content=\"Bring it back when the game closes\" Margin=\"0,6,0,0\"/>"
-                + row("OVERLAY", "Live readings in a box over the game's corner. In benchmarks it reads only what the run records anyway, so it does not change the result; the run is marked as having had it. In Play its key shows and hides it.")
-                + "<TextBlock Text=\"Benchmarks\" Foreground=\"#A39AB3\" Margin=\"0,0,0,6\"/><Border Style=\"{StaticResource SegBox}\" HorizontalAlignment=\"Left\"><StackPanel x:Name=\"BenchOverlaySeg\" Orientation=\"Horizontal\"><RadioButton GroupName=\"BenchOverlaySeg\" Content=\"Off\"/><RadioButton GroupName=\"BenchOverlaySeg\" Content=\"Small\"/><RadioButton GroupName=\"BenchOverlaySeg\" Content=\"Detailed\"/></StackPanel></Border><TextBlock Text=\"Play, at the start\" Foreground=\"#A39AB3\" Margin=\"0,12,0,6\"/><Border Style=\"{StaticResource SegBox}\" HorizontalAlignment=\"Left\"><StackPanel x:Name=\"OverlaySeg\" Orientation=\"Horizontal\"><RadioButton GroupName=\"OverlaySeg\" Content=\"Off\"/><RadioButton GroupName=\"OverlaySeg\" Content=\"Small\"/><RadioButton GroupName=\"OverlaySeg\" Content=\"Detailed\"/></StackPanel></Border><StackPanel Orientation=\"Horizontal\" Margin=\"0,10,0,0\"><TextBlock Text=\"Key in Play\" Foreground=\"#A39AB3\" VerticalAlignment=\"Center\" Margin=\"0,0,10,0\"/><TextBox x:Name=\"OverlayKeyBox\" Width=\"110\" MaxLength=\"24\" ToolTip=\"~ (default), a letter, F1 to F24, or with Ctrl+, Shift+ or Alt+ in front\"/></StackPanel>"
-                + "<TextBlock Text=\"Sections of the detailed overlay\" Foreground=\"#A39AB3\" Margin=\"0,12,0,6\"/><WrapPanel x:Name=\"OverlayParts\" MaxWidth=\"460\" HorizontalAlignment=\"Left\"/>"
-                + row("MODE", "Simple: fps, picture and result. Advanced: adds the Analysis window (right-click a test) with charts and breakdowns of every run.")
-                + "<CheckBox x:Name=\"AdvMode\" Content=\"Advanced mode\"/>"
-                + row("BUG REPORTS", "When a setting doesn't apply, a game crashes or the Test Lab errs, a report goes to its public GitHub page so it gets fixed. For a crash it holds the end of the game's log. No names, folders, saves or pictures; at most 5 a day.")
-                + "<CheckBox x:Name=\"Reports\" Content=\"Send bug reports automatically\"/>"
-                + "<CheckBox x:Name=\"StatsBox\" Content=\"Share anonymous stats\" Margin=\"0,6,0,0\" ToolTip=\"Crashes by build and card, warm-up times, the settings you play with, how Play sessions end, stutter causes, video memory use and Lab steps that fail. No names, folders, log text, saves or pictures. What went out: Results\\Internal\\stats\\sent.jsonl\"/>"
-                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><Button x:Name=\"ReportsWrite\" Content=\"Report a bug or request…\" Style=\"{StaticResource Btn}\" ToolTip=\"Write one in your own words (the bug button in the title bar does the same)\"/><Button x:Name=\"ReportsShow\" Content=\"See reports…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every report: waiting to be sent and sent\"/><TextBlock x:Name=\"ReportsState\" Foreground=\"#7E7590\" FontSize=\"11\" VerticalAlignment=\"Center\" Margin=\"12,0,0,0\"/></StackPanel>"
-                + row("COMMUNITY BOARD", "Fair, uncapped benchmark runs (Run a test > Community test) go to the public community board, so people can see how builds run on their card. Only your PC's parts (graphics card, CPU, RAM, driver, " + Os.Name + " version), the build and the numbers. No names, folders, saves or pictures.")
-                + "<CheckBox x:Name=\"Share\" Content=\"Share my benchmark results\"/>"
-                + row("TOOLS IN EVERY RUN", "Used by every run unless a test says otherwise. " + RunTools.CostLine)
-                + "<WrapPanel x:Name=\"UseTools\"/>"
-                + "<StackPanel x:Name=\"WprRow\" Orientation=\"Horizontal\" Margin=\"0,8,0,0\"><TextBlock Text=\"WPR records\" Foreground=\"#EEE8F2\" VerticalAlignment=\"Center\" Margin=\"0,0,8,0\"/><Border Style=\"{StaticResource SegBox}\"><StackPanel x:Name=\"WprSeg\" Orientation=\"Horizontal\"/></Border></StackPanel>"
+            foreach (var c in LogicalTreeHelper.GetChildren(o).OfType<DependencyObject>()) { if (c is TextBlock t) { if (t.Style == why) yield return t; } else foreach (var x in Marks(c, why)) yield return x; }
+        }
+        static void Explains(TextBlock mark) { ToolTipService.SetInitialShowDelay(mark, 80); ToolTipService.SetShowOnDisabled(mark, true); mark.MouseLeftButtonDown += (s, e) => e.Handled = true; }
 
-                + "<StackPanel Orientation=\"Horizontal\" Margin=\"0,16,0,0\"><Button x:Name=\"ToolsBtn\" Content=\"All tools…\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Every tool the Test Lab uses or works beside" + (Os.Name == "Linux" ? "" : " (Windows Performance Analyzer, Radeon GPU Profiler...)") + ": where each comes from and whether it is on this PC\"/></StackPanel>"
-                + "</StackPanel></Grid></ScrollViewer>"
-                + "<DockPanel Margin=\"0,22,0,0\"><Button x:Name=\"Done\" DockPanel.Dock=\"Right\" Content=\"Done\" Style=\"{StaticResource Btn}\" Background=\"#FFA45C\" Foreground=\"#120F18\" FontWeight=\"SemiBold\" MinWidth=\"72\"/><Button x:Name=\"Folder\" DockPanel.Dock=\"Left\" Content=\"Open the Test Lab's folder\" Style=\"{StaticResource Btn}\"/><Button x:Name=\"Upd\" DockPanel.Dock=\"Left\" Content=\"Check for updates\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"Looks at the Test Lab's GitHub page for a newer version\"/><Button x:Name=\"Ai\" DockPanel.Dock=\"Left\" Content=\"Copy the AI setup\" Style=\"{StaticResource Btn}\" Margin=\"8,0,0,0\" ToolTip=\"For an AI program to use the Test Lab. Claude Code, Cursor and VS Code find it by themselves when opened in the Test Lab's folder; for any other, paste this into its MCP settings.\"/><TextBlock/></DockPanel><TextBlock x:Name=\"Ver\" Foreground=\"#877D98\" FontSize=\"11\" Margin=\"0,12,0,0\"/>";
-            var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"960\"").Replace("{BODY}", body));
+        // The cog: the Test Lab's own settings.
+        // check: a self-check that gets the window in place of a person
+        void SettingsDialog() => SettingsDialog(null);
+        void SettingsDialog(Action<Window> check)
+        {
+            var body = Res("Settings.xaml").Replace("{FLASH}", Shell.FlashWords).Replace("{OS}", Os.Name).Replace("{COMPILER_FILES}", SecurityElement.Escape(Words.CompilerFiles)).Replace("{KEEP_FREE}", KeptDownloads.FreeGb.ToString()).Replace("{AWAY}", Away.Minutes.ToString());
+            var d = (Window)XamlReader.Parse(Res("Dialog.xaml").Replace("{TITLE}", "Settings").Replace("Width=\"640\"", "Width=\"760\"").Replace("{BODY}", body));
             if (win != null && win.IsVisible) d.Owner = win; else d.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            var intro = (CheckBox)d.FindName("Intro"); intro.IsChecked = Lab.Get("SkipIntros", "0") == "1"; var minPlay = (CheckBox)d.FindName("MinPlay"); minPlay.IsChecked = Lab.Get("MinPlay", "0") == "1"; var restPlay = (CheckBox)d.FindName("RestorePlay"); restPlay.IsChecked = Lab.Get("RestorePlay", "1") == "1";
+            foreach (var tab in ((Panel)d.FindName("Tabs")).Children.OfType<RadioButton>())
+            {
+                var page = (FrameworkElement)d.FindName((string)tab.Tag);
+                tab.Checked += (s, e) => page.Visibility = Visibility.Visible; tab.Unchecked += (s, e) => page.Visibility = Visibility.Collapsed;
+            }
+            var why = (Style)d.FindResource("Why"); foreach (var mark in Marks((DependencyObject)d.FindName("Pages"), why)) Explains(mark);
+            var intro = (CheckBox)d.FindName("Intro"); intro.IsChecked = StraightIn.On; var minPlay = (CheckBox)d.FindName("MinPlay"); minPlay.IsChecked = Lab.Get("MinPlay", "0") == "1"; var restPlay = (CheckBox)d.FindName("RestorePlay"); restPlay.IsChecked = Lab.Get("RestorePlay", "1") == "1";
             var overlaySeg = (Panel)d.FindName("OverlaySeg"); SegSet(overlaySeg, Array.IndexOf(new[] { "off", "small", "detailed" }, OverlayMode));
             var benchOverlaySeg = (Panel)d.FindName("BenchOverlaySeg"); SegSet(benchOverlaySeg, Array.IndexOf(new[] { "off", "small", "detailed" }, BenchOverlayMode));
             var overlayKey = (TextBox)d.FindName("OverlayKeyBox"); overlayKey.Text = OverlayKey.InUse();
             var overlayParts = (WrapPanel)d.FindName("OverlayParts"); var hidden = ("," + Lab.Get("OverlayHide", "") + ",");
             foreach (var p in OverlayParts.All) overlayParts.Children.Add(new CheckBox { Content = p[1], Tag = p[0], IsChecked = !hidden.Contains("," + p[0] + ","), Margin = new Thickness(0, 0, 16, 6) });
+            var partsState = (TextBlock)d.FindName("PartsState"); var partsBtn = (Button)d.FindName("PartsBtn");
+            Action countParts = () => { int on = overlayParts.Children.OfType<CheckBox>().Count(x => x.IsChecked == true), all = OverlayParts.All.Length; partsState.Text = on == all ? $"All {all} parts" : $"{on} of {all} parts"; };
+            foreach (var box in overlayParts.Children.OfType<CheckBox>()) box.Click += (s, e) => countParts(); countParts();
+            partsBtn.Click += (s, e) => { bool open = overlayParts.Visibility != Visibility.Visible; overlayParts.Visibility = open ? Visibility.Visible : Visibility.Collapsed; partsBtn.Content = open ? "Close" : "Choose…"; };
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
+            var keepDl = (CheckBox)d.FindName("KeepDl"); keepDl.IsChecked = KeptDownloads.On; keepDl.Click += (s, e) => Lab.Set("KeepDownloads", keepDl.IsChecked == true ? "1" : "0");
+            ((TextBlock)d.FindName("KeptState")).Text = KeptDownloads.Status();
+            ((Button)d.FindName("KeptOpen")).Click += (s, e) => { Directory.CreateDirectory(KeptDownloads.Folder); Os.Desktop.OpenFolder(KeptDownloads.Folder); };
             ((Button)d.FindName("Upd")).Click += (s, e) => CheckUpdate((Button)s, d);
-            var advMode = (CheckBox)d.FindName("AdvMode"); advMode.IsChecked = AdvancedMode;
+            // The Benchmark page: starts small (NewStart=1), full, or advanced. (advanced mode shows everything anyway, so NewStart stays as it was)
+            var small = (RadioButton)d.FindName("StartSmall"); var full = (RadioButton)d.FindName("ShowAll"); var advMode = (RadioButton)d.FindName("AdvMode");
+            (AdvancedMode ? advMode : Lab.Get("NewStart", "0") == "1" ? small : full).IsChecked = true;
+            Action<bool, string> benchPage = (advanced, newStart) => { if (advanced != AdvancedMode) SetAdvanced(advanced); if (newStart != null) Lab.Set("NewStart", newStart); benchSig = null; SafeRefresh(); };
+            small.Click += (s, e) => benchPage(false, "1"); full.Click += (s, e) => benchPage(false, "0"); advMode.Click += (s, e) => benchPage(true, null);
             var reports = (CheckBox)d.FindName("Reports"); reports.IsChecked = BugReport.On;
             var share = (CheckBox)d.FindName("Share"); share.IsChecked = Community.On;
             var statsBox = (CheckBox)d.FindName("StatsBox"); statsBox.IsChecked = Stats.On;
+            if (Report.Preview) foreach (var box in new[] { share, statsBox }) { box.IsEnabled = false; box.ToolTip = "Off in a preview."; ToolTipService.SetShowOnDisabled(box, true); }
             statsBox.Click += (s, e) => { Lab.SetMany(new Dictionary<string, string> { ["ShareStats"] = statsBox.IsChecked == true ? "1" : "0", ["StatsAsked"] = "1" }); if (statsBox.IsChecked == true) System.Threading.Tasks.Task.Run(() => Stats.SendPending()); };
-            share.Click += (s, e) => { Lab.Set("ShareResults", share.IsChecked == true ? "1" : "0"); if (share.IsChecked == true) System.Threading.Tasks.Task.Run(() => Community.SendPending()); };
+            share.Click += (s, e) => { Community.Answer(share.IsChecked == true); System.Threading.Tasks.Task.Run(() => { try { Community.FollowAnswer(); } catch (Exception ex) { Diagnostics.Log("the answer about sharing", ex); } }); };
             reports.Click += (s, e) =>
             {
-                // (the first time, and once more for a yes from before 3.1.0: what a report holds, before anything is sent)
-                if (reports.IsChecked == true && Lab.Get("ReportsFull", "0") != "1")
+                // (the first time, and once more for a yes from before 4.0: what a report holds, before anything is sent)
+                if (reports.IsChecked == true && (Lab.Get("ReportsFull", "0") != "1" || Lab.Get("ReportsMore", "0") != "1"))
                 {
-                    if (!Box("A report holds the build and its version, the setting and what the game's log says about it, and your graphics card, driver, processor, memory and " + Os.Name + " version.\n\nA crash report also holds the crash record, the settings the game was started with and the last 60 lines of the game's log. Reports are public, on the Test Lab's GitHub page.\n\nNever your name or your PC's name, your folders, saves or pictures. See reports shows every one.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
-                    Lab.SetMany(new Dictionary<string, string> { ["ReportsExplained"] = "1", ["ReportsFull"] = "1", ["ReportsFullAsked"] = "1" });
+                    if (!Box("A report holds the build and its version, the setting and what the game's log says about it, and your graphics card, driver, processor, memory and " + Os.Name + " version.\n\nA crash report also holds the crash record, the settings the game was started with and the last 60 lines of the game's log. It says how far the game got, its first errors, its last 30 seconds (memory, card, fps), what changed since it last worked, your free space and kind of drive, and which known overlays are open (such as Discord). Reports are public, on the Test Lab's GitHub page.\n\nNever your name or your PC's name, your folders, saves or pictures. \"See all\u2026\" there shows every one.", "Send bug reports", "Turn on", false, d)) { reports.IsChecked = false; return; }
+                    Lab.SetMany(new Dictionary<string, string> { ["ReportsExplained"] = "1", ["ReportsFull"] = "1", ["ReportsFullAsked"] = "1", ["ReportsMore"] = "1", ["ReportsMoreAsked"] = "1" });
                 }
                 Lab.SetMany(new Dictionary<string, string> { ["SendBugReports"] = reports.IsChecked == true ? "1" : "0", ["ReportsAsked"] = "1" });   // (an answer in Settings counts: the first-start question is not asked)
                 if (reports.IsChecked == true) System.Threading.Tasks.Task.Run(() => BugReport.SendPending());
@@ -331,131 +304,94 @@ namespace Ltl
             ((Button)d.FindName("ReportsWrite")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(BugForm));
             int waits = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox, "*.json").Length : 0;
             ((TextBlock)d.FindName("ReportsState")).Text = (waits > 0 ? $"{waits} waiting · " : "") + $"{BugReport.SentToday()} automatic sent today";
-            advMode.Click += (s, e) =>
-            {
-                                Lab.Set("Advanced", advMode.IsChecked == true ? "1" : "0"); SafeRefresh();
-            };
             // (After the click is over: a window opened inside the button's own click handler did not take mouse clicks.)
             // Tools in every run (ToolOn.<id>): saved at once, so the Tools window and agents' set_tool agree with it.
-            var useTools = (WrapPanel)d.FindName("UseTools");
+            var useTools = (Panel)d.FindName("UseTools"); var wprRow = (FrameworkElement)d.FindName("WprRow");
+            // (WPR's own choice only while it is on. The recorder on Linux has one kind: threads, code and files together)
+            Action showWpr = () => wprRow.Visibility = Os.Name != "Linux" && RunTools.On("wpr") ? Visibility.Visible : Visibility.Collapsed;
             Action fillTools = () =>
             {
                 useTools.Children.Clear();
-                foreach (var id in RunTools.Usable.Where(x => RunTools.Offered(x) || RunTools.On(x)))
+                foreach (var id in RunTools.Usable.Where(x => !RunTools.IsTimer(x) && (RunTools.Offered(x) || RunTools.On(x))))   // (the timer is always on: nothing to choose)
                 {
                     var t = Tools.Get(id); bool h = t.Here || RunTools.ReadsItself(id);
-                    var cb = new CheckBox { Content = id == "presentmon" ? "PresentMon" : id == "wpr" ? RunTools.Recorder : id == "rgp" ? "Radeon GPU Profiler" : RunTools.ReadsItself(id) ? "Card readings" : t.Name, IsChecked = RunTools.On(id), IsEnabled = !RunTools.IsTimer(id) && (h || RunTools.On(id)), Margin = new Thickness(0, 0, 18, 4),
-                        ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (h || RunTools.IsTimer(id) ? "" : " Not on this PC: All tools > Get it.") };
-                    ToolTipService.SetShowOnDisabled(cb, true);
-                    cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); };
+                    var words = new StackPanel { Orientation = Orientation.Horizontal };
+                    words.Children.Add(new TextBlock { Text = id == "nvidia-smi" ? "Read the graphics card in every run" : id == "wpr" ? $"Record every run with {(Os.Name == "Linux" ? "the Lab's recorder" : RunTools.Recorder)}" : $"Use {t.Name} in every run", Style = (Style)d.FindResource("Says") });
+                    var mark = new TextBlock { Style = why, ToolTip = t.Name + ": " + RunTools.InRuns(id) + "." + (RunTools.IsCapture(id) ? " " + RunTools.CostLine : "") + (h ? "" : " Not on this PC: All tools > Get it.") }; words.Children.Add(mark); Explains(mark);
+                    var cb = new CheckBox { Content = words, Tag = id, IsChecked = RunTools.On(id), IsEnabled = h || RunTools.On(id), Style = (Style)d.FindResource("SwitchLine"), MinHeight = 42 };
+                    cb.Click += (s2, e2) => { RunTools.Set(id, cb.IsChecked == true); if (RunTools.IsCapture(id)) ShowBoard(RunTools.GlobalSet()); showWpr(); };
                     useTools.Children.Add(cb);
                 }
+                showWpr();
             };
             fillTools();
-            // WPR's profiles (WprProfiles): what its trace records. (The recorder on Linux has one kind: threads, code and files together.)
-            var wprSeg = (StackPanel)d.FindName("WprSeg"); if (Os.Name == "Linux") ((StackPanel)d.FindName("WprRow")).Visibility = Visibility.Collapsed;
+            // WPR's profiles (WprProfiles): what its trace records.
+            var wprSeg = (StackPanel)d.FindName("WprSeg");
             foreach (var o in new[] { Tuple.Create("CPU + memory", "CPU,VirtualAllocation"), Tuple.Create("CPU", "CPU"), Tuple.Create("Memory", "VirtualAllocation"), Tuple.Create("GPU", "GPU"), Tuple.Create("Disk", "DiskIO,FileIO") })
             {
                 var rb = new RadioButton { Content = o.Item1, GroupName = "WprSeg", IsChecked = RunTools.WprProfiles == o.Item2, ToolTip = "WPR profiles: " + o.Item2 };
                 rb.Checked += (s2, e2) => Lab.Set("WprProfiles", o.Item2); wprSeg.Children.Add(rb);
             }
             ((Button)d.FindName("ToolsBtn")).Click += (s, e) => d.Dispatcher.BeginInvoke(new Action(() => { ToolsDialog(d); fillTools(); }));
-            var game = (TextBox)d.FindName("Game"); game.Text = Lab.GameDir;
+            var game = (TextBlock)d.FindName("Game"); game.Text = Lab.GameDir;
             var runs = (Panel)d.FindName("Runs"); SegSet(runs, Lab.GetInt("DefaultRuns", 1, 1, 5) - 1);
             var rounds = (Panel)d.FindName("Rounds"); SegSet(rounds, Lab.GetInt("AbRounds", 3, 2, 5) - 2);
             var warm = (CheckBox)d.FindName("Warm"); warm.IsChecked = Lab.Get("WarmUp", "1") != "0";
             var busy = (CheckBox)d.FindName("Busy"); busy.IsChecked = Lab.Get("BusyCheck", "1") != "0";
-            var timed = (Panel)d.FindName("Timed");
-            var durations = new List<int> { 20, 44, 60, 90 };
-            int seconds = Lab.GetInt("TimedSeconds", 20, 10, 180);
-            if (!durations.Contains(seconds))
-            {
-                durations.Add(seconds);
-                timed.Children.Add(new RadioButton { GroupName = "Timed", Content = seconds + " s" });
-            }
-            SegSet(timed, durations.IndexOf(seconds));
             var flash = (CheckBox)d.FindName("Flash"); flash.IsChecked = Lab.Get("DoneFlash", "1") != "0"; var sound = (CheckBox)d.FindName("Sound"); sound.IsChecked = Lab.Get("DoneSound", "0") == "1";
-            ((TextBlock)d.FindName("Ver")).Text = "Leonida Test Lab " + Report.Version + " · github.com/" + Updates.Repo;
+            var away = (CheckBox)d.FindName("Away"); if (!Away.Offered) away.Visibility = Visibility.Collapsed; away.IsChecked = Away.On; away.Click += (s, e) => { Away.Turn(away.IsChecked == true); SafeRefresh(); };
+            ((TextBlock)d.FindName("Ver")).Text = "Version " + Report.Version;
             ((Button)d.FindName("Change")).Click += (s, e) =>
             {
                 var p = FolderPick.Ask(d, "Pick your GTA VI game folder (the one with game_scarlett_master.exe in it)", Lab.GameDir); if (p == null) return;
-                if (!Lab.GameOk(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.GameOk) ?? p; } catch { } }
+                if (!Lab.GameOk(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.GameOk) ?? p; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                 if (!Lab.GameOk(p)) { Box("There is no game_scarlett_master.exe in that folder. Pick the folder that has it.", "Game folder"); return; }
                 Lab.SetGameDir(p); game.Text = Lab.GameDir;
             };
             // (shown only when a PS5 build pack is on this PC: someone who runs VIctory forks never sees it)
-            if (!Engine.All.Any(en => en.Ps5) && Lab.Ps5Dir == "") { ((FrameworkElement)d.FindName("Ps5Lbl")).Visibility = Visibility.Collapsed; ((FrameworkElement)d.FindName("Ps5Row")).Visibility = Visibility.Collapsed; }
-            var gamePs5 = (TextBox)d.FindName("GamePs5"); gamePs5.Text = Lab.Ps5Dir == "" ? "Not set" : Lab.Ps5Dir;
+            if (!Engine.All.Any(en => en.Ps5) && Lab.Ps5Dir == "") ((FrameworkElement)d.FindName("Ps5Row")).Visibility = Visibility.Collapsed;
+            var gamePs5 = (TextBlock)d.FindName("GamePs5"); gamePs5.Text = Lab.Ps5Dir == "" ? "Not set" : Lab.Ps5Dir;
             ((Button)d.FindName("ChangePs5")).Click += (s, e) =>
             {
                 var p = FolderPick.Ask(d, "Pick your PS5 GTA VI folder (the one with eboot.bin in it)", Lab.Ps5Dir == "" ? null : Lab.Ps5Dir); if (p == null) return;
-                if (!Lab.Ps5Ok(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.Ps5Ok) ?? p; } catch { } }
+                if (!Lab.Ps5Ok(p)) { try { p = Directory.GetDirectories(p).FirstOrDefault(Lab.Ps5Ok) ?? p; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                 if (!Lab.Ps5Ok(p)) { Box("There is no eboot.bin in that folder. Pick the folder of your PS5 copy that has it (an unpacked dump, not a .pkg file).", "PS5 game folder"); return; }
                 Lab.SetPs5Dir(p); gamePs5.Text = Lab.Ps5Dir;
             };
             ((Button)d.FindName("Folder")).Click += (s, e) => Os.Desktop.OpenFolder(Lab.Root);
-            ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch { } };
-            Action save = () =>
-            {
-                Lab.SetMany(new Dictionary<string, string>
+            ((Button)d.FindName("Ai")).Click += (s, e) => { try { Clipboard.SetText(AgentJson()); ((Button)s).Content = "Copied"; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } };
+            Func<Dictionary<string, string>> chosen = () => new Dictionary<string, string>
                 {
                     ["DefaultRuns"] = (SegIndex(runs) + 1).ToString(),
                     ["AbRounds"] = (SegIndex(rounds) + 2).ToString(),
-                    ["TimedSeconds"] = durations[Math.Max(0, SegIndex(timed))].ToString(),
                     ["WarmUp"] = warm.IsChecked == true ? "1" : "0",
                     ["BusyCheck"] = busy.IsChecked == true ? "1" : "0",
                     ["Compile"] = compBox.IsChecked == true ? "1" : "0",
-                    ["SkipIntros"] = intro.IsChecked == true ? "1" : "0",
+                    [StraightIn.Setting] = intro.IsChecked == true ? "1" : "0",
                     ["MinPlay"] = minPlay.IsChecked == true ? "1" : "0",
                     ["RestorePlay"] = restPlay.IsChecked == true ? "1" : "0",
                     ["Overlay"] = new[] { "off", "small", "detailed" }[Math.Max(0, SegIndex(overlaySeg))],
                     ["BenchOverlay"] = new[] { "off", "small", "detailed" }[Math.Max(0, SegIndex(benchOverlaySeg))],
                     ["OverlayHide"] = string.Join(",", overlayParts.Children.OfType<CheckBox>().Where(x => x.IsChecked != true).Select(x => (string)x.Tag)),
-                    ["OverlayKey"] = OverlayKey.Parse(overlayKey.Text, out _, out _) ? overlayKey.Text.Trim() : "~",
+                    ["OverlayKey"] = OverlayKey.Parse(overlayKey.Text, out _, out _) ? overlayKey.Text.Trim() : OverlayKey.InUse(),   // (one that can't be read: the key stays)
                     ["DoneFlash"] = flash.IsChecked == true ? "1" : "0",
                     ["DoneSound"] = sound.IsChecked == true ? "1" : "0"
-                });
+                };
+            // (each choice is saved as it is made, and only what was changed here: all of them were written at closing, so whatever an AI
+            //  agent or another of the Lab's windows had set in the meantime was put back to what this window opened with)
+            var saved = chosen();
+            Action save = () =>
+            {
+                var now = chosen(); var changed = now.Where(x => saved[x.Key] != x.Value).ToDictionary(x => x.Key, x => x.Value); if (changed.Count == 0) return;
+                Lab.SetMany(changed); saved = now;
             };
+            d.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, e) => save()));
             ((Button)d.FindName("DlgClose")).Click += (s, e) => d.Close();
-            ((Button)d.FindName("Done")).Click += (s, e) => d.Close();
             d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); };
             d.Closing += (s, e) => save();
+            if (check != null) { d.Show(); try { check(d); } finally { d.Close(); } return; }
             if (shareQuiet) { d.Show(); d.Close(); return; }
-            d.ShowDialog();
-        }
-
-        // The settings a setup ran with (its last run).
-        // What differs (Setups.BuildDiffs), as the table's rows.
-        static List<DiffRow> BuildDiffs(BoardRow a, BoardRow b, out string note) => Setups.BuildDiffs(a, b, out note).Select(d => d.Head
-            ? new DiffRow { Name = d.Name, Sub = d.Sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed }
-            : new DiffRow { Name = d.Name, A = d.A, B = d.B, Diff = d.Diff, DiffColor = Brush(d.Colour) }).ToList();
-        string diffsFor;
-        void FillDiffs()
-        {
-            var a = cmp[0]; var b = cmp[1];
-            string key = (a?.Mode + a?.Labels) + ">" + (b?.Mode + b?.Labels) + ">" + a?.Note + b?.Note; if (key == diffsFor) return; diffsFor = key;
-            var rows = new List<DiffRow>(); string note;
-            Action<string, string> head = (t, sub) => rows.Add(new DiffRow { Name = t, Sub = sub, HeadVis = Visibility.Visible, RowVis = Visibility.Collapsed });
-            Action<string, string, string, string, string> line = (n, va, vb, diff, col) => rows.Add(new DiffRow { Name = n, A = va, B = vb, Diff = diff ?? "", DiffColor = Brush(col ?? "#A39AB3") });
-            Func<Dictionary<string, string>, string, string> val = (s, k) => s.TryGetValue(k, out var v) && v != "" ? v : "not set";
-            TB("SetHeadA").Text = a != null ? "A · " + Shown(a.Key) : ""; TB("SetHeadB").Text = b != null ? "B · " + Shown(b.Key) : "";
-            if (a != null && b != null)
-            {
-                win.Cursor = Cursors.Wait;
-                try { rows = BuildDiffs(a, b, out note); }
-                catch (Exception ex) { note = "Could not read everything: " + ex.Message; }
-                finally { win.Cursor = null; }
-            }
-            else if (a != null || b != null)
-            {
-                var one = a ?? b; var so = Setups.SettingsOf(one);
-                head($"EVERYTHING {one.Key.ToUpperInvariant()} RAN WITH: {so.Count(k => k.Value != "")} SETTINGS", "From its launcher and from the test. What is not listed runs at the build's own default.");
-                foreach (var k in so.Keys.OrderBy(k => k)) if (val(so, k) != "not set") line(k, a != null ? val(so, k) : "", b != null ? val(so, k) : "", null, null);
-                note = "Mark a second build to see everything that differs between the two.";
-            }
-            else note = "Mark two builds on a leaderboard to see everything that differs between them: the builds, the settings, every result, the frame times and the game's warnings.";
-            TB("SetNote").Text = note; ui["SetHead"].Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            E<ItemsControl>("SetTable").ItemsSource = rows;
+            d.ShowDialog(); TourIfWaiting();
         }
     }
 }

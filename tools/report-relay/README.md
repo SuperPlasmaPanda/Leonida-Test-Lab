@@ -24,17 +24,25 @@ puts a "Known bug" tag on that build's Play card.
 
 **To put the 3.0 relay online: `sh put-online.sh` in this folder** (after `npx wrangler login` once). It runs the tests, adds the tables and columns the database does not have yet, and deploys. The new relay needs them: without them it stores no result.
 
-Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch. Made 21 Dec 2026 on the Linux side copy (`~/ltl-3.0`) and tested with `node test.mjs`; **not deployed**. To put it online (the owner's step): copy `results.js`, `stats.js`, `schema.sql`, `test.mjs` and `migrate-3.0-system.sql` into the deploy folder above, run the migration once (`npx wrangler d1 execute ltl-results --remote --file=migrate-3.0-system.sql`), then deploy the worker and the site.
+Every result and stats event says its system (`system`: `windows` or `linux`; none from a Lab before 3.0 means Windows). Linux and Windows results are never on one board: `system` is part of a setup's key (`results.js` SETUP), and the website has a Windows / Linux switch.
 
 ## Community results
 
 The same worker also holds the community board (design: `docs/superpowers/specs/2026-12-20-community-board-design.md`):
 
 - `POST /results`: one fair, uncapped timed run shared by a Lab with **Share my benchmark results** on (`src/Ltl.Core/Community.cs`).
-  Checked by `results.js` (`validateResult`: only known fields, real-looking numbers), at most 60 a day per address,
+  Checked by `results.js` (`validateResult`: only known fields, real-looking numbers), at most 300 a day per address,
   stored in the D1 database `ltl-results` (table: `schema.sql`). The Lab's random id is stored only as a salted hash.
-- `GET /board`: one row per PC and setup (that PC's median), public, cached 5 minutes. The website (`site/`) and the
-  Lab's COMMUNITY tab both read it and show the middle of the PCs (`groupBoard`).
+- `GET /board?systems=all&groups=1`: the leaderboard as it is shown (`board.js`, the one place that works it out: which runs make a row,
+  the average of every run in it, the rounding, what is newest), and the PC rows with their runs behind it. Public, cached 5 minutes.
+  The website (`site/`) and the Lab's COMMUNITY tab show it as it is. `fixtures/board.json` is a made-up board all three are checked against.
+- `GET /board?systems=all` (and plain `/board`, the Windows rows alone): one row per PC and setup, that PC's median. For a Lab up to 3.0.2
+  and an older website, which average the runs themselves: they get what they always got.
+
+Put the relay online first, then the website, then the Lab. A relay from before 3.2 refuses the benchmark ("unknown test"), and the Lab never
+sends a refused result again; a locked deck spin it takes, but stores as one of the older version, for good. (Older Labs and an older website
+work with the new relay.) A new website that gets no `groups` from an older relay works the rows out itself, as before (`WorkOut` in Community.cs, `group` in the website: both can go once the new relay is online for good), and an old one never asks for them.
+A deck spin's length is part of its setup here (20 s and 44 s are never averaged together); an old Lab or website still puts them in one row.
 
 Set up once: `npx wrangler d1 execute ltl-results --remote --file=schema.sql`, then `npx wrangler deploy`.
 
@@ -42,7 +50,7 @@ Set up once: `npx wrangler d1 execute ltl-results --remote --file=schema.sql`, t
 
 To deploy it once (the owner):
 
-1. Make the labels on the repository: `auto-report`, `build-bug`, `kind-settings`, `kind-crash`, `kind-lab-error`.
+1. Make the labels on the repository: `auto-report`, `build-bug`, `kind-settings`, `kind-crash`, `kind-lab-error`, `user-bug`, `user-request`.
 2. Make a fine-grained GitHub token: only this repository, permission **Issues: read and write**, nothing else.
 3. In this folder:
 
@@ -50,7 +58,12 @@ To deploy it once (the owner):
        npx wrangler kv namespace create REPORTS_KV      (put the id it prints into wrangler.toml)
        npx wrangler secret put GITHUB_TOKEN             (paste the token)
        npx wrangler secret put SALT                     (any long random text)
+       npx wrangler secret put ADMIN_KEY                (any long random text, 16 letters or more: only for the /hide link below)
        npx wrangler deploy
+
+   To take a PC off the board, open `<relay>/hide?pc=<its 8-letter code>&key=<ADMIN_KEY>` (`/unhide` puts it back). The key is in that
+   address, and so in the browser's history: never share the link. Hide PCs one at a time, a minute apart: the list is kept in KV, which can
+   hand out the list from before the last change for up to a minute, and that change is then lost.
 
 4. Put the address it prints into the Lab's `Settings.txt` as `ReportRelay=https://ltl-report-relay.<you>.workers.dev`
    (or ship it as the default in a release).

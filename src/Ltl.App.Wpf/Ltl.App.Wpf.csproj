@@ -6,8 +6,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- (no code of others through the person's settings, DOTNET_STARTUP_HOOKS: the same program is the helper with administrator rights) -->
+    <StartupHookSupport>false</StartupHookSupport>
     <PublishDir>..\bin\Lab\</PublishDir>
     <OutputType>WinExe</OutputType>
     <StartupObject>Ltl.Program</StartupObject>
@@ -25,16 +26,23 @@
     <Description>Leonida Test Lab: benchmarks, profiles and launches VIctory builds</Description>
     <!-- a test copy (dotnet publish -c Release -p:TestCopy=true) says "LTL TEST COPY" in its title bar; build.cmd never sets it -->
     <DefineConstants Condition="'$(TestCopy)'=='true'">$(DefineConstants);TESTCOPY</DefineConstants>
+    <!-- a preview (-p:Preview=true) is a test copy that says "4.0 PREVIEW" and shares nothing -->
+    <DefineConstants Condition="'$(Preview)'=='true'">$(DefineConstants);TESTCOPY;PREVIEW</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Ui\*.xaml" LogicalName="Ltl.%(Filename)%(Extension)" />
     <EmbeddedResource Include="ltl.ico" LogicalName="Ltl.ltl.ico" />
+    <!-- a video of 8 KB whose 90 pictures say their number, for the check that Windows reads videos right (WindowsChecks.cs) -->
+    <EmbeddedResource Condition="'$(Checks)' != 'false'" Include="..\..\tests\recordings\numbered.mp4" LogicalName="Ltl.numbered.mp4" />
     <!-- the Lab's letters and icons, the same files as on Linux (LabFont.cs), and their licences, which go with the program -->
     <Resource Include="..\Ltl.App.Avalonia\Fonts\LtlSans-*.ttf" Link="Fonts\%(Filename)%(Extension)" />
     <None Include="..\Ltl.App.Avalonia\Fonts\Selawik-LICENSE.txt" Link="font-licenses\Selawik-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Resource Include="..\Ltl.App.Avalonia\Fonts\LtlIcons.ttf" Link="Fonts\LtlIcons.ttf" />
     <None Include="..\Ltl.App.Avalonia\Fonts\FluentIcons-LICENSE.txt" Link="font-licenses\FluentIcons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <ProjectReference Include="..\Ltl.Platform.Windows\Ltl.Platform.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Checks)' == 'false'">
+    <Compile Remove="Ui\SelfTest.cs;Ui\WindowChecks.cs;Ui\FirstTestChecks.cs;WindowsChecks.cs;WindowsLook.cs" />
   </ItemGroup>
   <!-- The fonts above are packed into the program only when a file among them is newer than the last pack: a font added to this
        list with an older date was left out without a word, and every text fell back to Segoe UI (22 Dec 2026). So the list
@@ -46,4 +54,5 @@
     <Delete Files="$(IntermediateOutputPath)$(AssemblyName).g.resources" />
     <Touch Files="$(IntermediateOutputPath)ltl-resources.done" AlwaysCreate="true" />
   </Target>
+  <Import Project="../NativeParts.targets" />
 </Project>

@@ -84,7 +84,7 @@ leaves it out), nearer to the game than the frame timer, so that it never times 
 
 | Reading | How it is told here | On Windows |
 |---|---|---|
-| draws WxH, N targets and depth | a time stamp in the game's command buffer where what is drawn into changes (render passes and dynamic rendering); only while the Lab reads in detail, on one frame in four | the same, in D3D12 command lists |
+| draws WxH, N targets and depth | a time stamp in the game's command buffer where what is drawn into changes (render passes and dynamic rendering); only while the Lab reads in detail, on one frame in four | the same, in D3D12 command lists, on one frame in eight |
 | compute, copies, ray tracing | the same stamps where the kind of work changes; compute is named after the draws it follows | the same |
 | shaders built, memory made, waits, submit, present, stutters | counted and timed at the Vulkan calls | at the D3D12 and DXGI calls |
 | video memory by kind | what is bound to the game's memory: textures, render targets, ray tracing structures, buffers | committed and placed resources |

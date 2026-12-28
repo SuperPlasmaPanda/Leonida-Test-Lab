@@ -14,7 +14,7 @@ namespace Ltl
         public int Bus = -1, Slot, Function, VendorId, DeviceId;
         public string Vendor = "other", Name = "", Driver = "", DriverShown = "", Pnp = "";
         public double VramMb;
-        public bool Software;
+        public bool Software, Integrated;   // (Integrated: graphics inside the processor, as far as its driver tells)
         public string BusId => Bus < 0 ? "" : $"00000000:{Bus:X2}:{Slot:X2}.{Function:X}";   // (nvidia-smi's --id: domain, bus, device, function)
         public override string ToString() => Name;
     }
@@ -28,6 +28,9 @@ namespace Ltl
 
     public static class CardFacts
     {
+        // Whose power a reading is, in words (Card reading's PowerKind). Only the same kind is compared.
+        public static string PowerOf(string kind) => kind == "chip" ? "the graphics chip's power, not the whole card's: it reads lower than a whole card would"
+            : kind == "processor" ? "the whole processor's power: its graphics and its CPU part are measured together" : "the whole card's power";
         // The columns of <run>-gpu.csv, as nvidia-smi names them (with its units), then the ones only other makers give.
         public const string Columns = "timestamp, power.draw [W], power.limit [W], temperature.gpu, clocks.current.graphics [MHz], clocks.current.memory [MHz], utilization.gpu [%], utilization.memory [%], memory.used [MiB], memory.total [MiB], fan.speed [%], pstate, clocks_event_reasons.active, temperature.hotspot, temperature.memory, fan.rpm, power.share [%], voltage [V], power.kind, card";
         public static string Row(DateTime t, CardReading r, Card c)

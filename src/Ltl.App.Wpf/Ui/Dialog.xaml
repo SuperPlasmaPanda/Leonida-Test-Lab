@@ -40,6 +40,44 @@
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <!-- Settings.xaml: a page's name on the left; a line of a page (its words left, its control right, a hairline under it); such a line that is
+         an on/off switch as a whole; the mark whose tooltip explains a line -->
+    <Style x:Key="PageTab" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#B5ACC4"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="s" Background="Transparent" CornerRadius="7" Padding="12,8"><ContentPresenter/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="s" Property="Background" Value="#241E2E"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="s" Property="Background" Value="#2A2433"/><Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Line" TargetType="Border"><Setter Property="BorderBrush" Value="#2A2533"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="MinHeight" Value="50"/></Style>
+    <Style x:Key="SwitchLine" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="50"/>
+      <Setter Property="BorderBrush" Value="#2A2533"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Border Background="Transparent" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <ContentPresenter VerticalAlignment="Center"/>
+              <Grid Grid.Column="1" Width="36" Height="20" Margin="12,0,0,0" VerticalAlignment="Center">
+                <Border x:Name="track" CornerRadius="10" Background="#120F18" BorderBrush="#4A4058" BorderThickness="1"/>
+                <Ellipse x:Name="knob" Width="12" Height="12" Fill="#A39AB3" HorizontalAlignment="Left" Margin="4,0,4,0"/>
+              </Grid>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="#6A5E7C"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#FFA45C"/><Setter TargetName="track" Property="BorderBrush" Value="#FFA45C"/><Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="knob" Property="Fill" Value="#120F18"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Says" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style x:Key="Under" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="#A39AB3"/><Setter Property="Margin" Value="0,1,0,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+    <Style x:Key="Why" TargetType="TextBlock"><Setter Property="Text" Value="&#xE9CE;"/><Setter Property="FontFamily" Value="{ICONS}"/><Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="#877D98"/><Setter Property="Padding" Value="7,4"/><Setter Property="Cursor" Value="Help"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
   </Window.Resources>
   <DockPanel>
     <Grid DockPanel.Dock="Top" Height="44" Background="#17131F">
@@ -49,6 +87,10 @@
           <TextBlock Text="LTL" FontSize="9.5" FontWeight="Black" Foreground="#17131F" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <TextBlock x:Name="DlgTitle" Text="{TITLE}" FontSize="14" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
       </StackPanel>
+      <!-- (only in windows that change size) -->
+      <Button x:Name="DlgMax" Visibility="Collapsed" HorizontalAlignment="Right" Width="44" Margin="0,0,44,0" WindowChrome.IsHitTestVisibleInChrome="True" Cursor="Hand" Foreground="#C4BBD1" Content="&#xE922;" ToolTip="Maximize">
+        <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" Background="Transparent"><TextBlock Text="{TemplateBinding Content}" FontFamily="{ICONS}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/></Border>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2A2433"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>
       <Button x:Name="DlgClose" HorizontalAlignment="Right" Width="44" WindowChrome.IsHitTestVisibleInChrome="True" Cursor="Hand" Foreground="#C4BBD1">
         <Button.Template><ControlTemplate TargetType="Button"><Border x:Name="b" Background="Transparent"><TextBlock Text="&#xE8BB;" FontFamily="{ICONS}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/></Border>
           <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#C42B1C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template></Button>

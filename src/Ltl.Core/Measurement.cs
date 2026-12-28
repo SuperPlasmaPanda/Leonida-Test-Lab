@@ -12,7 +12,8 @@ namespace Ltl
         public string Trigger = "untimed";
         public int Seconds;
         public string RouteHash, ScriptHash;
-        public bool Press;
+        public string Blur;   // (motion blur "off" or "on" in it; null: not known, as before 3.2. TestBlur.cs)
+        public bool Press, Locked;   // (Locked: everything in it was the same as in every other run, LockedTest.cs)
 
         static string Hash(string path, string workDir)
         {
@@ -40,10 +41,11 @@ namespace Ltl
 
         // A camera flight's kind since its timing waits for the game's picture (Lab 3.0.1). Flights before it (v1) were timed
         // through a black screen and read too high: never compared with these.
-        internal const string Flight = "v2";
+        internal const string Flight = "v2", LockedKind = "v3";
+        internal static bool Sound(string key) => key != null && (key.StartsWith(Flight + "/") || key.StartsWith(LockedKind + "/"));
 
         internal string Key => Trigger == "untimed" || RouteHash == "unknown" || ScriptHash.Contains("unknown")
-            ? null : $"{(string.IsNullOrEmpty(RouteHash) ? "v1" : Flight)}/{Trigger}/{Seconds}/{RouteHash}/{ScriptHash}/{(Press ? 1 : 0)}";
+            ? null : $"{(Locked ? LockedKind : string.IsNullOrEmpty(RouteHash) ? "v1" : Flight)}/{Trigger}/{Seconds}/{RouteHash}/{ScriptHash}/{(Press ? 1 : 0)}{(Blur == null ? "" : "/blur-" + Blur)}";
 
         internal Dictionary<string, object> Describe() => new Dictionary<string, object>
         {
@@ -58,13 +60,17 @@ namespace Ltl
             {
                 try
                 {
-                    var measurement = Json.At(Json.Parse(File.ReadAllText(path)), "measurement");
+                    var text = U.Read(path); if (text == "") return null;   // (there, but it cannot be read)
+                    var measurement = Json.At(Json.Parse(text), "measurement");
                     if (measurement != null) return Json.S(measurement, "key");
                 }
                 catch (Exception) { return null; }
             }
             return Legacy(U.Lines(Lab.R(label + "-switches.txt")));
         }
+
+        // The same, from its report as already read.
+        internal static string Of(object report, string label) => Json.At(report, "measurement") is { } m ? Json.S(m, "key") : Legacy(U.Lines(Lab.R(label + "-switches.txt")));
 
         internal static string RouteBoard(string label, string tools)
         {
@@ -77,9 +83,14 @@ namespace Ltl
             {
                 var digest = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key.ToUpperInvariant()));
                 var id = BitConverter.ToString(digest, 0, 8).Replace("-", "");
-                return "Route / " + name + " / " + (key.StartsWith(Flight + "/") ? "" : "legacy ") + id + (tools == "" ? "" : " / " + tools);
+                return "Route / " + name + " / " + (OlderVersion(key, name) ? "legacy " : "") + id + (tools == "" ? "" : " / " + tools);
             }
         }
+
+        // (the camera flight as it was before it was locked, on a system where it now is, is of the older version as well)
+        // (a benchmark whose cars differ every run is told apart on every system: MainUi.Differs)
+        // (and any flight whose motion blur is not known: it most likely had it, and today's have none)
+        static bool OlderVersion(string key, string route) => !Sound(key) || !key.Contains("/blur-") || (LockedTest.IsBenchmark(route) || Os.Name == "Windows" && route.Equals(LockedTest.Flight, StringComparison.OrdinalIgnoreCase)) && !key.StartsWith(LockedKind + "/");
 
         internal static string Legacy(string[] lines)
         {

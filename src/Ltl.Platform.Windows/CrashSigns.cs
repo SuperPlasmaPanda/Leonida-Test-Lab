@@ -58,7 +58,7 @@ namespace Ltl
                     }
                 }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             found.Reverse(); return found;
         }
 
@@ -76,7 +76,7 @@ namespace Ltl
         public static void Watch(int pid)
         {
             if (pid <= 0) return;
-            lock (watched) { if (watched.ContainsKey(pid)) return; try { var h = OpenProcess(0x00100000 | 0x1000, false, pid); if (h != IntPtr.Zero) watched[pid] = h; } catch { } }
+            lock (watched) { if (watched.ContainsKey(pid)) return; try { var h = OpenProcess(0x00100000 | 0x1000, false, pid); if (h != IntPtr.Zero) watched[pid] = h; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         }
         // null: not watched, or still running.
         public static int? ExitCode(int pid)

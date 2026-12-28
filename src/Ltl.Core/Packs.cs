@@ -21,6 +21,8 @@
 //     skip_if_exists <path>                 stop here when the file is already there
 //     read <file> <NAME> <regex>            {NAME} = the regex's first group in that file
 //     github_zip <owner/repo> <ref> <dir>   download that commit of a GitHub project into <dir>
+//     git_commit <address> <commit> <dir>   the same from any site, with Git: the whole name of the commit is needed, and Git checks
+//                                           that the files are that commit's, so a copy of a project that is gone will do
 //     git_apply <dir> <patch folder>        apply every *.patch there, in name order (git apply)
 //     copy_dir <from> <to> | copy_file <from> <to>
 //     cargo <dir> <arguments...>            compile with Rust
@@ -40,6 +42,13 @@ namespace Ltl
         static bool Inside(string folder) => folder != "" && !Path.IsPathRooted(folder) && !folder.Split('/', '\\').Contains("..");
         public static string Base => "https://raw.githubusercontent.com/" + Report.Repo + "/main/packs/";
         public static string Dir => Path.Combine(Lab.P("App"), "packs");
+        // A pack's text (or the list's: "index") as GitHub has it. A preview is ahead of GitHub, whose packs lack what its own version
+        // reads from them: it uses the ones it was built with.
+        internal static string Newest(string name)
+        {
+            if (Report.Preview) using (var s = typeof(Packs).Assembly.GetManifestResourceStream("Ltl.pack." + name + ".txt")) if (s != null) using (var r = new StreamReader(s)) return r.ReadToEnd();
+            return Net.Get(Base + name + ".txt");
+        }
 
         // anySystem: read a pack of the other system too (a Lab folder Windows and Linux share: Refresh)
         public static Engine Parse(string text, bool anySystem = false)
@@ -71,6 +80,7 @@ namespace Ltl
                     case "saves_into": if (Inside(v)) e.SavesInto = v; break;
                     case "storage_into": if (Inside(v)) e.StorageInto = v; break;
                     case "save": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*$")) e.Save = v; break;
+                    case "locked_tests": e.LockedTests = v == "1"; break;
                     case "keys": e.KeyMasks = v == "masks"; break;
                     case "flight": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*( [A-Z][A-Z0-9_]*=\S*)*$")) e.Flight = v; break;
                     case "test": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) tests.Add(v); break;
@@ -97,19 +107,25 @@ namespace Ltl
             if (e.Shown == "") e.Shown = e.Name;
             return e;
         }
+        // The pack files on this PC, each with when it was written.
+        public static string Stamp()
+        {
+            try { return !Directory.Exists(Dir) ? "" : string.Join(";", new DirectoryInfo(Dir).GetFiles("*.txt").Where(f => !f.Name.StartsWith("index") && f.Name != "refresh-stamp.txt").OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.Name + "|" + f.LastWriteTimeUtc.Ticks)); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return ""; }
+        }
         // The packs already on this PC.
         public static List<Engine> Installed()
         {
             var l = new List<Engine>();
-            try { if (Directory.Exists(Dir)) foreach (var f in Directory.GetFiles(Dir, "*.txt").OrderBy(x => x)) { if (Path.GetFileName(f).StartsWith("index")) continue; var e = Parse(File.ReadAllText(f)); if (e != null && l.All(x => x.Name != e.Name)) l.Add(e); } } catch { }
+            try { if (Directory.Exists(Dir)) foreach (var f in Directory.GetFiles(Dir, "*.txt").OrderBy(x => x)) { if (Path.GetFileName(f).StartsWith("index")) continue; var e = Parse(File.ReadAllText(f)); if (e != null && l.All(x => x.Name != e.Name)) l.Add(e); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return l;
         }
         // The list of every pack there is (name + how its builds are recognised), from GitHub; kept for a day.
         public static List<Engine> Index()
         {
             var l = new List<Engine>(); string text = null; var cache = Path.Combine(Dir, "index-cache.txt");
-            try { if (File.Exists(cache) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(cache)).TotalHours < 24) text = File.ReadAllText(cache); } catch { }
-            if (text == null) { try { text = Net.Get(Base + "index.txt"); Directory.CreateDirectory(Dir); File.WriteAllText(cache, text); } catch { try { if (File.Exists(cache)) text = File.ReadAllText(cache); } catch { } } }
+            try { if (File.Exists(cache) && !Report.Preview && (DateTime.UtcNow - File.GetLastWriteTimeUtc(cache)).TotalHours < 24) text = File.ReadAllText(cache); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            if (text == null) { try { text = Newest("index"); Directory.CreateDirectory(Dir); File.WriteAllText(cache, text); } catch { try { if (File.Exists(cache)) text = File.ReadAllText(cache); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } }
             foreach (var block in Regex.Split(text ?? "", @"(?m)^\s*---\s*$")) { var e = Parse(block); if (e != null) l.Add(e); }
             return l;
         }
@@ -127,10 +143,11 @@ namespace Ltl
             }
             return null;
         }
+        internal static Func<string, string> Download = Newest;   // (a check hands out its own pack)
         public static Engine Install(string name)
         {
             if (!Regex.IsMatch(name ?? "", "^[a-z0-9-]{2,24}$")) return null;
-            var text = Net.Get(Base + name + ".txt"); var e = Parse(text); if (e == null || e.Name != name) return null;
+            var text = Download(name); var e = Parse(text); if (e == null || e.Name != name) return null;
             Directory.CreateDirectory(Dir); Put(Dir, name, text);
             Engine.Reload(); Engine.WriteList(); return Engine.Named(name);
         }
@@ -141,14 +158,14 @@ namespace Ltl
         // kept in packs/old. A pack that was edited on this PC (its text no longer the one that came from GitHub: <name>.github)
         // is never replaced: the events say so at each check.
         static readonly object refreshing = new object();
-        public static void Refresh(Action<string> say, bool now = false) { if (Refresh(Dir, Approved, name => Net.Get(Base + name + ".txt"), say, now)) { Engine.Reload(); Engine.WriteList(); } }
+        public static void Refresh(Action<string> say, bool now = false) { if (Refresh(Dir, Approved, Newest, say, now || Report.Preview)) { Engine.Reload(); Engine.WriteList(); } }
         // (true: a pack was replaced)
         internal static bool Refresh(string dir, Func<string, bool> approved, Func<string, string> get, Action<string> say, bool now)
         {
             lock (refreshing)
             {
                 var stamp = Path.Combine(dir, "refresh-stamp.txt");
-                try { if (!now && File.Exists(stamp) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(stamp)).TotalHours < 6) return false; } catch { }
+                try { if (!now && File.Exists(stamp) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(stamp)).TotalHours < 6) return false; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (!Directory.Exists(dir)) return false;
                 bool changed = false;
                 foreach (var file in Directory.GetFiles(dir, "*.txt").OrderBy(x => x))
@@ -159,12 +176,14 @@ namespace Ltl
                     try { mine = File.ReadAllText(file); } catch { continue; }
                     var from = Path.Combine(dir, name + ".github");
                     var was = File.Exists(from) ? File.ReadAllText(from).Trim() : null;
-                    if (was != null && was != Hash(mine))
+                    // (GitHub's own text without its checksum: the Lab was closed between the two)
+                    bool already() { try { return Norm(get(name)) == Norm(mine); } catch (Exception skipped) { Diagnostics.Skipped(skipped); return false; } }
+                    if (was != null && was != Hash(mine) && !already())
                     { say($"build pack {name}: edited on this PC, so it is not replaced by GitHub's copy (delete {Words.Folder("packs\\")}{name}.github to let it be)"); continue; }
                     try { theirs = get(name); }
                     catch (System.Net.WebException e) when (e.Response == null) { say($"build packs: GitHub could not be reached, none was checked ({e.Message})"); break; }   // (no network: one line, not one a pack)
                     catch (Exception e) { say($"build pack {name}: GitHub's copy could not be read, the one on this PC stays ({e.Message})"); continue; }
-                    if (Norm(theirs) == Norm(mine)) { if (was == null) File.WriteAllText(from, Hash(mine)); continue; }
+                    if (Norm(theirs) == Norm(mine)) { if (was != Hash(mine)) File.WriteAllText(from, Hash(mine)); continue; }
                     var e2 = Parse(theirs, anySystem: true);
                     if (e2 == null || e2.Name != name) { say($"build pack {name}: GitHub's copy does not read as the {name} pack; the one on this PC stays"); continue; }
                     var old = Path.Combine(dir, "old"); Directory.CreateDirectory(old);
@@ -172,7 +191,7 @@ namespace Ltl
                     Put(dir, name, theirs); changed = true;
                     say($"build pack {name}: updated from GitHub ({Lines(mine, theirs)}); the one before is in {Words.Folder("packs\\old")}");
                 }
-                try { File.WriteAllText(stamp, DateTime.Now.ToString("s")); } catch { }
+                try { File.WriteAllText(stamp, DateTime.Now.ToString("s")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 return changed;
             }
         }
@@ -180,7 +199,7 @@ namespace Ltl
         static void Put(string dir, string name, string text)
         {
             var file = Path.Combine(dir, name + ".txt"); var tmp = file + ".new";
-            File.WriteAllText(tmp, text); File.Copy(tmp, file, true); File.Delete(tmp);
+            File.WriteAllText(tmp, text); File.Move(tmp, file, true);   // (whole or not at all, also on a full disk)
             File.WriteAllText(Path.Combine(dir, name + ".github"), Hash(text));
         }
         static string Norm(string t) => (t ?? "").Replace("\r", "").Trim();
@@ -196,16 +215,24 @@ namespace Ltl
         public static bool Approved(string name) => (", " + Lab.Get("PacksApproved", "") + ",").Replace(" ", "").Contains("," + name + ",");
         public static void Approve(string name) { if (!Approved(name)) Lab.Set("PacksApproved", (Lab.Get("PacksApproved", "") + "," + name).Trim(',')); }
 
+        static string OwnGit => Path.Combine(Lab.Tools, "MinGit", "cmd", "git.exe");
+        // The Git already on this PC, or null.
+        public static string GitHere()
+        {
+            if (Os.Name == "Linux") return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(d => d != "").Select(d => Path.Combine(d, "git")).FirstOrDefault(File.Exists);
+            var c = new List<string>();
+            foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) try { var t = d.Trim().Trim('"'); if (t != "") c.Add(Path.Combine(t, "git.exe")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            foreach (var v in new[] { "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)" }) { var p = Environment.GetEnvironmentVariable(v); if (!string.IsNullOrEmpty(p)) c.Add(Path.Combine(p, "Git", "cmd", "git.exe")); }
+            c.Add(OwnGit);
+            foreach (var f in c) { try { if (File.Exists(f)) return f; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+            return null;
+        }
         // Git: one already on this PC, else the small official one (MinGit) into Data\Tools.
         public static string Git(Action<string> progress)
         {
+            var here = GitHere(); if (here != null) return here;
             // (Linux: the system's own; every distribution has it, most have it installed)
-            if (Os.Name == "Linux") return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':').Where(d => d != "").Select(d => Path.Combine(d, "git")).FirstOrDefault(File.Exists) ?? throw new Exception("this build needs Git, and this PC has none: install the package \"git\"");
-            var c = new List<string>();
-            foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) try { var t = d.Trim().Trim('"'); if (t != "") c.Add(Path.Combine(t, "git.exe")); } catch { }
-            foreach (var v in new[] { "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)" }) { var p = Environment.GetEnvironmentVariable(v); if (!string.IsNullOrEmpty(p)) c.Add(Path.Combine(p, "Git", "cmd", "git.exe")); }
-            var mine = Path.Combine(Lab.Tools, "MinGit", "cmd", "git.exe"); c.Add(mine);
-            foreach (var f in c) { try { if (File.Exists(f)) return f; } catch { } }
+            if (Os.Name == "Linux") throw new Exception("this build needs Git, and this PC has none: install the package \"git\"");
             progress?.Invoke("Downloading Git (about 40 MB)");
             var rel = Json.Parse(Net.Get("https://api.github.com/repos/git-for-windows/git/releases/latest"));
             var asset = Json.L(rel, "assets").FirstOrDefault(a => Regex.IsMatch(Json.S(a, "name") ?? "", @"^MinGit-[\d.]+-64-bit\.zip$"));
@@ -214,9 +241,9 @@ namespace Ltl
             Net.Download(Json.S(asset, "browser_download_url"), tmp, (Json.S(asset, "digest") ?? "").Replace("sha256:", ""));   // (GitHub publishes each file's checksum)
             // (unpacked beside its place first: a copy cut off half way has its git.exe already and would be taken for a whole one)
             var into = Path.Combine(Lab.Tools, "MinGit"); var part = into + ".new"; foreach (var d in new[] { into, part }) if (Directory.Exists(d)) Directory.Delete(d, true);
-            System.IO.Compression.ZipFile.ExtractToDirectory(tmp, part); Directory.Move(part, into); try { File.Delete(tmp); } catch { }
-            if (!File.Exists(mine)) throw new Exception("Git was downloaded but git.exe is not in it");
-            return mine;
+            System.IO.Compression.ZipFile.ExtractToDirectory(tmp, part); Directory.Move(part, into); try { File.Delete(tmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            if (!File.Exists(OwnGit)) throw new Exception("Git was downloaded but git.exe is not in it");
+            return OwnGit;
         }
     }
 }

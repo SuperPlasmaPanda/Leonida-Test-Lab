@@ -6,7 +6,7 @@ index 9878ccc..f510631 100644
  /// they are. Call before the title runs.
  pub fn render_phases(blake3_hex: &str, base: usize) {
 -    if !larp_tracy::ON {
-+    if !larp_tracy::on() {
++    if !larp_tracy::may() {
          return;
      }
 diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs

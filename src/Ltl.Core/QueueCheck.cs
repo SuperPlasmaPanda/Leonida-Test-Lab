@@ -9,6 +9,7 @@
 // A refused file is moved to Results\Internal\queue-refused\ (never deleted), with "not run: ..." as its status.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -16,40 +17,13 @@ namespace Ltl
 {
     public static class QueueCheck
     {
-        // The keys a person may give in the Benchmark window's settings and in a saved preset (BenchmarkPreset.Parse), with every
-        // key the window's own ticks write there. Which build runs and how it starts (REPO, EXE, ARGS, ...) is the window's: not here.
-        // Said here only: Known, below, takes them from this list.
-        public static readonly HashSet<string> TestOptions = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "ROUTE", "EXTERNAL", "TIMED", "PRESS", "GUARD", "INPUT_SCRIPT", "WPR", "WPR_CSV",
-            "RGP", "CARDTIMES", "NVSMI", "AFTER", "DEEP", "INI", "FEATURES",
-            // COMMUNITY=1: a Community test (shared on its own); TIMER=0: without the Lab's card timer (Community.CommunityLines)
-            "COMMUNITY", "TIMER",
-        };
-        // Every key the runner reads (RunnerSteps.cs, Runner.cs), the Test Lab writes (WHY, FROM), or ignores as old.
-        public static readonly HashSet<string> Known = new HashSet<string>(TestOptions, StringComparer.Ordinal)
-        {
-            "REPO", "FETCH", "AUTO", "PREBUILT", "EXE", "ARGS", "LAUNCHER", "MAXSECONDS", "ENTERFROM",
-            "RETRY", "REDO", "PRELOAD", "PRELOAD_MINUTES", "PRELOAD_SETTINGS",
-            "PREPARE", "PREP", "HOME", "TARGET", "COMPILE", "KIND", "RUN", "PACK_OK", "GET", "BUILD_ONLY", "FLIGHT", "PHASES",
-            "PORTABLE_CPP", "MINIMAL_CPP", "WHY", "FROM",
-            // SHOWN=<name>: with PREPARE=1, the name the person gave the build being added (Runner.ShownFor)
-            "SHOWN",
-            // HOOK=0: a Lab-ready build is not asked for its timings (hook\SPEC.md)
-            "HOOK", "DRED", "GPUCRASHTEST",
-            // BOARD_WHY=<SETTING>: <reason>; ...: why a changed setting was changed, shown with the run on the community board (Community.Changes)
-            // CAP=keep: the test's own frame cap, V-sync or pacing lines are kept (every other timed run is uncapped: Runner.Uncapped)
-            "BOARD_WHY", "CAP",
-            // tools in the run (RunTools.cs): a key here wins over Settings' ToolOn.<id>; TOOLS=0: Settings not used
-            "TOOLS", "ONTOP", "SCREEN", "BENCHMARK_PRESET",
-            // old: ignored (ENGINE: refused by the runner with its own message); still in old runs' settings files
-            // (NSYS, NSYS_METRICS: Nsight Systems runs, tried and left out of 1.2; NSYS=1 is refused below; PIX, PIXGPU: PIX
-            // captures, taken out in 3.0, PIX=1 is refused below)
-            "PIX", "PIXGPU", "NSYS", "NSYS_METRICS", "TRACY", "TRACY_ALLOC", "TRACY_GPU", "TRACY_PATCH", "CLEAN", "WORLDROWS", "PROFILE", "ENGINE", "NSYSDELAY", "UPROF", "REFERENCE", "VISUAL", "PRESENTMON",
-        };
+        // (the keys themselves: QueueKeys.cs)
+        public static readonly HashSet<string> Known = QueueKey.Names(KeyIs.Any), TestOptions = QueueKey.Names(KeyIs.Option);
+        static readonly HashSet<string> Marks = QueueKey.Names(KeyIs.Mark);
+        // Is this line (or key) a mark? also: other keys that don't count for whoever asks.
+        public static bool Mark(string line, params string[] also) { var k = Key(line) ?? line; return Marks.Contains(k) || also.Contains(k); }
         // Settings passed to the game: VICTORY_ and the build packs' prefixes (packs\*.txt "env=").
         static readonly string[] PackPrefixes = { "XCL_", "SCARLETT_", "VILOCITY_", "ANYXBOXX_", "KELVAROQ_", "KYTY_", "ANYPS5_" };
-        static readonly string[] NumberKeys = { "MAXSECONDS", "ENTERFROM", "TIMED", "PRELOAD_MINUTES", "REDO" };
 
         // A key one or two letters away from a Test Lab key (PRELOAD_MINUTE, TRACY_GPUU) or with a misspelt prefix
         // (VICTROY_X): a typo, not a new setting of a build. Null when it is close to nothing.
@@ -70,7 +44,7 @@ namespace Ltl
         public static bool GameSetting(string key)   // (also true for a whole KEY=value line)
         {
             if (key.StartsWith("VICTORY_") || PackPrefixes.Any(p => key.StartsWith(p))) return true;
-            try { return Engine.Prefixes.Any(p => key.StartsWith(p)); } catch { return false; }
+            try { return (KeptReads.Now?.Prefixes ?? Engine.Prefixes).Any(p => key.StartsWith(p)); } catch { return false; }
         }
         public static bool PassedAsIs(string key) => !Known.Contains(key) && !GameSetting(key) && Regex.IsMatch(key, "^[A-Z][A-Z0-9]*_[A-Z0-9_]+$");
         public static string Key(string line) { var i = line.IndexOf('='); return i > 0 ? line.Substring(0, i) : null; }
@@ -120,14 +94,11 @@ namespace Ltl
             }
             Func<string, string> g = k => seen.TryGetValue(k, out var v) ? v : null;
             if (g("GET") == null && string.IsNullOrWhiteSpace(g("REPO"))) bad.Add("no REPO= line (the build's folder)");
-            if (g("LAUNCHER") != null && !new[] { "1", "capture", "0" }.Contains(g("LAUNCHER"))) bad.Add($"LAUNCHER={g("LAUNCHER")}: use 1, capture or 0");
-            if (g("HOME") != null && g("HOME") != "user" && g("HOME") != "lab") bad.Add($"HOME={g("HOME")}: use user or lab (small letters)");
             if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _) && !System.Text.RegularExpressions.Regex.IsMatch(g("EXTERNAL"), @"^world(:\d+)?$")) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck, world, world:<seconds> or a number of seconds");
-            foreach (var k in NumberKeys) if (g(k) != null && !int.TryParse(g(k), out _)) bad.Add($"{k}={g(k)}: a whole number");
-            foreach (var k in new[] { "RGP", "NVSMI", "TOOLS", "WPR_CSV" }) if (g(k) != null && g(k) != "0" && g(k) != "1") bad.Add($"{k}={g(k)}: use 1 or 0");
-            if (g("NSYS") != null && g("NSYS") != "0") bad.Add($"NSYS={g("NSYS")}: Nsight Systems captures are not in this version (its report did not finish saving on the test PC); WPR= records the run instead");
-            foreach (var k in new[] { "PIX", "PIXGPU" }) if (g(k) != null && g(k) != "0" && g(k) != "") bad.Add($"{k}={g(k)}: PIX captures were taken out of the Test Lab in 3.0 (each one made the game rebuild its shaders); WPR= records the run instead");
-            foreach (var k in new[] { "TRACY", "TRACY_ALLOC", "TRACY_GPU" }) if (g(k) != null && g(k) != "0" && g(k) != "") bad.Add($"{k}={g(k)}: Tracy captures were taken out of the Test Lab (Windows' own recording, WPR=, shows where the time goes)");
+            foreach (var k in QueueKey.All) if (g(k.Name) != null && k.Problem(g(k.Name)) is string wrong) bad.Add(wrong);
+            foreach (var k in new[] { "ADDON", "TRIAL_STOP" }) if (g(k) != null && g("TRIAL") != "1") bad.Add($"{k}= is for a trial only: add TRIAL=1 (the run is then on no leaderboard)");
+            if (g("ADDON") != null && g("ROUTE") == null) bad.Add("ADDON= needs a camera flight (ROUTE=)");
+            if (g("ADDON") != null && !File.Exists(g("ADDON"))) bad.Add($"ADDON={g("ADDON")}: there is no such file");
             var args = (g("ARGS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             if (args.Count(a => a == "--console" || a.StartsWith("--console=")) > 1) bad.Add("ARGS has --console twice: the game stops at once");
             else if (Runner.ConsoleArg(args) == "" || (Runner.ConsoleArg(args) ?? "x").StartsWith("--")) bad.Add("ARGS has --console with no value after it (series-x or series-s)");

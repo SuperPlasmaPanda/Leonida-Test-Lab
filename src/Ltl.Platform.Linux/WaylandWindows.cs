@@ -30,7 +30,7 @@ namespace Ltl
 
         readonly WaylandWire w; readonly Dictionary<string, (uint name, uint version)> offered = new Dictionary<string, (uint, uint)>(); readonly Dictionary<string, uint> bound = new Dictionary<string, uint>();
         readonly Dictionary<uint, Window> windows = new Dictionary<uint, Window>(); readonly uint registry; static long handles = 0x7A0000000000; uint keyboard;   // (never used again, also when the desktop is asked anew: a key meant for one window must not reach another)
-         readonly object keys = new object(); long idleSince = -1;
+         readonly object keys = new object(); long idleSince = -1, quietSince = -1;
         readonly DateTime since = DateTime.Now;
 
         // The desktop, asked again when it was started anew; null: this is no Wayland desktop.
@@ -56,6 +56,8 @@ namespace Ltl
             {
                 // (a notice after a quarter of a second without input, and one when it begins again)
                 bool all = offered["ext_idle_notifier_v1"].version >= 2; uint notifier = Bind("ext_idle_notifier_v1", 2, null), idle; lock (w.Lock) { idle = w.New((op, r) => idleSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, all ? 2 : 1, idle, 250u, bound["wl_seat"]); }
+                // (the other kind of notice, which a program that keeps the screen on holds back: idle by one and not by the other means that there is one)
+                if (all) lock (w.Lock) { idle = w.New((op, r) => quietSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, 1, idle, 250u, bound["wl_seat"]); }
             }
         }
         // The desktop's screens: a window's place is told on one of them.
@@ -72,7 +74,7 @@ namespace Ltl
                 {
                     var id = w.New((op, r) => { if (op == 4) s.Name = r.S(); }); w.Send(registry, 0, o.name, "wl_output", 4u, id); screens[id] = s;
                     if (sizes != 0) { var of = w.New((op, r) => { if (op == 1) { s.Width = r.I(); s.Height = r.I(); } }); w.Send(sizes, 1, of, id); }
-                    if (power != 0) { var of = w.New((op, r) => { if (op != 0) return; bool on = r.U() == 1; if (on != s.On && NoteScreens) { var line = $"screen {s.Name}: the desktop turned it {(on ? "on" : "off")}"; ThreadPool.QueueUserWorkItem(_ => { try { Runner.Event(line); } catch { } }); } s.On = on; }); w.Send(power, 0, of, id); s.Switch = of; }
+                    if (power != 0) { var of = w.New((op, r) => { if (op != 0) return; bool on = r.U() == 1; if (on != s.On && NoteScreens) { var line = $"screen {s.Name}: the desktop turned it {(on ? "on" : "off")}"; ThreadPool.QueueUserWorkItem(_ => { try { Runner.Event(line); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }); } s.On = on; }); w.Send(power, 0, of, id); s.Switch = of; }
                 }
             }
         }
@@ -213,6 +215,11 @@ namespace Ltl
 
         // When a person last used the keyboard or mouse (to a quarter of a second), in the clock of Environment.TickCount; null: not known.
         public uint? LastInput() { if (!Has("ext_idle_notifier_v1")) return null; lock (w.Lock) return unchecked((uint)(idleSince < 0 ? Environment.TickCount64 : idleSince)); }
+
+        // Whether LastInput goes by input alone, also while a program keeps the screen on.
+        public bool TellsTouch => offered.TryGetValue("ext_idle_notifier_v1", out var o) && o.version >= 2 && Has("wl_seat");
+        // Nobody uses the PC, but a program keeps the screen on.
+        public bool KeptOn() { w.Sync(); lock (w.Lock) return TellsTouch && idleSince >= 0 && Environment.TickCount64 - idleSince > 2000 && quietSince < 0; }
 
         // ---- pictures ----
         // The window's own content as a picture; null with the reason when there is none.

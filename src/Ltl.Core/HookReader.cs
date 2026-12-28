@@ -41,6 +41,8 @@ namespace Ltl
         // How much the game gathers while read: Frames (frames, the game's own frames, plots, messages: costs nothing
         // measurable) or Detail (also the card's time by phase and work and every named CPU job: costs a few percent of fps).
         public const int Frames = 1, Detail = 2;
+        // How many of the frames the Lab's own card timer times in detail: one in ... (SAMPLE_EVERY in timer\cardtimer.cpp, timer\linux\ltl-cardtimer.cpp)
+        public static string TimedFrames => Os.Name == "Linux" ? "four" : "eight";
         public int Level { get; set; } = Frames;
 
         // The block of the game with this process id; null when it has none (no hook, or not started with LTL_HOOK=1).
@@ -69,7 +71,11 @@ namespace Ltl
         // Tells the game the Lab reads it (call at least every second; it stops gathering a second after the last).
         // Passive: reads only, never asks (an overlay during a benchmark, while the run's own reader asks at the run's level).
         public bool Passive { get; set; }
-        public void Beat() { if (Passive) return; try { view.Write(LevelAt, Level); view.WriteTick(ReaderAt); } catch (ObjectDisposedException) { } }
+        // Polite: a second reader beside the overlay. While another asks for more than it does, it only reads along.
+        public bool Polite { get; set; }
+        long othersTick;
+        bool OtherWantsMore() { long tick = view.ReadInt64(ReaderAt); bool fresh = tick != othersTick; othersTick = tick; return fresh && (int)view.ReadInt64(LevelAt) > Level; }
+        public void Beat() { if (Passive) return; try { if (Polite && OtherWantsMore()) return; view.Write(LevelAt, Level); view.WriteTick(ReaderAt); } catch (ObjectDisposedException) { } }
 
         // The newest snapshot, or null when there is none new since the last call (or it was being written: three tries).
         public HookSnapshot Read()
@@ -108,37 +114,9 @@ namespace Ltl
 
         static string Text(byte[] b, int at, int room) { int e = at; while (e < at + room && b[e] != 0) e++; return Encoding.UTF8.GetString(b, at, e - at); }
 
-        // Whether a build's program carries the hook (the block's first bytes are in it). Read once per file and date.
-        static readonly Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        public static bool HasHook(string exe)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
-                var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
-                lock (seen)
-                {
-                    if (seen.TryGetValue(key, out var had)) return had;
-                    var want = Encoding.ASCII.GetBytes(Magic); bool found = false;
-                    using (var f = File.OpenRead(exe))
-                    {
-                        var buf = new byte[1 << 20]; int keep = 0, got;
-                        while (!found && (got = f.Read(buf, keep, buf.Length - keep)) > 0)
-                        {
-                            int len = keep + got;
-                            for (int i = 0; i + want.Length <= len && !found; i++) { int j = 0; while (j < want.Length && buf[i + j] == want[j]) j++; found = j == want.Length; }
-                            keep = Math.Min(want.Length - 1, len); Buffer.BlockCopy(buf, len - keep, buf, 0, keep);
-                        }
-                    }
-                    return seen[key] = found;
-                }
-            }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-        }
-
         public void Dispose() { view?.Dispose(); view = null; }
 
+        internal static HookReader On(ISharedBlock block, int level) => new HookReader { view = block, Level = level };   // (the checks' own block)
         // A block's bytes for the regression checks, laid out as a build writes them.
         internal static byte[] Fake(long seq, int state, params HookEntry[] entries)
         {

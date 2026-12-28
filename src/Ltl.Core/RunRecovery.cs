@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -12,6 +13,18 @@ namespace Ltl
             var text = $"{label ?? Runner.Current ?? "Lab"} / {operation}: {error.Message}";
             U.Log(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} {text}\r\n{error.StackTrace}");
             Runner.Event(text);
+        }
+        // An error the Lab goes on after without a word (a file that is just being written, a program that has ended): the first at each place in
+        // the code since the start, in skipped-errors.txt, so one that hides a real fault can be found.
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> skippedAt = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        [ThreadStatic] static bool noting;
+        internal static void Skipped(Exception error, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0, [System.Runtime.CompilerServices.CallerMemberName] string member = "")
+        {
+            if (noting || Lab.Results == null || !skippedAt.TryAdd(file + line, true)) return;
+            noting = true;
+            try { U.Log(Lab.R("skipped-errors.txt"), $"{DateTime.Now:s} {file.Substring(file.LastIndexOfAny(new[] { '/', '\\' }) + 1)}:{line} {member}: {error.GetType().Name}: {error.Message.Split('\n')[0].Trim()}"); }
+            catch (Exception) { }   // (an error log that can't be written must not stop what the Lab was doing)
+            finally { noting = false; }
         }
         // A job this system does not have yet (NotOnThisSystem): in the error log, once each.
         internal static void Missing(string text) { if (Lab.Results != null) U.Log(Lab.R("runner-errors.txt"), $"{DateTime.Now:s} {text}"); }
@@ -128,9 +141,12 @@ namespace Ltl
             catch (Exception ex) { Diagnostics.Log("baseline watch", ex, facts.Label); }
         }
 
-        internal static bool Completed(string label, string sum)
+        // claim: the lines of the test as it was taken. A second go is not over because the report of the first still waits to be written.
+        internal static bool Completed(string label, string sum, string[] claim = null)
         {
             if (string.IsNullOrWhiteSpace(label) || label != Path.GetFileName(label)) return false;
+            if (claim != null && claim.Any(l => l.StartsWith("REDO=") || l.StartsWith("RETRY=")) && File.Exists(Pending(label)))
+                try { static IEnumerable<string> own(IEnumerable<string> l) => l.Select(x => x.Trim()).Where(x => x != ""); if (!own(Read(Pending(label)).Lines).SequenceEqual(own(claim))) return false; } catch (Exception e) { Diagnostics.Log("read a waiting report", e, label); }
             return File.Exists(Pending(label)) || File.ReadLines(sum).Any(l => l.StartsWith(label + ",", StringComparison.OrdinalIgnoreCase));
         }
 

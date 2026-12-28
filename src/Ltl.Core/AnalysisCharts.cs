@@ -22,13 +22,13 @@ namespace Ltl
             return fit >= 0.7 * gaps.Count && close.Count >= 0.5 * gaps.Count ? unit : 0;
         }
 
-        static double?[] Col(List<Dictionary<string, string>> t, string c) => t.Select(r => U.TryD(r.Get(c), out var d) ? d : (double?)null).ToArray();
-        static double Med(IEnumerable<double> v) { var a = v.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a[a.Length / 2]; }
+        internal static double?[] Col(List<Dictionary<string, string>> t, string c) => t.Select(r => U.TryD(r.Get(c), out var d) ? d : (double?)null).ToArray();
+        internal static double Med(IEnumerable<double> v) { var a = v.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a[a.Length / 2]; }
         static double Nice(double max) { if (max <= 0) return 1; double p = Math.Pow(10, Math.Floor(Math.Log10(max))); foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (m * p >= max) return m * p; return 10 * p; }
 
         // What a chart was drawn from: the Analysis window draws it again itself from this, so it can answer the mouse.
         public class ChartSpec { public string Kind, Title, Unit = ""; public double[] Xs; public List<Tuple<string, double?[]>> Series; public double YMax; public List<Tuple<string, double>> Rows; public int More; public double[] Ms; }
-        [ThreadStatic] static Dictionary<string, ChartSpec> specs;
+        [ThreadStatic] internal static Dictionary<string, ChartSpec> specs;
         static void Keep(string path, ChartSpec c) { if (specs != null) specs[Path.GetFileName(path)] = c; }
         public static readonly string[] Palette = { "#F2709C", "#4FD1C5", "#C6A7FF", "#FFB36B", "#7FD36B", "#6BA8FF", "#E8E06B", "#B0A6BE", "#FF8A6B", "#6BE0D0", "#D08BFF", "#9FE08A" };
         public static string NumText(double v) => Num(v);
@@ -38,7 +38,7 @@ namespace Ltl
         static string Num(double v) => Math.Abs(v) >= 100 ? v.ToString("0", U.Inv) : Math.Abs(v) >= 10 ? v.ToString("0.#", U.Inv) : v.ToString("0.##", U.Inv);
 
         // A line chart: several series over seconds. Title, a legend with each line's average, big axis numbers.
-        static void LineChart(string path, string title, double[] xs, List<Tuple<string, double?[]>> series, string unit, double? fixedMax = null)
+        internal static void LineChart(string path, string title, double[] xs, List<Tuple<string, double?[]>> series, string unit, double? fixedMax = null)
         {
             series = series.Where(sr => sr.Item2.Any(v => v != null)).ToList(); if (xs.Length < 2 || series.Count == 0) return;
             {
@@ -70,7 +70,7 @@ namespace Ltl
             }
         }
         // A bar chart: one compact line per name (name, bar, value), largest first; the ten largest, the rest as one line.
-        static void BarChart(string path, string title, List<Tuple<string, double>> rows, string unit)
+        internal static void BarChart(string path, string title, List<Tuple<string, double>> rows, string unit)
         {
             rows = rows.Where(r => r.Item2 > 0).OrderByDescending(r => r.Item2).ToList(); if (rows.Count == 0) return;
             int more = Math.Max(0, rows.Count - 10); rows = rows.Take(10).ToList();
@@ -94,7 +94,7 @@ namespace Ltl
         }
 
         // A histogram: how many frames fell in each band of frame time.
-        static void Histogram(string path, string title, double[] ms)
+        internal static void Histogram(string path, string title, double[] ms)
         {
             if (ms.Length < 10) return; Keep(path, new ChartSpec { Kind = "hist", Title = title, Unit = "ms", Ms = ms }); var sorted = ms.OrderBy(v => v).ToArray(); double hi = Math.Min(sorted[sorted.Length - 1], sorted[(int)(sorted.Length * 0.995)] * 1.15), lo = sorted[0]; int bins = 50; var count = new int[bins];
             foreach (var v in ms) { int i = (int)Math.Min(bins - 1, Math.Max(0, (v - lo) / Math.Max(0.001, hi - lo) * bins)); count[i]++; }
@@ -128,8 +128,8 @@ namespace Ltl
             ["cpu"] = "CPU", ["gpu"] = "Graphics card", ["gpu_driver"] = "Graphics driver", ["ram_gb"] = "RAM (GB)", ["os"] = "Operating system", ["system"] = "System", ["motherboard"] = "Motherboard",
             ["running_pct"] = "Running", ["ready_pct"] = "Wanting a CPU", ["wanting_a_cpu_pct"] = "Wanting a CPU", ["lock_pct"] = "Lock held by another thread", ["signal_pct"] = "Signal from another thread", ["idle_no_work_pct"] = "Idle, no work queued", ["sleeping_pct"] = "Sleeping", ["memory_pct"] = "Memory", ["inside_windows_pct"] = "Inside Windows (disk, driver)", ["another_program_pct"] = "Another program", ["other_pct"] = "Other", ["context_switches_per_s"] = "Switches per second", ["waiting_UserRequest_pct"] = "Lock, signal or sleep", ["waiting_Executive_pct"] = "Inside Windows", ["waiting_PageIn_pct"] = "Memory from disk", ["waiting_FreePage_pct"] = "Free memory", ["waiting_VirtualMemory_pct"] = "Memory", ["waiting_Unknown_pct"] = "Other (usually a lock)", ["unknown_pct"] = "Not known", ["waiting_LpcReceive_pct"] = "Message from a program", ["waiting_LpcReply_pct"] = "Reply from a program", ["waiting_ExecutionDelay_pct"] = "Sleep", ["waiting_Suspended_pct"] = "Suspended", ["waiting_SystemAllocation_pct"] = "System memory", ["waiting_EventPairHigh_pct"] = "Event", ["waiting_EventPairLow_pct"] = "Event", ["waiting_PageOut_pct"] = "Memory to disk"
         };
-        [ThreadStatic] static string pageFile;   // (of the run being written: SystemWords.PageFile)
-        static string Pretty(string key)
+        [ThreadStatic] internal static string pageFile;   // (of the run being written: SystemWords.PageFile)
+        internal static string Pretty(string key)
         {
             string swap = pageFile ?? Words.PageFile;
             if (key == "page_file_use_pct") return $"{char.ToUpperInvariant(swap[0])}{swap.Substring(1)} in use (%)"; if (key == "commit_limit_gb") return $"Memory limit, RAM + {swap} (GB)";
@@ -141,14 +141,14 @@ namespace Ltl
             return unit == "" ? k : $"{k} ({unit})";
         }
         // A few values as people would write them.
-        static string Tidy(string key, string v)
+        internal static string Tidy(string key, string v)
         {
             if (key == "release_profile") { var keep = v.Split(';').Select(x => x.Trim()).Where(x => x != "" && !x.StartsWith("#") && Regex.IsMatch(x, @"^[\w-]+\s*=")).ToList(); return keep.Count > 0 ? string.Join("; ", keep) : v; }
             if (key == "page_file_setting") return string.Join("; ", v.Split(';').Select(x => x.Trim()).Where(x => x != "").Select(x => { var m = Regex.Match(x, @"^(\w):\\pagefile\.sys (\d+) (\d+)$"); return !m.Success ? x : m.Groups[2].Value == "0" ? $"{m.Groups[1].Value.ToUpper()}: sized by Windows" : $"{m.Groups[1].Value.ToUpper()}: {U.D(m.Groups[2].Value) / 1024:0.#} to {U.D(m.Groups[3].Value) / 1024:0.#} GB"; }));
             return v;
         }
-        static string Cap(string t) => string.IsNullOrEmpty(t) || !char.IsLower(t[0]) ? t : char.ToUpper(t[0]) + t.Substring(1);
-        static string Val(object o) { var t = Convert.ToString(o, U.Inv) ?? ""; double d; if (U.TryD(t, out d) && t.Contains(".")) return Num(d); return t.Length > 0 && char.IsLower(t[0]) && !t.Contains("\\") && !t.Contains("=") ? char.ToUpper(t[0]) + t.Substring(1) : t; }
+        internal static string Cap(string t) => string.IsNullOrEmpty(t) || !char.IsLower(t[0]) ? t : char.ToUpper(t[0]) + t.Substring(1);
+        internal static string Val(object o) { var t = Convert.ToString(o, U.Inv) ?? ""; double d; if (U.TryD(t, out d) && t.Contains(".")) return Num(d); return t.Length > 0 && char.IsLower(t[0]) && !t.Contains("\\") && !t.Contains("=") ? char.ToUpper(t[0]) + t.Substring(1) : t; }
 
         public class Part { public string Category = "", Title, Text; public List<string> Table = new List<string>(); public string Chart; public ChartSpec Spec; }
         // The categories the parts are grouped in (the window's left column, analysis.json, the get_analysis tool), in order.
@@ -170,11 +170,11 @@ namespace Ltl
         }
 
         // A stutter cause as the end of the sentence "N% of the stutter time is ...", with what to do about it.
-        static string StutterWords(string cause) => cause == "shaders compiled" ? "shaders being compiled (a longer warm-up or a fuller shader cache removes it)" : cause == "video memory full" ? "video memory being full (the card moves data to the PC's memory: lower textures or resolution)" : cause == "memory paged in" ? "memory read back from the page file (the PC was short of RAM)" : cause == "loading from disk" ? "the game loading from disk (streaming: a faster drive, or the build's loading)" : cause == "CPU spike" ? "CPU spikes in the game itself (see the hitch autopsy and the busiest threads)" : cause == "graphics card" ? "the graphics card taking long (a heavy view, or the driver)" : "of unknown cause";
+        internal static string StutterWords(string cause) => cause == "shaders compiled" ? "shaders being compiled (a longer warm-up or a fuller shader cache removes it)" : cause == "video memory full" ? "video memory being full (the card moves data to the PC's memory: lower textures or resolution)" : cause == "memory paged in" ? "memory read back from the page file (the PC was short of RAM)" : cause == "loading from disk" ? "the game loading from disk (streaming: a faster drive, or the build's loading)" : cause == "CPU spike" ? "CPU spikes in the game itself (see the hitch autopsy and the busiest threads)" : cause == "graphics card" ? "the graphics card taking long (a heavy view, or the driver)" : "of unknown cause";
         // A module of the game's process in plain words (the name stays in brackets).
-        static string ModuleName(string m, string program = null)
+        internal static string ModuleName(string m, string program = null)
         {
-            string what = Regex.IsMatch(m, @"(?i)-image-|image.*\.dll$") ? "the game's own code, translated" : Regex.IsMatch(m, @"(?i)^(nvwgf|nvoglv|amdxc|atidx|atiu|igd|igc)") ? "the graphics driver" : Regex.IsMatch(m, @"(?i)^(nvlddmkm|amdkmdag|atikmdag|igdkmd)") ? "the graphics driver, in Windows' core" : Regex.IsMatch(m, @"(?i)^d3d12|^dxgi|^dxgkrnl|^dxgmms") ? "DirectX" : Regex.IsMatch(m, @"(?i)^ntoskrnl") ? "Windows' core (memory, threads, waiting)" : Regex.IsMatch(m, @"(?i)^(ntdll|kernelbase|kernel32|ucrtbase|vcruntime|msvcp)") ? "Windows' and C runtime helpers (memory copies, locks)" : Regex.IsMatch(m, @"(?i)nvngx|dlss|^sl\.|ffx|fsr") ? "the upscaler" : Regex.IsMatch(m, @"(?i)\.exe$") ? "the build's own program (the translation layer)" : m == "Unknown" ? "code made while running (not in a file)" : "";
+            string what = Regex.IsMatch(m, @"(?i)-image-|image.*\.dll$") ? "the game's own code, translated" : Regex.IsMatch(m, @"(?i)^(nvwgf|nvoglv|amdxc(?!ffx)|amdxx|amdihk|atidx|atiu|igd|igc)") ? "the graphics driver" : Regex.IsMatch(m, @"(?i)^(nvlddmkm|amdkmdag|atikmdag|igdkmd)") ? "the graphics driver, in Windows' core" : Regex.IsMatch(m, @"(?i)^d3d12|^dxgi|^dxgkrnl|^dxgmms") ? "DirectX" : Regex.IsMatch(m, @"(?i)^ntoskrnl") ? "Windows' core (memory, threads, waiting)" : Regex.IsMatch(m, @"(?i)^(ntdll|kernelbase|kernel32|ucrtbase|vcruntime|msvcp)") ? "Windows' and C runtime helpers (memory copies, locks)" : Regex.IsMatch(m, @"(?i)nvngx|dlss|^sl\.|ffx|fsr|fidelityfx|xess") ? "the upscaler" : Regex.IsMatch(m, @"(?i)\.exe$") ? "the build's own program (the translation layer)" : m == "Unknown" ? "code made while running (not in a file)" : "";
             if (what == "" && program != null && m == program) what = "the build's own program (the translation layer)";
             // (Linux: the driver's and the system's libraries by their own names; "[...]" is a part of the kernel)
             if (what == "") what = Regex.IsMatch(m, @"^(libnvidia|libGLX_nvidia|libvulkan_(radeon|intel|nouveau|lvp|virtio)|libgallium|amdvlk|libLLVM)") ? "the graphics driver" : Regex.IsMatch(m, @"^\[(nvidia|amdgpu|i915|xe|drm|ttm|gpu_sched)") ? "the graphics driver, in Linux' kernel" : Regex.IsMatch(m, @"^libvulkan\.so") ? "Vulkan" : m == "Linux kernel" ? "Linux' kernel (memory, threads, waiting)"

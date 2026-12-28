@@ -47,6 +47,12 @@ card, numbers counting up when they first show. Off when Windows turns animation
 Short. A label says what it is; no description under things the person already knows.
 Defaults read as the value followed by "(Default)". Empty states: one short line and one action.
 
+## One step at a time
+
+Someone new sees one page with one button (FirstTest.cs), not the whole tool. More of the Benchmark page shows
+when it has a use: the leaderboard with a first result, A/B tests and more columns with a second build. Nobody is
+locked out: "More options" and Settings > Benchmark page > Full are always there, and whoever has results sees the full page.
+
 ## What other launchers do (studied for Play, Dec 2026)
 
 | Launcher | Idea worth taking | Taken? |
@@ -76,6 +82,6 @@ Read only: their READMEs, options.ini files, launch scripts and the strings in t
 | In-game keys: F10 settings, F9 perf panel, F7 first person (larp/bandaid/vodka); F1 menu, F2 fps limits (Darner); F1 menu, F3 stats (VIctory) | per family | Helpers tooltip and menu list the keys |
 | `LARP_DLSS_PRESET`, `LARP_DLSS_RR_PRESET` (d/e/f, Popstar RR `rr_model`), `LARP_PIPELINE_WAIT_MS`, `DARNER_ASPECT`, frame rate, stream budget, upscaler, frame generation, HDR, display mode, monitor | per build | Main settings and Advanced (read from each build's own settings when its source is here; otherwise "Add a setting") |
 | options.ini as the build's own settings file (bandaid, LarpCity, Popstar, dilih) | those | Not edited: Play passes the same switches as environment settings, which the launch scripts also do. To do: write options.ini for builds that only read it |
-| Update check: vodka (GitHub releases, SHA-256), VIctoryLauncher (`launcher-v*` every 6 h), Darner | those | Update badge only from the link a build was downloaded from, at most once a day |
+| Update check: vodka (GitHub releases, SHA-256), VIctoryLauncher (`launcher-v*` every 6 h), Darner | those | Not done, on purpose: a build's page that somebody else took over could hand out malware |
 | Darner `rig --apply` (auto-detect settings), `play-defaults`; VIctoryLauncher "Detect best settings" | Darner, VIctory | Not yet: candidates for a "Suggested settings" button |
 | Leads not found: `LARP_FRAME_PACING`, dilih `rt_ultra=raw`, Popstar's Create+Options combo | none | Skipped |

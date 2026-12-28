@@ -23,19 +23,26 @@
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/syscall.h>
-#include <sys/uio.h>
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
 
 #define MS __attribute__((ms_abi))
+#include "other_hook.hpp"
+#include "near_memory.hpp"
+#include "own_memory.hpp"
+
+extern "C" void ltl_game_at(uint64_t base);
+extern "C" int32_t ltl_outfit(uint64_t model, uint32_t outfit, uint32_t* out);   // (game_cars.cpp: the game's value for an outfit of a model, 3 numbers; 0: none)
+extern "C" uint64_t* ltl_task_holder();   // (game_cars.cpp)
 #define OUT extern "C" __attribute__((visibility("default")))
 
 // The C++ library is built into this file (build.rs); its start asks for calls that only newer systems have. They are
 // answered here, or the add-on would not load on Ubuntu 22.04 or Debian 12 (the card timer does the same).
 #define OLDER extern "C" __attribute__((visibility("hidden"), used))
 OLDER unsigned long __isoc23_strtoul(const char* s, char** end, int base) { static auto real = reinterpret_cast<unsigned long (*)(const char*, char**, int)>(dlsym(RTLD_DEFAULT, "strtoul")); return real(s, end, base); }
+OLDER float hypotf(float a, float b) { return static_cast<float>(__builtin_sqrt(double(a) * a + double(b) * b)); }   // (scene.rs; as the C library's own does since 2.35)
 OLDER uint32_t arc4random(void) { uint32_t x = 0; if (getrandom(&x, sizeof x, 0) != sizeof x) abort(); return x; }
 
 namespace {
@@ -63,7 +70,9 @@ using InterpFn = MS void (*)(void* script_thread);
 using HandlerFn = MS void (*)(GameNativeCtx*);
 using ContainerFn = MS void* (*)();
 
-std::string g_root; FILE* g_log = nullptr; std::mutex g_log_lock;
+// (never taken apart: the add-on is in every program a build starts, and in one that ends at once its thread still reads this)
+std::string& root_folder() { static auto* s = new std::string; return *s; }
+FILE* g_log = nullptr; std::mutex g_log_lock;
 InitFn g_init = nullptr;
 std::atomic<TickFn> g_tick{nullptr}; void* g_tick_user = nullptr;
 uintptr_t g_base = 0; uint32_t g_size = 0;
@@ -76,6 +85,7 @@ constexpr uint64_t GET_FRAME_COUNT = 0x030EFF3E882056A7ULL; int32_t g_last_frame
 int32_t host_invoke_native(void*, uint64_t hash, struct NativeCtx* c);
 std::atomic<uint64_t> g_interp_calls{0}, g_ticks{0};
 thread_local bool t_in_tick = false;
+uintptr_t g_script = 0;   // the game script whose turn it is, while the flight has its tick
 
 // Numbers from text, by hand: the C library's own (strtoul, sscanf) are asked for by newer names on new systems, which an
 // older system's does not have (the Lab's libraries load on C libraries from 2.34 on).
@@ -104,11 +114,10 @@ void say(const char* fmt, ...)
     if (g_log) { fprintf(g_log, "%s\n", line); fflush(g_log); }
 }
 
-// Memory read without a fault when it is not there (the kernel says so instead).
+// Memory read without a fault when it is not there (own_memory.hpp).
 bool peek(uintptr_t at, void* into, size_t n)
 {
-    iovec local{into, n}, remote{reinterpret_cast<void*>(at), n};
-    return at != 0 && process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == ssize_t(n);
+    return at != 0 && ltl::read_own(reinterpret_cast<const void*>(at), into, n);
 }
 template <class T> bool peek(uintptr_t at, T& v) { return peek(at, &v, sizeof v); }
 
@@ -142,11 +151,11 @@ std::vector<int> bytes_of(const std::string& spaced)   // "41 57 ?? 56": -1 for 
     return b;
 }
 
-struct Profile { std::string file, build; uint32_t image_size = 0, stamp = 0, tick_rva = 0, patch_len = 0; std::vector<int> prologue, context_scan; };
+struct Profile { std::string file, build; uint32_t image_size = 0, stamp = 0, tick_rva = 0, patch_len = 0; std::vector<int> prologue, context_scan, create_scan; };
 
 std::vector<Profile> profiles()
 {
-    std::vector<Profile> all; auto dir = g_root + "/profiles";
+    std::vector<Profile> all; auto dir = root_folder() + "/profiles";
     DIR* d = opendir(dir.c_str()); if (!d) { say("no profiles in %s", dir.c_str()); return all; }
     while (auto* e = readdir(d)) {
         std::string name = e->d_name;
@@ -162,6 +171,8 @@ std::vector<Profile> profiles()
         }
         auto ctx = text.find("\"script_context\"");
         if (ctx != std::string::npos) p.context_scan = bytes_of(json_value(text, "scan", ctx));
+        auto create = text.find("\"vehicle_create\"");
+        if (create != std::string::npos) p.create_scan = bytes_of(json_value(text, "scan", create));
         if (p.image_size && p.tick_rva && p.patch_len >= 14 && p.prologue.size() == p.patch_len) all.push_back(p);
         else say("profile %s left out: no script_tick that can be hooked", name.c_str());
     }
@@ -170,7 +181,7 @@ std::vector<Profile> profiles()
 
 bool load_natives(const Profile& p)
 {
-    auto text = read_file(g_root + "/profiles/natives." + p.build + ".json"); if (text.empty()) return false;
+    auto text = read_file(root_folder() + "/profiles/natives." + p.build + ".json"); if (text.empty()) return false;
     size_t at = 0;
     while ((at = text.find("\"hash\"", at)) != std::string::npos) {
         size_t end = 0; auto hash = json_value(text, "hash", at, &end); auto rva = json_value(text, "rva", end);
@@ -259,6 +270,12 @@ bool script_ready(uintptr_t block)
     return !g_container || g_container() != nullptr;   // (one with a resource container, which some commands need)
 }
 
+uint32_t ped_task_of(uintptr_t script_thread);
+// When the script that carries the flight stops, the next one takes over after three frames, at least 50 ms: VISE's rule on Windows
+// (script_tick_scheduler.hpp). At first only one that can make people, as VISE prefers them; any other after 2 s.
+std::atomic<const char*> g_waits_for{"a script's turn"};   // (what the flight still has to find, for the log)
+constexpr int64_t SOON = 50000000LL, ANY = 2000000000LL; int64_t g_frame_ns = 0; int g_carriers = 0;
+
 MS void interp_detour(void* script_thread)
 {
     g_interp_calls.fetch_add(1, std::memory_order_relaxed);
@@ -266,21 +283,23 @@ MS void interp_detour(void* script_thread)
         const auto key = uintptr_t(script_thread); const int64_t now = now_ns();
         uintptr_t pinned = g_pinned.load(std::memory_order_acquire);
         // One script carries the flight, once a frame: the first that can take commands, another when it stops running.
-        bool mine = pinned == key;
-        if (!mine && (pinned == 0 || now - g_pinned_seen.load(std::memory_order_relaxed) > 2000000000LL)) {
-            if (auto block = title_block(script_thread); block && script_ready(block) && g_pinned.compare_exchange_strong(pinned, key)) {
-                mine = true; say("flies in the game script %#lx", static_cast<unsigned long>(key));
+        bool mine = pinned == key; const int64_t gone = now - g_pinned_seen.load(std::memory_order_relaxed);
+        if (!mine && (pinned == 0 || gone > std::max(SOON, 3 * g_frame_ns))) {
+            const auto block = title_block(script_thread); const bool ready = block && script_ready(block);
+            if (!ready) g_waits_for.store(block ? "a script that can take commands" : "the running script's thread data", std::memory_order_relaxed);
+            if (ready && (pinned == 0 || gone > ANY || ped_task_of(key)) && g_pinned.compare_exchange_strong(pinned, key)) {
+                mine = true; if (++g_carriers <= 50) say("flies in the game script %#lx%s", static_cast<unsigned long>(key), g_carriers == 1 ? "" : (", the one before was last seen " + std::to_string(gone / 1000000) + " ms ago").c_str());
             }
         }
         if (mine) {
-            g_pinned_seen.store(now, std::memory_order_relaxed);
             if (auto block = title_block(script_thread); block && script_ready(block)) {
+                g_pinned_seen.store(now, std::memory_order_relaxed);
                 NativeCtx fc{sizeof(NativeCtx), 0, 0, 0, {}, {}}; t_in_tick = true; const bool counted = host_invoke_native(nullptr, GET_FRAME_COUNT, &fc) == 0; t_in_tick = false;
                 const int32_t frame = counted ? int32_t(fc.returns[0]) : g_last_frame + 1;
                 if (frame == g_last_frame) { g_orig(script_thread); return; }
                 g_last_frame = frame;
-                const double dt = g_last_tick ? (now - g_last_tick) / 1e9 : 0.0; g_last_tick = now;
-                t_in_tick = true; tick(g_tick_user, dt); t_in_tick = false;
+                g_frame_ns = g_last_tick ? now - g_last_tick : 0; const double dt = double(g_frame_ns) / 1e9; g_last_tick = now;
+                g_script = key; t_in_tick = true; tick(g_tick_user, dt); t_in_tick = false;
                 g_ticks.fetch_add(1, std::memory_order_relaxed);
             }
         }
@@ -293,11 +312,99 @@ void host_log(void*, int32_t, StrView text)
     std::lock_guard<std::mutex> l(g_log_lock);
     if (g_log) { fwrite(text.data, 1, text.len, g_log); fputc('\n', g_log); fflush(g_log); }
 }
+// VISE::_CREATE_VEHICLE (third-party/vise/src/vehicle_create.cpp, the same request): the game's own queue of vehicles to make.
+constexpr uint64_t CREATE_VEHICLE = 0x5649534543525631ULL;
+using SubmitFn = MS uint32_t (*)(void* request, const void* callbacks, int32_t* status);
+SubmitFn g_submit = nullptr;
+int32_t create_vehicle(NativeCtx* c)
+{
+    if (!g_submit || c->arg_count < 4 || c->arg_count > 6) return kUnavailable;
+    alignas(16) uint8_t request[0xC0] = {}; alignas(16) uintptr_t callbacks[12] = {};
+    auto put = [&](size_t at, auto v) { memcpy(request + at, &v, sizeof v); };
+    put(0x00, c->args[0]); put(0x1C, c->arg_count >= 5 ? int32_t(c->args[4]) : int32_t(-1)); put(0x20, c->args[1]); put(0x28, uint32_t(c->args[2])); put(0x30, uint32_t(c->args[3]));
+    request[0x3A] = 1; request[0x45] = 1; put(0x54, 3.0f); put(0x60, uint32_t(9)); put(0x68, uintptr_t(request + 0x70)); put(0xB4, int32_t(-1));
+    if (const auto* given = c->arg_count == 6 ? reinterpret_cast<const uint32_t*>(c->args[5]) : nullptr) {
+        uint32_t more = 0; put(0x00, uint64_t(given[0])); put(0x1C, given[1]); request[given[2] ? 0x46 : 0x47] = 1; put(0x18, given[3]);
+        for (int i = 4; i < 11; ++i) { put(0x70 + 4 * size_t(i - 4), given[i]); if (given[i]) more = uint32_t(i - 3); }   // (each part has its place)
+        put(0x64, more);
+    }
+    int32_t status = 0; const uint32_t id = g_submit(request, callbacks, &status);
+    c->return_count = 2; c->returns[0] = uint32_t(status == 5 && id != 0xFFFFFFFFu ? 1 : status == 1 && id == 0xFFFFFFFFu ? 0 : -1); c->returns[1] = uint32_t(status);
+    return kOk;
+}
+// VISE::_CREATE_PED (third-party/vise/src/ped_spawn.cpp and core_dll.cpp's find_ped_task_token, the same request): the game makes a
+// person in a task of the script that asks for one, so the call names that task by its number in the script's program, and the task
+// it gives back is held on to, or the game's memory cleaner takes it while the person is still being made.
+constexpr uint64_t CREATE_PED = 0x5649534550454431ULL, CREATE_PED_OUTFIT_VARIANT = 0x84FAC91ED5FE7B56ULL, PED_TASK = 0x50C400F33D4A0D55ULL;
+using ProgramFn = MS uintptr_t (*)(uintptr_t script_thread);
+using PinFn = MS void (*)(void* holder, void* task);
+using UnpinFn = MS void (*)(void* holder);
+PinFn g_pin = nullptr; UnpinFn g_unpin = nullptr;
+
+// Is there game code at a place? (A place is asked about again and again: the last yes is kept.)
+bool game_code(uintptr_t at)
+{
+    static uintptr_t yes = 0; if (at == yes) return at != 0;
+    if (at < g_base || at >= g_base + g_size) return false;
+    for (auto& r : regions()) if (r.from <= at && at < r.to && r.perms[2] == 'x') { yes = at; return true; }
+    return false;
+}
+
+// The number of the task that makes people in a script's program: its table of ranges (where the records are, from which number to
+// which), then the records, by their name's hash. 0: it has none.
+uint32_t ped_task(uintptr_t program)
+{
+    struct Range { uintptr_t records_at; uint64_t reserved; uint32_t from, to; };
+    constexpr uint32_t RECORD = 136, SOME = 64, MOST = 8192 * SOME;
+    static uint8_t some[RECORD * SOME];   // (the game's script thread alone comes here)
+    uint32_t count = 0, looked = 0; uintptr_t table = 0;
+    if (!peek(program + 0x144, count) || !peek(program + 0x148, table) || count == 0 || count > 64) return 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        Range r{}; uintptr_t records = 0;
+        if (!peek(table + i * sizeof r, r)) return 0;
+        if (r.to <= r.from || r.to - r.from > 200000 || !peek(r.records_at + 0x30, records) || !records) continue;
+        for (uint32_t first = r.from; first < r.to && looked < MOST; first += SOME) {
+            const uint32_t n = std::min(SOME, r.to - first); looked += n;
+            if (!peek(records + uintptr_t(first - r.from) * RECORD, some, size_t(n) * RECORD)) break;
+            for (uint32_t t = 0; t < n; ++t) { uint64_t hash; memcpy(&hash, some + t * RECORD + 0x10, sizeof hash); if (hash == PED_TASK) return first + t; }
+        }
+    }
+    return 0;
+}
+// The same for a script that is about to run, asked once for each program (its place and its table: a place is used again).
+uint32_t ped_task_of(uintptr_t script_thread)
+{
+    static std::unordered_map<uintptr_t, std::pair<uintptr_t, uint32_t>> known; static std::mutex one; std::lock_guard<std::mutex> hold(one);   // (nothing says the game runs its scripts on one thread alone)
+    uintptr_t functions = 0, get = 0, table = 0;
+    if (!peek(script_thread, functions) || !peek(functions + 0x20, get) || !game_code(get)) return 0;
+    const uintptr_t program = reinterpret_cast<ProgramFn>(get)(script_thread); if (!program || !peek(program + 0x148, table)) return 0;
+    if (auto it = known.find(program); it != known.end() && it->second.first == table) return it->second.second;
+    if (known.size() > 256) known.clear();
+    const uint32_t token = ped_task(program); known[program] = {table, token}; return token;
+}
+int32_t create_ped(NativeCtx* c)
+{
+    if (!g_pin || (c->arg_count != 4 && c->arg_count != 5)) return kUnavailable;
+    c->return_count = 2; c->returns[0] = c->returns[1] = 0;
+    const uint32_t token = ped_task_of(g_script); if (!token) return kOk;   // (not now)
+    uint32_t outfit[3] = {}; const bool dressed = c->arg_count == 5 && c->args[4] != 0 && ltl_outfit(c->args[0], uint32_t(c->args[4]), outfit) != 0;
+    NativeCtx in{sizeof(NativeCtx), 14, 0, 0, {}, {}};
+    // (model, place, heading, hidden, 0, 1, 0, the outfit or -15793149 for the game's own pick, 1, 0, 0, the task)
+    const uint64_t args[14] = {c->args[0], c->args[1], c->args[2], uint32_t(c->args[3]), 0, 0, 1, 0, dressed ? outfit[0] | uint64_t(outfit[1]) << 32 : 0, dressed ? outfit[2] : uint32_t(-15793149), 1, 0, 0, token};
+    memcpy(in.args, args, sizeof args);
+    if (const int32_t status = host_invoke_native(nullptr, CREATE_PED_OUTFIT_VARIANT, &in); status != kOk) return status;
+    const uintptr_t task = in.returns[0];
+    if (task >= 0x10000) { auto* h = ltl_task_holder(); if (h[0]) g_unpin(h); h[0] = h[1] = 0; g_pin(h, reinterpret_cast<void*>(task)); }
+    c->returns[0] = task != 0; c->returns[1] = dressed;
+    return kOk;
+}
 int32_t host_register_tick(void*, TickFn fn, void* user, Handle* h) { g_tick_user = user; g_tick.store(fn, std::memory_order_release); if (h) *h = {1, 1}; return kOk; }
 int32_t host_unregister_tick(void*, Handle) { g_tick.store(nullptr, std::memory_order_release); return kOk; }
 int32_t host_invoke_native(void*, uint64_t hash, NativeCtx* c)
 {
     if (!t_in_tick || !c || c->arg_count > 32) return kUnavailable;
+    if (hash == CREATE_VEHICLE) return create_vehicle(c);
+    if (hash == CREATE_PED) return create_ped(c);
     auto it = g_natives.find(hash); if (it == g_natives.end()) return kNoSuchNative;
     // (32-byte aligned and room for 16 results: some handlers write their results with AVX stores, as VISE found)
     alignas(32) uint64_t args[32] = {}; alignas(32) uint64_t result[16] = {};
@@ -309,11 +416,37 @@ int32_t host_invoke_native(void*, uint64_t hash, NativeCtx* c)
 }
 HostApi g_host{sizeof(HostApi), 1, 1, nullptr, host_log, host_register_tick, host_unregister_tick, nullptr, nullptr, nullptr, host_invoke_native, nullptr, nullptr};
 
+
+// Where the jump leads that another program put at a place in the game's code (other_hook.hpp); 0: none, or not to code.
+uintptr_t hooked_by_another(uintptr_t at)
+{
+    uint8_t b[ltl::hook_bytes]; if (!peek(at, b, sizeof b)) return 0;
+    const uintptr_t to = ltl::other_hook(b, at, [](uintptr_t from, void* into, size_t n) { return peek(from, into, n); });
+    for (auto& r : regions()) if (r.from <= to && to < r.to) return r.perms[2] == 'x' ? to : 0;
+    return 0;
+}
+// A hook in front of another program's: only the first 5 bytes change, all at once, and `before` is where that one's jump led.
+bool hook_in_front(uintptr_t at, uintptr_t detour, InterpFn& before)
+{
+    const uintptr_t to = hooked_by_another(at); if (!to || at % 8) return false;
+    uint8_t* stub = ltl::near_pages(at, g_base); if (!stub) return false;
+    const uint8_t jmp[6] = {0xFF, 0x25, 0, 0, 0, 0}; memcpy(stub, jmp, 6); memcpy(stub + 6, &detour, 8); if (!ltl::near_runs(stub)) return false;
+    auto* code = reinterpret_cast<uint64_t*>(at); const uintptr_t page = at & ~uintptr_t(4095);
+    int was = PROT_READ | PROT_EXEC;
+    for (auto& r : regions()) if (r.from <= at && at < r.to) was |= r.perms[1] == 'w' ? PROT_WRITE : 0;
+    if (mprotect(reinterpret_cast<void*>(page), 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) { ltl::near_back(stub); return false; }
+    before = reinterpret_cast<InterpFn>(to);
+    __atomic_store_n(code, ltl::front_jump(*code, at, reinterpret_cast<uintptr_t>(stub)), __ATOMIC_SEQ_CST);
+    mprotect(reinterpret_cast<void*>(page), 4096, was);
+    return true;
+}
+
 // The hook: the interpreter's first bytes (a whole number of instructions that use no addresses of their own, the
 // profile's patch_len) go to a trampoline that jumps back after them; in their place a jump to interp_detour.
 bool hook(const Profile& p)
 {
     const uintptr_t at = g_base + p.tick_rva;
+    if (!bytes_at(at, p.prologue) && hook_in_front(at, reinterpret_cast<uintptr_t>(&interp_detour), g_orig)) { say("the game's script interpreter has another program's hook: the flight goes in front of it"); return true; }
     if (!bytes_at(at, p.prologue)) { say("the game's script interpreter is not what profile %s expects: no flight", p.build.c_str()); return false; }
     auto* tramp = static_cast<uint8_t*>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     if (tramp == MAP_FAILED) { say("no memory for the hook"); return false; }
@@ -332,7 +465,7 @@ bool hook(const Profile& p)
     __atomic_store_n(reinterpret_cast<uint16_t*>(code), uint16_t(0xFEEB), __ATOMIC_SEQ_CST);
     memcpy(code + 2, patch.data() + 2, patch.size() - 2);
     __atomic_store_n(reinterpret_cast<uint16_t*>(code), uint16_t(patch[0] | (patch[1] << 8)), __ATOMIC_SEQ_CST);
-    mprotect(reinterpret_cast<void*>(page), end - page, was | PROT_EXEC);
+    mprotect(reinterpret_cast<void*>(page), end - page, was | PROT_EXEC);   // (never less than it was: the build may have made it ready to run in between)
     return true;
 }
 
@@ -365,18 +498,9 @@ MS uint64_t phase_detour(void* record, void* b, void* c, void* d)
 
 // A jump of five bytes reaches only 2 GB: the stub it goes to (a far jump to the detour, and the moved first bytes with
 // a far jump back) is put in a page near the game's program.
-uint8_t* near_page(uintptr_t at)
-{
-    for (uintptr_t hint = (at & ~uintptr_t(0xFFFF)) - 0x10000; hint > at - 0x7FF00000 && hint > 0x10000; hint -= 0x10000) {
-        void* m = mmap(reinterpret_cast<void*>(hint), 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-        if (m != MAP_FAILED) { if (reinterpret_cast<uintptr_t>(m) == hint) return static_cast<uint8_t*>(m); munmap(m, 4096); }
-    }
-    return nullptr;
-}
-
 void hook_phases(const std::string& build)
 {
-    auto text = read_file(g_root + "/profiles/phases." + build + ".txt");
+    auto text = read_file(root_folder() + "/profiles/phases." + build + ".txt");
     if (text.empty()) { say("no render phases known for program %s: the hook's CPU jobs are not told", build.c_str()); return; }
     uint32_t rva = 0; std::vector<int> entry; size_t from = 0;
     while (from < text.size()) {
@@ -399,13 +523,13 @@ void hook_phases(const std::string& build)
         if (now_ns() - since > 1200000000000LL) { say("the game's render phase function is not what is expected: the hook's CPU jobs are not told"); return; }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
     }
-    uint8_t* stub = near_page(at); if (!stub) { say("no memory near the game's program: the hook's CPU jobs are not told"); return; }
+    uint8_t* stub = ltl::near_pages(at, g_base); if (!stub) { say("no memory near the game's program: the hook's CPU jobs are not told"); return; }
     // stub: [0] a far jump to the detour; [16] the moved bytes, then a far jump back after them
     const uint8_t far[6] = {0xFF, 0x25, 0, 0, 0, 0};
     uintptr_t to = reinterpret_cast<uintptr_t>(&phase_detour); memcpy(stub, far, 6); memcpy(stub + 6, &to, 8);
     memcpy(stub + 16, reinterpret_cast<void*>(at), entry.size());
     uintptr_t back = at + entry.size(); memcpy(stub + 16 + entry.size(), far, 6); memcpy(stub + 16 + entry.size() + 6, &back, 8);
-    mprotect(stub, 4096, PROT_READ | PROT_EXEC);
+    if (!ltl::near_runs(stub)) { say("the code near the game's program can't run: the hook's CPU jobs are not told"); return; }
     g_phase_orig = reinterpret_cast<PhaseFn>(stub + 16);
 
     std::vector<uint8_t> patch(entry.size(), 0x90); patch[0] = 0xE9; const int32_t rel = int32_t(reinterpret_cast<intptr_t>(stub) - intptr_t(at + 5)); memcpy(&patch[1], &rel, 4);
@@ -438,12 +562,30 @@ void watch()
     if (!g_flight_wanted) return;
     if (!load_natives(*p)) { say("no natives.%s.json: no flight", p->build.c_str()); return; }
     // (its code may still be being put in place and patched by the build: its interpreter's bytes are waited for)
-    while (!bytes_at(g_base + p->tick_rva, p->prologue) && now_ns() - from < 1200000000000LL) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    // (another program's hook there stays: after 10 s of it, the flight goes in front of it)
+    for (int64_t other = 0; !bytes_at(g_base + p->tick_rva, p->prologue) && now_ns() - from < 1200000000000LL; std::this_thread::sleep_for(std::chrono::milliseconds(500))) {
+        if (!hooked_by_another(g_base + p->tick_rva)) other = 0;
+        else if (!other) other = now_ns();
+        else if (now_ns() - other > 10000000000LL) break;
+    }
+    // (hooked at once, before the build may hook the same place; the rest is looked for when the build has the code ready to run)
+    if (!hook(*p)) return;
+    // (asked of the page after the hook's: the hook makes its own ready)
+    const uintptr_t beside = ((g_base + p->tick_rva) & ~uintptr_t(4095)) + 8192;
+    while (!game_code(beside)) {
+        if (now_ns() - from > 1200000000000LL) { say("the game's code was not ready to run in 20 minutes: no flight"); return; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    ltl_game_at(g_base);
+    if (!p->create_scan.empty()) g_submit = reinterpret_cast<SubmitFn>(locate(p->create_scan));
+    if (!g_submit) say("no way to make cars found in this game: a route with cars of its own cannot be flown");
+    // (known by its place, as VISE has it, so in this one version of the game only)
+    if (constexpr uintptr_t PIN = 0x0381A110, UNPIN = 0x0205D410; p->build == "1.0.2.1" && game_code(g_base + PIN) && game_code(g_base + UNPIN)) { g_pin = reinterpret_cast<PinFn>(g_base + PIN); g_unpin = reinterpret_cast<UnpinFn>(g_base + UNPIN); }
+    else say("no way to make people known in this game: a route with people of its own cannot be flown");
     if (!p->context_scan.empty()) {
         g_container = reinterpret_cast<ContainerFn>(locate(p->context_scan));
         say(g_container ? "the scripts' resource container is known" : "the scripts' resource container was not found: every script that can take commands is used");
     }
-    if (!hook(*p)) return;
     alignas(16) uint8_t info[128] = {};
     const int32_t status = g_init ? g_init(&g_host, info) : 1;
     say("hooked the game's script interpreter; the flight %s", status == 0 ? "is ready" : "did not start");
@@ -451,6 +593,7 @@ void watch()
     for (int i = 0; i < 120 && g_tick.load(); ++i) {
         std::this_thread::sleep_for(std::chrono::seconds(30));
         say("script turns %llu, flight ticks %llu", static_cast<unsigned long long>(g_interp_calls.load()), static_cast<unsigned long long>(g_ticks.load()));
+        if (!g_ticks.load()) say("the flight waits for %s", g_waits_for.load());
     }
 }
 
@@ -464,12 +607,16 @@ void start(const char* root, bool flight)
 {
     if (flight) g_flight_wanted = true;
     std::call_once(g_started, [root] {
-        g_root = root ? root : "script-host";
-        g_log = fopen((g_root + "/ltl-flight.log").c_str(), "a");
+        root_folder() = root ? root : "script-host";
+        g_log = fopen((root_folder() + "/ltl-flight.log").c_str(), "a");
         std::thread(watch).detach();
     });
 }
 } // namespace
+
+// For the tests in src/lib.rs.
+OUT uint32_t ltlhost_ped_task(uintptr_t program) { return ped_task(program); }
+extern "C" int32_t ltl_in_front(uintptr_t target, uintptr_t detour, uintptr_t* before) { InterpFn was = nullptr; const bool in = hook_in_front(target, detour, was); *before = reinterpret_cast<uintptr_t>(was); return in; }
 
 OUT int vise_core_bootstrap(const char* root) { start(root, true); return 1; }
 

@@ -21,8 +21,8 @@ namespace Ltl
             {
                 var h = Os.Pc.Hardware();
                 foreach (var k in new[] { "gpu", "gpu_driver", "windows", "windows_last_update", "system_last_update", "system", "display", "desktop_gpu" }) if (h.TryGetValue(k, out var v)) s[k] = Convert.ToString(v);
-                try { s["game_gpu"] = Os.Cards.Main()?.Name; } catch { }
-                try { var d = new DriveInfo(Lab.Root); s["free_gb"] = Math.Round(d.AvailableFreeSpace / 1073741824.0, 1); s["drive"] = d.Name.Length > 1 ? Paths.Bare(d.Name) : d.Name; } catch { }
+                try { s["game_gpu"] = Os.Cards.Main()?.Name; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                try { var d = new DriveInfo(Lab.Root); s["free_gb"] = Math.Round(d.AvailableFreeSpace / 1073741824.0, 1); s["drive"] = d.Name.Length > 1 ? Paths.Bare(d.Name) : d.Name; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 var before = Last();
                 if (before != null) s["changed"] = Changes(before, s);
                 U.Log(File0, Json.Write(s, false));

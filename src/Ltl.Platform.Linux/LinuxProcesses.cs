@@ -13,11 +13,11 @@ namespace Ltl
 {
     public sealed class LinuxProcesses : IProcesses
     {
-        public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null) => StartTracked(exe, args, dir, outFile, errFile, env, own, load).Id;
-        public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, string load = null)
+        public int Start(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, params string[] load) => StartTracked(exe, args, dir, outFile, errFile, env, own, load).Id;
+        public IChild StartTracked(string exe, string args, string dir, string outFile, string errFile, string env = null, bool own = false, params string[] load)
         {
             if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException($"{U.Leaf(exe)} is a Windows program: on Linux the Lab runs native Linux builds only");
-            var s = new LinuxStart(exe, args, dir, outFile, errFile, env, own, load); LoadQueued = own && load != null; if (own) Os.OwnGames.Add(s.Id); return s;
+            var s = new LinuxStart(exe, args, dir, outFile, errFile, FrameLayer.LoadableWithSpaces(env), own, load.SingleOrDefault()); LoadQueued = own && load.Length > 0; if (own) Os.OwnGames.Add(s.Id); return s;
         }
         // (through the program its first line names, so that a script unpacked without its run permission starts too)
         public int StartScript(string file, string dir, string outFile, string errFile, string env)
@@ -32,6 +32,7 @@ namespace Ltl
 
         // Gone, or ended with its parent not told yet (state Z): not alive.
         public bool Alive(int pid) { var s = Stat(pid); return s != null && s[0] != "Z" && s[0] != "X"; }
+        public int Drawing(int pid) => FrameRing.Drawing(pid);
         // In clock ticks since the PC started (/proc/<pid>/stat, field 22).
         // (the kernel counts from the PC's start, in hundredths of a second, the time it slept too)
         public static DateTime Started(int pid) { var t = Os.Processes.StartTicks(pid); return t == 0 ? DateTime.Now : U.PcStarted().AddMilliseconds(t * 10); }
@@ -87,6 +88,7 @@ namespace Ltl
             try
             {
                 if (Regex.IsMatch(Path.GetFileName(file ?? ""), @"\.(so(\.[0-9.]+)?|o|a|ko|debug|exe|dll)$", RegexOptions.IgnoreCase)) return false;
+                if (new FileInfo(file).Length < 18) return false;   // (never opened: a named pipe, which has no length, holds whoever opens it for good)
                 using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
                     var b = new byte[18]; if (f.Read(b, 0, 18) < 18 || b[0] != 0x7F || b[1] != 'E' || b[2] != 'L' || b[3] != 'F') return false;

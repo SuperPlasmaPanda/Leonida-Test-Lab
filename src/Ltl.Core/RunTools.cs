@@ -123,7 +123,7 @@ namespace Ltl
             if (abLabels == null || (DateTime.Now - abAt).TotalSeconds > 60)
             {
                 var s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try { foreach (var f in Directory.GetFiles(Lab.R("ab-sets"), "*.json")) foreach (Match m in Regex.Matches(U.Read(f), "\"([A-Za-z0-9][\\w.-]*)\"")) s.Add(m.Groups[1].Value); } catch { }
+                try { foreach (var f in Directory.GetFiles(Lab.R("ab-sets"), "*.json")) foreach (Match m in Regex.Matches(U.Read(f), "\"([A-Za-z0-9][\\w.-]*)\"")) s.Add(m.Groups[1].Value); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 abLabels = s; abAt = DateTime.Now;
             }
             return abLabels.Contains(label);
@@ -215,9 +215,11 @@ namespace Ltl
             if (tf.TryGetValue("nvidia-smi", out var smi) && smi.StartsWith("off")) lines.Add("NVSMI=0");
         }
         // The queue keys that choose tools (left out when a run is queued again with KeysFor; Tracy's and PIX's: old runs' lines).
-        public static readonly Regex ToolKey = new Regex("^(TRACY|TRACY_ALLOC|TRACY_GPU|DEEP|WPR|PIX|PIXGPU|RGP|NSYS|NSYSDELAY|NVSMI|TOOLS)=");
+        public static readonly Regex ToolKey = new Regex("^(" + string.Join("|", QueueKey.Names(KeyIs.Tool)) + ")=");
         // A line on two tool sets that are not the same, or null when they are.
         public static bool OnLinux(string set) => (set ?? "").Split(new[] { " + " }, StringSplitOptions.None).Contains(LinuxRun);
+        // The same tools on Windows: the set without Linux' part.
+        public static string OnWindows(string set) => SetName((set ?? "").Split(new[] { " + " }, StringSplitOptions.None).Where(p => p != LinuxRun));
         public static string Mismatch(string a, string b) => (a ?? "") == (b ?? "") ? null : OnLinux(a) != OnLinux(b) ? $"not like for like: A ran on {(OnLinux(a) ? "Linux" : "Windows")}, B on {(OnLinux(b) ? "Linux" : "Windows")} (other drivers and another frame timer: compare runs of one system)" : $"not like for like: A ran with {Low(a)}, B with {Low(b)} (captures cost frames: compare runs with the same tools)";
         static string Low(string set) => string.IsNullOrEmpty(set) ? "no capture tools" : set;
     }

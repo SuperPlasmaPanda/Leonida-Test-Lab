@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using System.Collections.Generic;
@@ -17,7 +18,9 @@ namespace Ltl
 
         internal static void CheckPath(string path)
         {
-            for (var p = Path.GetFullPath(path); p != null; p = Path.GetDirectoryName(p))
+            // (as far as the Lab's own folders: that one of them, or a folder above, is a link is the person's choice of where they lie)
+            var own = new[] { Lab.Root, Lab.Data, Lab.Results, Lab.Builds, Lab.Cache, Lab.Tools }.Where(d => !string.IsNullOrEmpty(d)).Select(d => Path.TrimEndingDirectorySeparator(Path.GetFullPath(d))).ToArray(); var asked = Path.GetFullPath(path);
+            for (var p = asked; p != null && (p == asked || !own.Contains(p, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)); p = Path.GetDirectoryName(p))
                 if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("Linked path skipped: " + p);
         }

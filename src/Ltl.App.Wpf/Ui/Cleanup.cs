@@ -54,6 +54,7 @@ namespace Ltl
 
         void CleanupDialog()
         {
+            if (OtherLab.Borrowed(Lab.Builds)) { Box("This test copy uses the builds and shaders of another Test Lab. Free up space there.", "Free up space"); return; }
             if (Runner.Current != null || U.GameRunning()) { Box("A test or the game is running. Free up space when it is over.", "Free up space"); return; }
             // Compiler leftovers inside each build's target folders (the built game itself is kept).
             Func<IEnumerable<string>> buildDirs = () => SubDirs(Lab.Builds).Where(b => !CleanupRules.ProtectedBuild(Path.GetFileName(b))).SelectMany(b => new[] { "target", "target-tracy" }.Select(t => Path.Combine(b, t))).Where(PlainDir).SelectMany(t => new[] { "debug" }.Concat(new[] { "deps", "build", "incremental", ".fingerprint", "examples" }.Select(x => Path.Combine("release", x))).Select(x => Path.Combine(t, x))).Where(d => PlainDir(Path.GetDirectoryName(d)) && PlainDir(d));
@@ -65,7 +66,7 @@ namespace Ltl
                 return all.Where(f => !keep.Contains(f)).ToList();
             };
             // The build run last (by the newest result), and every other build's folder and shader cache.
-            string lastBuild = ""; try { lastBuild = U.Csv(Lab.R("summary.csv")).Select(r => Data.Info(r.Get("label")).Build).LastOrDefault(b => b != "" && Directory.Exists(Path.Combine(Lab.Builds, b))) ?? ""; } catch { }
+            string lastBuild = ""; try { lastBuild = U.Csv(Lab.R("summary.csv")).Select(r => Data.Info(r.Get("label")).Build).LastOrDefault(b => b != "" && Directory.Exists(Path.Combine(Lab.Builds, b))) ?? ""; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             Func<IEnumerable<string>> otherBuilds = () =>
             {
                 var builds = SubDirs(Lab.Builds).Where(b => CleanupRules.CleanupBuild(Path.GetFileName(b), lastBuild)).ToList();
@@ -75,6 +76,7 @@ namespace Ltl
             var items = new List<Junk> {
                 new Junk { Name = $"Replaced reports older than {days} days", Note = "Keeps the current report, pending recovery copies and any folder with a note. Set ArchiveDays in Settings.txt to change the retention period.", Dirs = () => Storage.Expired(Lab.Export, DateTime.UtcNow.AddDays(-days)) },
                 new Junk { Name = "Compiler leftovers of the builds", Note = "The built games stay and still run. The next time a build's code changes, building it takes a few minutes again.", Dirs = buildDirs },
+                new Junk { Name = "Kept downloads of builds", Note = "The files the builds came as. Without them, a build whose page is gone can't be put back. To delete only some: Settings > Advanced > Open folder.", Dirs = () => PlainDir(KeptDownloads.Folder) ? KeptDownloads.All().Select(k => k.Dir) : Enumerable.Empty<string>() },
                 new Junk { Name = "Shader caches", Note = "Each build makes its shaders again on its next run (run a warm-up first, or that run is slower).", Dirs = () => BuildCaches(SubDirs(Lab.Builds).Where(b => !CleanupRules.ProtectedBuild(Path.GetFileName(b)))).Concat(SubDirs(Lab.Cache).Where(d => new[] { "NVIDIA-DXCache", "AMD-DxCache" }.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))) },
                 new Junk { Name = "Extra pictures of old runs", Note = "Each run keeps its picture on the deck and its last picture; the loading pictures go.", Files = oldPics },
                 new Junk { Name = "Tracy captures", Note = "The timelines themselves (.tracy). Their summaries and tables are kept.", Files = () => { try { return Directory.GetFiles(Lab.Results, "*.tracy"); } catch { return new string[0]; } } },
@@ -114,7 +116,7 @@ namespace Ltl
                     catch (Exception) { skipped++; n = 0; jj.Plans.Clear(); }
                     jj.Targets = jj.Plans.Keys.ToArray();
 
-                    try { d.Dispatcher.BeginInvoke(new Action(() => { ((Run)tb.Inlines.ElementAt(1)).Text = "  " + Size(n) + (skipped > 0 ? $" ({skipped} skipped)" : ""); jj.Box.IsEnabled = n > 0; })); } catch { }
+                    try { d.Dispatcher.BeginInvoke(new Action(() => { ((Run)tb.Inlines.ElementAt(1)).Text = "  " + Size(n) + (skipped > 0 ? $" ({skipped} skipped)" : ""); jj.Box.IsEnabled = n > 0; })); } catch (Exception passed) { Diagnostics.Skipped(passed); }
                 });
             }
             ((Button)d.FindName("Yes")).Click += (s, e) =>

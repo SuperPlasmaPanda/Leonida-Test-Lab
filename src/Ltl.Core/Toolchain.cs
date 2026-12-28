@@ -45,7 +45,7 @@ namespace Ltl
         static string VsPath()
         {
             var vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
-            if (vsPath == null) vsPath = File.Exists(vswhere) ? U.Run(vswhere, "-latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath", null, 30000).Trim() : "";
+            if (vsPath == null) vsPath = File.Exists(vswhere) ? U.Run(vswhere, "-latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath -utf8", null, 30000, out _, System.Text.Encoding.UTF8).Trim() : "";
             return vsPath;
         }
         static string FullDir => Path.Combine(Lab.Tools, "Microsoft C++"); static string LibsDir => Path.Combine(Lab.Tools, "Microsoft C++ libraries");
@@ -73,7 +73,7 @@ namespace Ltl
                 Net.Download(ru, ri, Net.Get(ru + ".sha256").Split(' ')[0]);
                     if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(ri, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                     File.AppendAllText(Log, U.Run(ri, "-y --no-modify-path --profile minimal --default-toolchain none", null, 900000));
-                    try { File.Delete(ri); } catch { }
+                    try { File.Delete(ri); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 if (Linux) return File.Exists(Cargo);
                 Env(LinkerKey, null); Env("CARGO_FEATURE_PURE", null);
@@ -175,8 +175,8 @@ namespace Ltl
                 using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
                 { p.WaitForExit(); File.AppendAllText(Log, $"SDK {m} : {p.ExitCode}\r\n"); if (p.ExitCode != 0 && p.ExitCode != 3010) sdkBad++; }
             }
-            try { Directory.Delete(dl, true); } catch { }
-            foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch { }
+            try { Directory.Delete(dl, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (sdkBad == 0) U.Write(Path.Combine(dest, "parts", "sdk.done"), ""); else File.AppendAllText(Log, "SDK: " + sdkBad + " parts failed, tried again next time\r\n");   // (a failed unpack is not marked done for good)
         }
         // The small set: only the libraries a build is linked with (Microsoft's C runtime and Windows' own),
@@ -203,18 +203,18 @@ namespace Ltl
                 using (var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/a \"{msi}\" /quiet /qn TARGETDIR=\"{dest}\\sdk\"") { UseShellExecute = false, CreateNoWindow = true }))
                 { p.WaitForExit(); File.AppendAllText(Log, $"SDK libraries {m} : {p.ExitCode}\r\n"); if (p.ExitCode != 0 && p.ExitCode != 3010) sdkBad++; }
             }
-            try { Directory.Delete(dl, true); } catch { }
+            try { Directory.Delete(dl, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // Only the 64-bit libraries are kept.
             try
             {
                 var kit = Path.Combine(dest, "sdk", "Windows Kits", "10");
-                foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch { }
+                foreach (var f in Directory.GetFiles(Path.Combine(dest, "sdk"), "*.msi")) try { File.Delete(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 foreach (var d in new[] { "Include", "Source", "bin", "Redist" }) if (Directory.Exists(Path.Combine(kit, d))) Directory.Delete(Path.Combine(kit, d), true);
                 foreach (var kd in Directory.GetDirectories(Path.Combine(kit, "Lib"))) foreach (var part in Directory.GetDirectories(kd)) foreach (var arch in Directory.GetDirectories(part)) if (!arch.EndsWith("\\x64", StringComparison.OrdinalIgnoreCase)) Directory.Delete(arch, true);
                 var vcRoot = Path.Combine(dest, "VC", "Tools", "MSVC");
                 foreach (var vd in Directory.GetDirectories(vcRoot)) foreach (var sub in Directory.GetDirectories(Path.Combine(vd, "lib", "x64"))) Directory.Delete(sub, true);   // (store, uwp, onecore variants)
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (sdkBad == 0) U.Write(Path.Combine(dest, "parts", "sdk.done"), ""); else File.AppendAllText(Log, "SDK: " + sdkBad + " parts failed, tried again next time\r\n");   // (a failed unpack is not marked done for good)
         }
         static bool UseLibs(string dest)
@@ -232,7 +232,7 @@ namespace Ltl
         static bool UseMsvc(string dest)
         {
             var vcRoot = Path.Combine(dest, "VC", "Tools", "MSVC"); var kit = Path.Combine(dest, "sdk", "Windows Kits", "10");
-            if (!Directory.Exists(vcRoot) || !Directory.Exists(Path.Combine(kit, "Include"))) return false;
+            if (!Directory.Exists(vcRoot) || !Directory.Exists(Path.Combine(kit, "Include")) || !File.Exists(Path.Combine(dest, "parts", "sdk.done"))) return false;   // (a part of it that failed is got again, as with UseLibs)
             Func<string, Version> ver = n => Version.TryParse(Path.GetFileName(n), out var v) ? v : new Version(0, 0);
             var vc = Directory.GetDirectories(vcRoot).OrderByDescending(ver).FirstOrDefault();
             var sv = Directory.GetDirectories(Path.Combine(kit, "Include")).OrderByDescending(ver).FirstOrDefault();
@@ -253,7 +253,7 @@ namespace Ltl
             if (!exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;   // (a Linux program has no use for it)
             Os.OnlyWindows("putting the Visual C++ runtime beside a game");
             var win = Environment.GetEnvironmentVariable("windir");
-            if (new[] { "vcruntime140.dll", "vcruntime140_1.dll" }.All(f => File.Exists(Path.Combine(win, "System32", f)))) return;   // (one from before 2019 has only the first, and a game built since needs both)
+            if (new[] { "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll" }.All(f => File.Exists(Path.Combine(win, "System32", f)))) return;   // (one from before 2019 has only the first, and a game built since needs both)
             var rt = Path.Combine(Lab.Tools, "Microsoft C++ runtime");
             if (!Directory.Exists(rt) || Directory.GetFiles(rt, "vcruntime140*.dll").Length == 0)
             {
@@ -267,7 +267,7 @@ namespace Ltl
                     ExpandPackage(c, $"Microsoft.VC.{MsvcVersion(c)}.CRT.Redist.X64.base", tmp);
                     var d = Directory.GetFiles(tmp, "vcruntime140.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains("\\x64\\"));
                     if (d != null) foreach (var f in Directory.GetFiles(Path.GetDirectoryName(d), "*.dll")) File.Copy(f, Path.Combine(rt, Path.GetFileName(f)), true);
-                    try { Directory.Delete(tmp, true); } catch { }
+                    try { Directory.Delete(tmp, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
             }
             var dir = Path.GetDirectoryName(exePath);

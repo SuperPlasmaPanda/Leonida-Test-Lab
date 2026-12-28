@@ -31,11 +31,12 @@ namespace Ltl
         // Starts reading the game's block for the timed seconds (null when the game has none).
         // The game a benchmark's own reader is reading now (0: none): an overlay over it only reads along.
         public static volatile int Recording;
-        public static Thread Start(int gamePid, int seconds, string label, int level, Func<bool> stop, Action<string> say)
+        public static Thread Start(int gamePid, int seconds, string label, int level, bool overlayAsks, Func<bool> stop, Action<string> say)
         {
             var r = HookReader.Open(gamePid, level); if (r == null) return null;
+            if (overlayAsks && r.Outside) r.Level = level = HookReader.Detail;   // (a build's own hook costs a few percent in detail: only when the run itself asks, HOOK=2)
             Recording = gamePid;
-            if (r.Outside) say?.Invoke($"{label}: the Lab's card timer is in the game: the card's work is recorded" + (level == HookReader.Detail ? ", timed on one frame in four" : " (not timed: the run does not read it in detail)"));
+            if (r.Outside) say?.Invoke($"{label}: the Lab's card timer is in the game: the card's work is recorded" + (level == HookReader.Detail ? ", timed on one frame in " + HookReader.TimedFrames : " (not timed: the run does not read it in detail)"));
             else say?.Invoke(level == HookReader.Detail ? $"{label}: the build has the Lab hook ({r.Build}): its own timings are recorded, in detail (HOOK=2: costs a few percent of fps)" : $"{label}: the build has the Lab hook ({r.Build}): its frames and state are recorded (HOOK=2 for its timings by pass and job)");
             var timer = r.Outside ? null : HookReader.OpenTimer(gamePid, HookReader.Frames);   // (a build with its own hook: the timer's readings too)
             var t = new Thread(() =>
@@ -60,13 +61,13 @@ namespace Ltl
                         }
                     }
                     var route = Lab.R(label + "-route.txt"); var zones = FlightTrim.Clocks(U.Lines(File.Exists(route) ? route : Lab.R(label + "-ztrx.err")));
-                    var sum = Summarize(snaps, Timed(snaps, at, began, zones, Stopwatch.Frequency)); sum.Build = r.Build;
+                    var sum = Summarize(snaps, Timed(snaps, at, began, zones, Stopwatch.Frequency), r.Outside); sum.Build = r.Build;
                     if (timer != null) { var ts = Summarize(tsnaps, Timed(tsnaps, tat, began, zones, Stopwatch.Frequency)); sum.Values = ts.Values; sum.Events = ts.Events; }
                     if (!r.Outside) CardNames.Learn(sum.WorkPhases);   // (a build that says its passes teaches the Lab their names)
                     U.Write(Lab.R(label + "-hook.json"), Json.Write(ToJson(sum)));
                 }
                 catch (Exception ex) { say?.Invoke($"{label}: Lab hook recording stopped: {ex.Message}"); }
-                finally { try { timer?.Dispose(); } catch { } if (Recording == gamePid) Recording = 0; }
+                finally { try { timer?.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } if (Recording == gamePid) Recording = 0; }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start(); return t;
         }
@@ -82,16 +83,17 @@ namespace Ltl
         }
 
         // Averages over readings, each weighted by its game frames (its frames shown where the game counted none).
-        // timed: which of them count (null: all).
-        public static Summary Summarize(IList<HookSnapshot> read, bool[] timed = null)
+        // timed: which of them count (null: all). own: the Lab's own card timer, which times one frame in eight: a reading without
+        // any card work had none of those, and says nothing about the card. (a build's own hook times every frame: nothing is none)
+        public static Summary Summarize(IList<HookSnapshot> read, bool[] timed = null, bool own = false)
         {
             var snaps = timed == null ? read : read.Where((s, i) => timed[i]).ToList();
             var sum = new Summary { Readings = snaps.Count };
-            var acc = new Dictionary<string, Avg>(); double weight = 0;
+            var acc = new Dictionary<string, Avg>(); double weight = 0, card = 0; bool Card(int kind) => kind == HookReader.Phase || kind == HookReader.Work;
             foreach (var s in snaps)
             {
                 double w = s.GameFrames > 0 ? s.GameFrames : s.Presents; if (w <= 0) continue;
-                weight += w; sum.Seconds += s.PeriodMs / 1000; sum.Presents += s.Presents; sum.GameFrames += s.GameFrames;
+                weight += w; if (!own || s.Entries.Any(e => Card(e.Kind))) card += w; sum.Seconds += s.PeriodMs / 1000; sum.Presents += s.Presents; sum.GameFrames += s.GameFrames;
                 foreach (var e in s.Entries.Where(e => e.Kind != HookReader.PlotValue))
                 {
                     var key = e.Kind + "|" + e.Name + "|" + (e.Kind == HookReader.Work ? "" : e.Extra.ToString());
@@ -99,7 +101,7 @@ namespace Ltl
                     a.Ms += e.A * w; a.Count += e.B * w; a.Longest = Math.Max(a.Longest, e.C);
                 }
             }
-            foreach (var a in acc.Values) { a.Ms /= Math.Max(weight, 1); a.Count /= Math.Max(weight, 1); }
+            foreach (var a in acc.Values) { double by = Math.Max(Card(a.Kind) ? card : weight, 1); a.Ms /= by; a.Count /= by; }
             // The same in every build: the game's passes, the build's additions by tag (CardNames).
             var rows = new Dictionary<string, Avg>(); double rw = 0;
             foreach (var s in snaps)

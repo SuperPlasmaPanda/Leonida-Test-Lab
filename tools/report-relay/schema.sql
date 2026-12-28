@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS results (
   received TEXT NOT NULL,
   pc TEXT NOT NULL,              -- salted hash of the Lab's random id: counts PCs, says nothing about them
   lab_version TEXT NOT NULL,
-  test TEXT NOT NULL,            -- deck-spin | camera-flight
+  test TEXT NOT NULL,            -- benchmark | deck-spin | camera-flight
   save_fingerprint TEXT NOT NULL DEFAULT '',  -- hash of the save the test started from
   width INTEGER NOT NULL, height INTEGER NOT NULL,
   dlss_mode TEXT NOT NULL, rr INTEGER NOT NULL,
@@ -15,8 +15,10 @@ CREATE TABLE IF NOT EXISTS results (
   cpu_busy_ms REAL, gpu_busy_ms REAL,
   changes TEXT,                  -- what the run changed from its build's defaults, JSON [{setting, value, why}] (the board's *); NULL: none
   system TEXT NOT NULL DEFAULT 'windows',  -- windows | linux: never on one board (results.js SYSTEMS)
-  timing TEXT,                   -- a camera flight from a Lab before 3.0.1 (flights.js): adjusted | old (may read high); NULL: nothing to say
-  original TEXT                  -- adjusted: the numbers as they were sent, JSON
+  timing TEXT,                   -- locked: everything in the test the same in every run (Lab 3.2); blur-off: not locked, motion blur off (Lab 3.2); else the older version of the test, and of a
+                                 -- camera flight from a Lab before 3.0.1 (flights.js): adjusted | old (may read high); NULL: nothing more to say
+  original TEXT,                 -- adjusted: the numbers as they were sent, JSON
+  parts TEXT                     -- benchmark: its parts' own numbers, JSON [{name, seconds, fps_median, low_1, low_01}]; NULL: another test
 );
 CREATE INDEX IF NOT EXISTS results_received ON results(received);
 CREATE INDEX IF NOT EXISTS results_pc ON results(pc);   -- (finds a run that is sent a second time)

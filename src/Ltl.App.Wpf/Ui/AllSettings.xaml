@@ -1,0 +1,15 @@
+      <TextBlock Text="What each build starts with when you press Play. Pick a setting on the first line to give every build the same one, written the way each build needs it." TextWrapping="Wrap" Foreground="#A39AB3" Margin="0,0,0,14"/>
+      <Border BorderBrush="#2E2639" BorderThickness="1" CornerRadius="8" Background="#17141E">
+        <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"><Grid x:Name="Table" Margin="14,10,14,10"/></ScrollViewer>
+      </Border>
+      <TextBlock x:Name="Legend" Text="&#x2014;: the build has no such setting.  Game decides: the build says nothing about it, or was not benchmarked yet (its launcher is read then).  Orange: you changed it from the build's own." TextWrapping="Wrap" FontSize="11" Foreground="#8E85A0" Margin="0,8,0,0"/>
+      <CheckBox x:Name="Tests" Content="Start new benchmarks with them too: resolution, upscaler, render scale, Ray Reconstruction and HDR" Margin="0,16,0,0"
+                ToolTip="They are filled in when you open the Benchmark window, where you can still change them. Frame generation stays off in every test."/>
+      <TextBlock x:Name="TestsNow" TextWrapping="Wrap" FontSize="11" Foreground="#8E85A0" Margin="26,3,0,0"/>
+      <DockPanel Margin="0,18,0,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
+          <Button x:Name="Cancel" Content="Close" Style="{StaticResource Btn}" Margin="0,0,8,0"/>
+          <Button x:Name="Ok" Content="Set for all builds" Style="{StaticResource Btn}" Background="#FFA45C" Foreground="#120F18" FontWeight="SemiBold"/>
+        </StackPanel>
+        <TextBlock x:Name="Err" Foreground="#D9CFE3" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      </DockPanel>

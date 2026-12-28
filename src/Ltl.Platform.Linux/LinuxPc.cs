@@ -139,10 +139,18 @@ namespace Ltl
     {
         // The one marked primary, else the largest.
         public static XScreen Main() { var all = All(); return all.FirstOrDefault(s => s.Primary) ?? all.OrderByDescending(s => (long)s.Width * s.Height).FirstOrDefault(); }
+        static readonly X11Windows own = new X11Windows(); internal static bool ByItself;   // (ByItself: for the check)
+        // What xrandr says, or the same words from the X server itself where that program is missing.
+        internal static string[] Said()
+        {
+            var said = ByItself ? null : Sys.Ask("xrandr", "--current");
+            if (said == null && X11Windows.Here) try { said = own.Screens(); } catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException || e is InvalidOperationException) { Diagnostics.Skipped(e); }
+            return (said ?? "").Split('\n');
+        }
         public static List<XScreen> All()
         {
             var l = new List<XScreen>(); XScreen now = null;
-            foreach (var line in (Sys.Ask("xrandr", "--current") ?? "").Split('\n'))
+            foreach (var line in Said())
             {
                 var m = Regex.Match(line, @"^(\S+) connected (primary )?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)");
                 if (m.Success) { var mm = Regex.Match(line, @"(\d+)mm x (\d+)mm"); l.Add(now = new XScreen { Mm = mm.Success ? (int.Parse(mm.Groups[1].Value), int.Parse(mm.Groups[2].Value)) : default, Name = m.Groups[1].Value, Primary = m.Groups[2].Success, Width = int.Parse(m.Groups[3].Value), Height = int.Parse(m.Groups[4].Value), X = int.Parse(m.Groups[5].Value), Y = int.Parse(m.Groups[6].Value) }); continue; }

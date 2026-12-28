@@ -5,49 +5,21 @@ fn main() {
         return linux();
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    // (VISE's core itself is built by the crate beside this one, visecore, and only when it changes)
     println!("cargo:rerun-if-env-changed=LTL_VISE_ROOT");
-    // VISE (letilav0, MIT): core and SDK, kept in third-party/vise at the commit its SOURCE.txt names.
-    // LTL_VISE_ROOT points the build at another copy.
     let vise_root = std::env::var_os("LTL_VISE_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest.join("third-party").join("vise"));
-    let src = vise_root.join("src");
-    assert!(src.join("offline_core.cpp").is_file(), "Set LTL_VISE_ROOT to the VISE source directory");
-    println!("cargo:rerun-if-changed=xinput1_4.def");
-    println!("cargo:rerun-if-changed=xinput_proxy.cpp");
-    println!("cargo:rerun-if-changed={}", vise_root.display());
-    let files = [
-        "code_locator.cpp", "core_config.cpp", "fault_guard.cpp", "fiber_scheduler.cpp", "game_ui.cpp",
-        "game_watchdog.cpp", "hud_hint.cpp", "interaction_text.cpp", "outfit_collections.cpp", "vehicle_create.cpp",
-        "inline_hook.cpp", "near_hook.cpp", "objective_text.cpp", "native_registry.cpp", "offline_core.cpp",
-        "pattern_scanner.cpp", "ped_spawn.cpp", "process_scanner.cpp", "profile.cpp", "text_labels.cpp",
-        "text_messages.cpp", "core_dll.cpp",
-    ];
-    cc::Build::new()
-        .cpp(true)
-        .files(files.iter().map(|f| src.join(f)))
-        .include(vise_root.join("include"))
-        .include(vise_root.join("sdk/include"))
-        .include(vise_root.join("hosts"))
-        .include(vise_root.join("luau-include"))
-        .define("WIN32_LEAN_AND_MEAN", None)
-        .define("NOMINMAX", None)
-        .define("_CRT_SECURE_NO_WARNINGS", None)
-        .define("VISE_BUILDING_CORE_DLL", None)
-        .define("VISE_CORE_HAS_DX12_OVERLAY", "0")
-        .define("DllMain", Some("vise_core_unused_DllMain"))
-        .flag("/std:c++20")
-        .flag("/EHsc")
-        .flag("/permissive-")
-        .flag("/utf-8")
-        .warnings(false)
-        .compile("visecore");
+    println!("cargo:rerun-if-changed=other_hook.hpp");
+    println!("cargo:rerun-if-changed={}", vise_root.join("include").display());
+    game_cars(&manifest, "/std:c++20");
 
     println!("cargo:rerun-if-changed=xinput_proxy.cpp");
     println!("cargo:rerun-if-changed=xinput1_4.def");
     cc::Build::new()
         .cpp(true)
         .file(manifest.join("xinput_proxy.cpp"))
+        .include(vise_root.join("include"))
         .define("WIN32_LEAN_AND_MEAN", None)
         .define("NOMINMAX", None)
         .flag("/std:c++20")
@@ -64,11 +36,38 @@ fn main() {
     }
 }
 
+// The game's list of vehicles, for both.
+fn game_cars(manifest: &std::path::Path, standard: &str) {
+    println!("cargo:rerun-if-changed=game_cars.cpp");
+    println!("cargo:rerun-if-changed=guard.hpp");
+    println!("cargo:rerun-if-changed=watch.hpp");
+    println!("cargo:rerun-if-changed=full.hpp");
+    println!("cargo:rerun-if-changed=own_memory.hpp");
+    println!("cargo:rerun-if-changed=near_memory.hpp");
+    println!("cargo:rerun-if-changed=far.hpp");
+    println!("cargo:rerun-if-changed=far_show.hpp");
+    println!("cargo:rerun-if-changed=wheels.hpp");
+    let mut build = cc::Build::new();
+    build.cpp(true).file(manifest.join("game_cars.cpp")).flag(standard).warnings(true).cpp_link_stdlib(None);
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        // (the stack pointer stays where it is during calls. Without it g++ 13.3 reads the wrong place on the stack after a call into the
+        // game, in a function with a GUARDED in it: found by far_show.rs's check, copies_are_made_moved_and_taken_away)
+        build.flag("-maccumulate-outgoing-args");
+    }
+    if std::env::var_os("CARGO_FEATURE_WATCH").is_some() {
+        build.define("LTL_WATCH", None);
+    }
+    build.compile("ltlcars");
+}
+
 // Linux: VISE's core is not built (it is Windows code); linux_host.cpp gives bench.rs the same host, found from the same
 // profiles. The C++ library goes into the file, so a game's own C++ library is never mixed up with it.
 fn linux() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rerun-if-changed=linux_host.cpp");
+    println!("cargo:rerun-if-changed=own_memory.hpp");
+    println!("cargo:rerun-if-changed=near_memory.hpp");
+    println!("cargo:rerun-if-changed=other_hook.hpp");
     cc::Build::new()
         .cpp(true)
         .file(manifest.join("linux_host.cpp"))
@@ -79,6 +78,7 @@ fn linux() {
         .warnings(true)
         .cpp_link_stdlib(None)
         .compile("ltlhost");
+    game_cars(&manifest, "-std=gnu++20");
     // (the C++ library goes into the file, as in the card timer: named itself, as the linker is asked for as a C one, which
     // does not know -static-libstdc++. Asked of the system it would have to be newer than Ubuntu 22.04's and Debian 12's.)
     println!("cargo:rustc-link-arg=-l:libstdc++.a");

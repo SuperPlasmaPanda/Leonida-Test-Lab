@@ -77,6 +77,10 @@ namespace Ltl
                 What = "recorder: what every thread of the PC did for some seconds, told by Linux itself, for the analysis' CPU parts (AFTER=1) and as a recording of a whole run", HowGot = "comes with the Test Lab; the system asks for administrator rights the first time it records",
                 Page = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab",
                 Find = () => Os.Helper.PresentMon() },
+            new ToolInfo { Id = "ffmpeg", System = "Linux", Name = "FFmpeg", Maker = "the FFmpeg project", License = "free, open source (LGPL 2.1 or later)",
+                What = "video reader: shows the videos of runs", HowGot = "a small build of it comes with the Test Lab, with its licence in Data/App/linux; what that can't read is left to the system's own",
+                Page = "https://ffmpeg.org",
+                Find = () => Os.Helper.PresentMon() },
             new ToolInfo { Id = "hotspot", System = "Linux", Name = "Hotspot", Maker = "KDAB", License = "free, open source (GPL)",
                 What = "viewer: opens the recorder's files as graphs and lists (optional)", HowGot = "from your distribution's own app store or package list, as \"hotspot\"",
                 Page = "https://github.com/KDAB/hotspot",
@@ -120,7 +124,7 @@ namespace Ltl
                 using (var p = System.Diagnostics.Process.Start(psi))
                 {
                     var outText = p.StandardOutput.ReadToEndAsync(); var errText = p.StandardError.ReadToEndAsync();   // (both read alongside: the 30 minutes below really end the wait)
-                    if (!p.WaitForExit(30 * 60 * 1000)) { try { p.Kill(); } catch { } }
+                    if (!p.WaitForExit(30 * 60 * 1000)) { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                     if (t.Here) return "Installed.";
                     U.Log(Lab.R("tools-install.txt"), DateTime.Now.ToString("s") + " " + t.Id + " winget exit " + (p.HasExited ? p.ExitCode : -1) + "\r\n" + (outText.Wait(5000) ? outText.Result : "") + (errText.Wait(5000) ? errText.Result : ""));
                     page = true; return "The Microsoft Store did not install it (details in tools-install.txt): its page opens instead.";
@@ -142,7 +146,7 @@ namespace Ltl
         static string Unzip(ToolInfo t, string url, string zip, Action<string> say)
         {
             var tmp = zip + ".part";
-            if (!DownloadFile(url, tmp, say)) { try { File.Delete(tmp); } catch { } return "The maker's server answered with a page instead of the file: not installed."; }
+            if (!DownloadFile(url, tmp, say)) { try { File.Delete(tmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "The maker's server answered with a page instead of the file: not installed."; }
             var dest = System.IO.Path.Combine(Lab.Tools, t.Unzip); var unpack = dest + ".new";
             try
             {
@@ -156,8 +160,8 @@ namespace Ltl
                 Directory.Move(unpack, dest);
                 return t.Here ? "Installed." : "Unpacked, but the tool was not found in it.";
             }
-            catch (Exception e) { try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch { } return "Not installed: " + e.Message; }
-            finally { try { File.Delete(tmp); } catch { } }
+            catch (Exception e) { try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "Not installed: " + e.Message; }
+            finally { try { File.Delete(tmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         }
 
         // Downloads with progress; false when the server answers with a web page (a sign-in) instead of the file.

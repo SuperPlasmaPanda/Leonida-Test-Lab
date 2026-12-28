@@ -68,13 +68,23 @@ namespace Ltl
                 if (Community.Why(RunOf(59.8, cap: "60"), Check(), Spread(59.8), 144) == null) throw new Exception("a run held by its 60 cap was shared");
                 if (Community.Why(RunOf(41.2, cap: "60"), Check(), Spread(41.2), 144) != null) throw new Exception("a run well under its cap was refused");
             });
+            step("community: what keeps a test off the board is said before it is run", () =>
+            {
+                string of(params string[] more) => Runner.CheckBenchmark(new[] { "zq-r1", "REPO=Zq-1.2.0", "COMMUNITY=1" }.Concat(more)).Board;
+                if (of() != null || of("TIMED=20") != null || of("ROUTE=" + LockedTest.Flight) != null) throw new Exception("a test for the board was refused before it ran: " + of());
+                foreach (var (line, says) in new[] { ("ARGS=--console series-s", "Series S"), ("TIMED=15", "20 s or more"), ("ROUTE=four-places", "another camera flight") }) if (of(line)?.Contains(says) != true) throw new Exception(line + " was not told: " + of(line));
+                if (Community.NotOnBoard(false, "", 44, "")?.Contains("no version") != true) throw new Exception("a build without a version was not told");
+                if (Runner.CheckBenchmark(new[] { "zq-r1", "REPO=Zq-1.2.0", "TIMED=15" }).Board != null) throw new Exception("said for a test that is no Community test");
+            });
             step("community: a flight timed before 3.0.1 (through a black screen) is not shared, and is on a leaderboard of its own", () =>
             {
                 var flight = new Measurement { Trigger = "fixed:0", Seconds = 60, RouteHash = "r", ScriptHash = "" };
-                var now = RunOf(41.2, route: "virage"); now["measurement"] = D("key", flight.Key);
+                var now = RunOf(41.2, route: LockedTest.Flight); now["measurement"] = D("key", flight.Key);
                 var why = Community.Why(now, Check(), Spread(41.2), 144); if (why != null) throw new Exception("a flight timed now was refused: " + why);
-                var before = RunOf(41.2, route: "virage"); before["measurement"] = D("key", "v1/fixed:0/60/r//0");
+                now["locked_try"] = true; if (Community.Why(now, null, null, 60)?.Contains("LOCKED=1") != true) throw new Exception("a try of the locked test may be shared"); now.Remove("locked_try");
+                var before = RunOf(41.2, route: LockedTest.Flight); before["measurement"] = D("key", "v1/fixed:0/60/r//0");
                 if (Community.Why(before, Check(), Spread(41.2), 144) == null) throw new Exception("a flight of the old timing was shared");
+                now["route"] = "four-places"; if (Community.Why(now, Check(), Spread(41.2), 144)?.Contains("Four places") != true) throw new Exception("another flight was shared as the board's");
                 if (flight.Key == "v1/fixed:0/60/r//0") throw new Exception("old and new flights are one kind of test");
                 var spin = new Measurement { Trigger = "deck", Seconds = 44, RouteHash = "", ScriptHash = "" };
                 if (spin.Key != "v1/deck/44///0") throw new Exception("a deck spin's kind changed: " + spin.Key);
@@ -159,6 +169,14 @@ namespace Ltl
                 ((List<object>)r["extra_settings"])[0] = "NATIV64_VKX_PRESET=ps5_pro"; ((List<object>)r["extra_settings"]).Add("NATIV64_VKX_SHADOW_RESOLUTION=512");
                 c = Community.Changes(r, own); if (string.Join(",", c.Select(x => Json.S(x, "setting"))) != "NATIV64_VKX_PRESET,NATIV64_VKX_SHADOW_RESOLUTION") throw new Exception("a real change was left out: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
             });
+            step("settings check: only a cap on the frames is checked against the log's cap (Nerr's other settings with CAP or PACING in the name)", () =>
+            {
+                var log = new[] { "INFO larp_gpu::frame: frame interval: applied live frame_rate setting frame_rate=1000" };
+                foreach (var l in new[] { "LARP_BOOST_CAP=4", "LARP_THIN_BOOST_CAP_STREAMING=1", "LARP_AUDIO_LOGICAL_CAP=8", "LARP_TTAS_SPIN_CAP=64", "LARP_FRAME_PACING_FPS=60" })
+                    if (SettingsCheck.Run(new[] { l }, log).Items.Any(i => i.Name == "Frame cap" && i.Asked.Count > 0)) throw new Exception(l + " is taken for the frame cap");
+                bool? cap(string l) => SettingsCheck.Run(new[] { l }, log).Items.First(i => i.Name == "Frame cap").Ok;
+                if (cap("LARP_FRAME_RATE=1000") != true || cap("LARP_FRAME_RATE=60") != false) throw new Exception("the real cap: " + cap("LARP_FRAME_RATE=1000") + ", " + cap("LARP_FRAME_RATE=60"));
+            });
             step("settings check: frame generation off is read from the build's own word on it (LMB, VODKA 0.8, Beer)", () =>
             {
                 Func<string, string[], bool?> fg = (ask, log) => SettingsCheck.Run(new[] { ask }, log).Items.First(i => i.Name == "Frame generation").Ok;
@@ -222,6 +240,32 @@ namespace Ltl
                 if (Community.IsCommunityTest(RunOf(41.2, cap: "unlimited"))) throw new Exception("an uncapped run without COMMUNITY=1 counted as a Community test");
                 var c = RunOf(41.2, cap: "unlimited"); c["community"] = true; if (!Community.IsCommunityTest(c)) throw new Exception("a Community test was not seen");
             });
+            step("community: nothing is shared before the person answers, and the answer counts for what waited", () =>
+            {
+                string cfg = Lab.CfgFile, export = Lab.Export, home = Path.Combine(Path.GetTempPath(), "ltl-share-" + Guid.NewGuid().ToString("N").Substring(0, 8)); bool waits = Community.SomethingWaits;
+                try
+                {
+                    Lab.CfgFile = Path.Combine(home, "Settings.txt"); Lab.Export = Path.Combine(home, "Results"); Directory.CreateDirectory(home);
+                    int starts = 0; void Start(string settings) { Community.Dir = Path.Combine(home, "Community " + ++starts); File.WriteAllText(Lab.CfgFile, "ReportRelay=http://localhost:9/\r\n" + settings); Community.LookForWaiting(); }   // (a relay that isn't there: what goes out stays in the outbox)
+                    void Ends(string label, bool community, double fps = 41.2)
+                    {
+                        var dir = Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label)); Directory.CreateDirectory(dir); var run = RunOf(fps); run["community"] = community;
+                        U.Write(Path.Combine(dir, "run.json"), Json.Write(run)); U.Write(Path.Combine(dir, "settings-check.json"), Json.Write(Check()));
+                        File.WriteAllLines(Path.Combine(dir, "frametimes.csv"), new[] { "Application,MsBetweenPresents,MsCPUBusy,MsGPUBusy" }.Concat(Spread(fps).Select(m => "x," + U.F(m, "0.000") + ",20,20"))); Community.FromRun(dir, label);
+                    }
+                    int Out() => new[] { Community.Outbox, Community.Sent }.Where(Directory.Exists).Sum(d => Directory.GetFiles(d).Length);
+                    string log() => U.Read(Path.Combine(Community.Dir, "community-log.txt"));
+                    Start(""); if (Community.Answered || Community.On) throw new Exception("an answer nobody gave");
+                    Ends("zq-r1", true); Ends("zq-r2", false); Ends("zq-r3", true, 60 / 4.0);
+                    if (Out() != 0) throw new Exception("a run went out before there was an answer"); if (!Community.SomethingWaits || Community.Waiting().First() != "zq-r1" || Community.Waiting().Contains("zq-r2")) throw new Exception("waiting: " + string.Join(" ", Community.Waiting()) + " " + log());
+                    if (Community.Upload("zq-r1")?.Contains("fps_median") != true) throw new Exception("what would be sent can't be shown");
+                    Community.Answer(true); Community.FollowAnswer(); if (Community.WhereItIs("zq-r1") == null || Community.WhereItIs("zq-r2") != null || Community.SomethingWaits || Community.Waiting().Count > 0) throw new Exception("after a yes: " + log());
+                    Start(""); Ends("zq-r1", true); Community.Answer(false); Community.FollowAnswer(); Ends("zq-r4", true); if (Out() != 0 || Community.SomethingWaits || Community.Waiting().Count > 0) throw new Exception("shared, or asked again, after a no");
+                    Start(""); Ends("zq-r1", true); Community.Answer(true); Community.Answer(false); Community.FollowAnswer(); if (Out() != 0) throw new Exception("shared after a yes that was taken back");
+                    Start("ShareResults=0\r\n"); Ends("zq-r1", true); if (Out() != 0 || Community.SomethingWaits) throw new Exception("a person who had sharing off was asked, or shared"); Start("ShareResults=1\r\n"); Ends("zq-r1", true); if (Out() != 1) throw new Exception("a person who had sharing on no longer shares: " + log());
+                }
+                finally { Lab.CfgFile = cfg; Lab.Export = export; Community.Dir = null; Community.SomethingWaits = waits; for (int i = 0; ; i++) try { Directory.Delete(home, true); break; } catch (IOException) when (i < 20) { System.Threading.Thread.Sleep(100); } }   // (the sending behind the scenes may still write its log)
+            });
             step("community: ray reconstruction is seen whichever DLSS context comes first", () =>
             {
                 var plainFirst = new[] { "INFO dlss: made render=1707x960 output=2560x1440 preset=K ray_reconstruction=false", "INFO dlss: made render=1707x960 output=2560x1440 preset=F ray_reconstruction=true" };
@@ -254,6 +298,8 @@ namespace Ltl
                 if (l != "LARP_FRAME_RATE=1000") throw new Exception("VODKA: " + l);
                 l = string.Join(" ", Community.NoCapLines("BEER_", w => w == "unlimited" || w == "BEER_VSYNC" || w == "BEER_FRAME_PACING"));
                 if (l != "BEER_FRAME_RATE=unlimited BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
+                l = string.Join(" ", Community.NoCapLines("DARNER_", w => w == "unlimited" || w == Community.ByNumber));
+                if (l != "DARNER_FRAME_RATE=1000") throw new Exception("Darner: " + l);
                 l = string.Join(" ", Community.CommunityLines("LARP_", w => false));
                 if (l != "LARP_FRAME_RATE=1000 TIMER=0 COMMUNITY=1") throw new Exception("the Community tick: " + l);
             });
@@ -304,6 +350,11 @@ namespace Ltl
                 r["extra_settings"] = new List<object> { "BEER_GI_STEADY=1", "BEER_RAIN_FIX=on" }; r["launcher_settings"] = new List<object> { "BEER_RAIN_FIX=on" };
                 ch = Community.Changes(r, new[] { "BEER_GI_STEADY=0" });
                 if (ch.Count != 1 || Json.S(ch[0], "setting") != "BEER_GI_STEADY") throw new Exception("defaults: " + Json.Write(ch));
+                // (as its launcher has it, in another word for the same; and an extra asked off that is off anyway. On, it is a change)
+                r["extra_settings"] = new List<object> { "BEER_GI_STEADY=off", "BEER_SHARPNESS=0.50", "BEER_RR_RAW=off", "BEER_HDR=0", "BEER_THIN=1", "BEER_MIXED_INPUT=1", "BEER_PROMPTS=auto" };
+                ch = Community.Changes(r, new[] { "BEER_GI_STEADY=0", "BEER_SHARPNESS=0.5" });
+                if (ch.Count != 1 || Json.S(ch[0], "setting") != "BEER_THIN") throw new Exception("the same in another word: " + Json.Write(ch));
+                r["extra_settings"] = new List<object> { "BEER_RR_RAW=on" }; if (Community.Changes(r).Count != 1) throw new Exception("raw reflections on are no change");
                 // (an upload carries changes only when there are some: a base run's upload is as before)
                 if (Community.Make(RunOf(41.2), Check(), "fedcba9876543210", "0011223344556677").ContainsKey("changes")) throw new Exception("a base run sent changes");
             });
@@ -315,6 +366,9 @@ namespace Ltl
                 var text = Json.Write(r); foreach (var bad in new[] { "SECRET", "Games", "E:" }) if (text.Contains(bad)) throw new Exception("sent " + bad);
                 if ((int)r["width"] != 2560 || (string)r["dlss_mode"] != "quality" || (bool)r["rr"] != true || (string)r["test"] != "deck-spin" || (string)r["windows_build"] != "26100") throw new Exception("setup: " + text);
                 if ((string)Community.Make(RunOf(41.2, route: "virage"), Check(), "fedcba9876543210", null)["test"] != "camera-flight") throw new Exception("a flight was not called camera-flight");
+                if (r.ContainsKey("locked")) throw new Exception("a run of the older version was sent as a locked one");
+                var held = RunOf(41.2, route: ""); held["locked"] = true; held = Community.Make(held, Check(), "fedcba9876543210", null);
+                if (!Equals(held.TryGetValue("locked", out var lk) ? lk : null, true) || (string)held["test"] != "deck-spin") throw new Exception("a locked deck spin was sent as: " + Json.Write(held));
                 if ((string)r["upscaler"] != "dlss") throw new Exception("a log that doesn't name its upscaler was not counted as DLSS: " + r["upscaler"]);
                 var x = Community.Make(RunOf(41.2, route: ""), Check(kind: "xess"), "fedcba9876543210", null);
                 if ((string)x["upscaler"] != "xess" || (string)x["dlss_mode"] != "quality") throw new Exception("XeSS Quality run: " + Json.Write(x));

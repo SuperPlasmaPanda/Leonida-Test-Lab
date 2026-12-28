@@ -81,7 +81,7 @@ namespace Ltl
             var dirs = new List<string> { tree, Path.GetDirectoryName(exe) }.Where(Directory.Exists).ToList(); if (Directory.Exists(tree)) dirs.AddRange(Directory.GetDirectories(tree));
             return dirs.Select(Directory.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
         }
-        static string Stamp(string tree, string exe) { var f = new FileInfo(exe); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{LastFilled(tree, exe).Ticks}"; }
+        static string Stamp(string tree, string exe) { var f = new FileInfo(Hustler.Library(exe) ?? exe); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{LastFilled(tree, exe).Ticks}"; }
         public static object Kept(string build) { try { var t = U.Read(FileOf(build)); return t == "" ? null : Json.Parse(t); } catch { return null; } }
         static bool Fresh(string build, string tree, string exe) => Json.S(Kept(build), "read_from") == Stamp(tree, exe);
 
@@ -146,7 +146,7 @@ namespace Ltl
             ("Upscaler mode", "^(UPSCALER|DLSS)_(MODE|QUALITY|SCALE)$|^RENDER_SCALE$", "^(upscaler?|dlss)(mode|quality|scale)$|^renderscale$"),
             ("Ray Reconstruction", "^(DLSS_)?(RR|RAY_RECONSTRUCTION)$", "^(dlss)?(rr|rayreconstruction)$"),
             ("Resolution", "^RESOLUTION$", "^resolution$"),
-            ("Frame cap", "^(FRAME_RATE|FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)$", "^(framerate|framecap|fpslimit|fpscap|maxfps)$"),
+            ("Frame cap", "^" + SettingName.Cap, "^(framerate|framecap|fpslimit|fpscap|maxfps)$"),
             ("V-sync", "^VSYNC$", "^vsync$"),
             ("Ray tracing", "^(RT_ULTRA|RAY_?TRACING)$", "^(rtultra|raytracing)$"),
             ("HDR", "^HDR$", "^hdr$"),
@@ -184,12 +184,12 @@ namespace Ltl
         }
 
         static readonly Regex Readable = new Regex(@"\.(ini|toml|json|cfg|conf|cmd|bat|ps1|sh)$", RegexOptions.IgnoreCase);
-        static readonly HashSet<string> NotWalked = new HashSet<string>(new[] { "target", ".git", ".github", ".cargo", "node_modules", "third-party", "locales", "crates", "cache" }, StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> NotWalked = new HashSet<string>(new[] { "target", ".git", ".github", ".cargo", "node_modules", "third-party", "locales", "locale", "lang", "langs", "languages", "i18n", "crates", "cache" }, StringComparer.OrdinalIgnoreCase);
         // Folders where a person keeps everything, and no build's own: Downloads, the desktop, a whole drive. A build picked
         // straight from one had all that is in it read, and other programs' settings files taken for its own.
         internal static readonly HashSet<string> Everyones = new HashSet<string>(new[] { Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Desktop, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
             .Select(Environment.GetFolderPath).Concat(new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads") }).Where(f => f != "").Select(Paths.Bare), StringComparer.OrdinalIgnoreCase);
-        static bool IsEveryones(string folder) => Everyones.Contains(Paths.Bare(folder)) || Path.GetPathRoot(folder) == folder;
+        internal static bool IsEveryones(string folder) => Everyones.Contains(Paths.Bare(folder)) || Path.GetPathRoot(folder) == folder;
         // The build's own folder in the one that was picked: that one, or the folder inside it on the way to the program.
         internal static string Own(string tree, string exe)
         {
@@ -210,7 +210,7 @@ namespace Ltl
         public static List<Row> Of(string tree, string exe, string prefix)
         {
             var pairs = new List<Found>();
-            foreach (var f in Files(tree)) try { if (new FileInfo(f).Length <= 1048576) pairs.AddRange(Pairs(f.Substring(Paths.Bare(tree).Length + 1), File.ReadLines(f))); } catch { }
+            foreach (var f in Files(tree)) try { if (new FileInfo(f).Length <= 1048576) pairs.AddRange(Pairs(f.Substring(Paths.Bare(tree).Length + 1), File.ReadLines(f))); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // (each common name asked of the program, as in a run: names lie end to end in it, so a list read out of it can carry stray letters)
             var names = new[] { "FRAME_GENERATION", "FRAME_GEN", "DLSS_FG", "FSR_FG", "XESS_FG", "MOTION_FG", "FRAME_GENERATOR", "UPSCALER", "UPSCALER_MODE", "UPSCALER_SCALE", "UPSCALER_QUALITY", "DLSS_MODE", "RENDER_SCALE", "DLSS_RR", "RAY_RECONSTRUCTION",
                 "RESOLUTION", "FRAME_RATE", "FRAME_CAP", "FPS_LIMIT", "FPS_CAP", "MAX_FPS", "VSYNC", "RT_ULTRA", "RAY_TRACING", "RAYTRACING", "HDR", "MOTION_BLUR", "REFLEX", "ANTI_LAG", "ANTILAG", "ANTILAG2" };
@@ -218,14 +218,19 @@ namespace Ltl
             return Rows(prefix, sw, pairs);
         }
 
-        internal static List<Found> On(Row r) => r.Shipped.Where(p => !FrameGenOff.Off(p.Value)).ToList();
+        // The files that surely turn it on: on, true, 1, 2, 2x, "FSR 2x". Not `default` or `auto` (the program's own choice, which
+        // the file does not tell), nor a sentence about it. A preset is one a person can pick, not how the build starts.
+        static readonly Regex SurelyOn = new Regex(@"^(on|true|yes|enabled?|[1-9]|((dlss|fsr|xess|mfg|fg)[ _-]?)?([\d.]+[ _-])?[1-9]x)$", RegexOptions.IgnoreCase);
+        static bool Preset(Found p) => Regex.IsMatch(p.File, @"(^|[\\/])[^\\/]*presets?[^\\/]*([\\/]|$)", RegexOptions.IgnoreCase);
+        internal static List<Found> On(Row r) => r.Shipped.Where(p => !Preset(p) && SurelyOn.IsMatch(p.Value.Trim())).ToList();
         public static List<object> ToJson(List<Row> rows) => rows.Select(r => (object)new Dictionary<string, object> { ["name"] = r.Name, ["switches"] = r.Switches.Cast<object>().ToList(),
             ["shipped"] = r.Shipped.Select(p => (object)new Dictionary<string, object> { ["file"] = p.File, ["key"] = p.Key, ["value"] = p.Value }).ToList() }).ToList();
         // What the study means for a test, in a sentence.
         public static string FrameGeneration(Row r, bool program = true)
         {
-            var on = On(r); var sw = r.Switches.FirstOrDefault(s => Regex.IsMatch(s, "_FRAME_GEN(ERATION)?$"));
-            return (on.Count > 0 ? "The build ships with frame generation on: " + string.Join("; ", on.Select(p => $"{p.File} has {p.Key}={p.Value}")) + ". " : r.Shipped.Count > 0 ? "The build's own files have frame generation off. " : "The build's own files do not name frame generation. ")
+            var on = On(r); var picks = r.Shipped.Where(p => Preset(p) && SurelyOn.IsMatch(p.Value.Trim())).Select(p => Path.GetFileNameWithoutExtension(Paths.Local(p.File))).Distinct().ToList(); var sw = r.Switches.FirstOrDefault(s => Regex.IsMatch(s, "_FRAME_GEN(ERATION)?$"));
+            return (on.Count > 0 ? "The build ships with frame generation on: " + string.Join("; ", on.Select(p => $"{p.File} has {p.Key}={p.Value}")) + ". " : r.Shipped.Any(p => FrameGenOff.Off(p.Value)) ? "The build's own files have frame generation off. " : "The build's own files do not say whether frame generation is on. ")
+                + (picks.Count > 0 ? $"Some of its presets turn it on ({string.Join(", ", picks.Take(4))}{(picks.Count > 4 ? $" and {picks.Count - 4} more" : "")}). " : "")
                 + (!program ? "Its program was not found, so its own switch is not known." : sw != null ? $"Tests turn it off with {sw}=off." : "Its program has no switch for it that the Test Lab knows, so a test can only tell from the log and the timed frames.");
         }
         public static List<string> Page(string build, string exe, List<Row> rows, string last)

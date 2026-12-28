@@ -41,8 +41,9 @@ Lines of `key=value`:
 | `saves_convert` | for a build whose saves lie in another layout: the arguments with which its own program turns the Lab's saves (`{saves}`) into its layout, in the new folder `{into}` |
 | `saves_into`, `storage_into` | where in its save folder the turned saves, and the game's own files (its settings), belong |
 | `keys` | `masks`: its `INPUT_SCRIPT` setting is the presses themselves (`4@8,4@12`), not a file of them |
+| `locked_tests` | `1` when the deck spin and the camera flights were seen to be the same in every run in this kind of build (a test with `LOCKED=1` tries it). Without it the older version of the deck spin and Virage downtown runs, and on Linux Four places is not offered. On Windows only a kind of build that is not made with VIctory needs it |
 | `flight` | the name of its setting for a control folder that takes Lua scripts, then `NAME=value` settings it needs for that; the camera flight is then a script |
-| `test` | `NAME=value`, any number: like `set`, but only in a test, not in Play (no intro film, no controller). `NAME={OTHER}` takes the value the run has for its setting `OTHER` (a window as large as the picture) |
+| `test` | `NAME=value`, any number: like `set`, but only in a test, not in Play (no intro film, no controller). The switch for the intro film (`..._SKIP_INTRO=1` or `..._SKIP_BINK=1`) is used in Play too while "Go straight into the city" is on. `NAME={OTHER}` takes the value the run has for its setting `OTHER` (a window as large as the picture) |
 | `play` | `NAME=value`, any number: for Play only, where neither the build nor the person sets it (`{main_screen}`: the main screen's name; `{main_screen_sdl}`: as SDL names it). For a build that opens in a small window by itself |
 | `exact_screen` | `NAME=value NAME=value`: used in a test instead of a window as large as the picture when one screen is exactly that size (`{screen}`: its name; `{screen_sdl}`: as SDL names it, `DP-2 27"`), as a window with a title bar does not fit there and is made smaller |
 | `own` | `NAME=value`, any number: what the build does when that setting is not given. A run that gives the same value changed nothing, so the board does not mark it |
@@ -59,6 +60,7 @@ folder (`{build}`) or the Test Lab's scratch folder for the pack (`{work}`).
 | `skip_if_exists <path>` | stops here when the file is already there |
 | `read <file> <NAME> <regex>` | `{NAME}` = the regex's first group in that file |
 | `github_zip <owner/repo> <ref> <dir>` | downloads that commit of a GitHub project into `<dir>` |
+| `git_commit <address> <commit> <dir>` | the same from any site, with Git (`https://...`, and the commit's whole 40-letter name). Git checks that the files are that commit's, so a copy of a project that is gone from its own page will do. Needs Test Lab 4.0 |
 | `git_apply <dir> <patch folder>` | applies every `*.patch` there, in name order |
 | `copy_dir <from> <to>`, `copy_file <from> <to>` | copies |
 | `cargo <dir> <arguments>` | compiles with Rust |

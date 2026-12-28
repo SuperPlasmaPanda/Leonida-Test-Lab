@@ -23,6 +23,9 @@ namespace Ltl
         // A file to unpack, by its name.
         public static bool Packed(string file) => !(file ?? "").EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && (Linux ? forLinux : forWindows).IsMatch(file ?? "");
 
+        // A link's last part that is a file to download, for whichever system: no project's name.
+        public static bool IsFile(string name) => forWindows.IsMatch(name) || forLinux.IsMatch(name) || closed.IsMatch(name);
+
         // The one of a release's files to take, by its name; null: none is a build (then the release's source code is taken).
         // vendor: this PC's card, "" when not known.
         public static string Pick(IEnumerable<string> names, string vendor)
@@ -40,6 +43,7 @@ namespace Ltl
         {
             n = n.ToLowerInvariant(); int s = 0;
             if (Regex.IsMatch(n, @"source|\bsrc\b|symbol|pdb|debug")) s -= 100;
+            if (Regex.IsMatch(n, @"(?<![a-z])(update|upgrade|patch)(?![a-z])")) s -= 60;   // (only the files that changed: no build by itself)
             if (Linux)
             {
                 if (Regex.IsMatch(n, @"linux|appimage|ubuntu|steamos")) s += 50;
@@ -53,7 +57,7 @@ namespace Ltl
                 if (Regex.IsMatch(n, @"aarch64|arm64")) s -= 50;   // (for another kind of processor: it does not start on this PC)
                 if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
             }
-            foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])"))) s += v == vendor ? 20 : -20;
+            foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])")) || (v == "intel" && Regex.IsMatch(n, @"(?<![a-z])arc(?![a-z0-9])"))) s += v == vendor ? 20 : -20;
             return s;
         }
 

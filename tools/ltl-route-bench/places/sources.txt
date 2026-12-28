@@ -1,0 +1,8 @@
+# Which recording each place's cars and people come from: <place> <commit> <file>, in the order in which they were flown.
+# The recordings lie on branches of their own (claude/people-recording-<n>). After a change here: remake.py
+# After `far`: the same run's cars far away and its watch file (branch claude/watch-files), each <commit>:<file>. A place without them has none.
+road     dad411ba4f27c12aac38daec52cdd50b6b55f991 rec-13-clean.txt.gz far dad411ba4f27c12aac38daec52cdd50b6b55f991:rec-13-far.txt.gz de78537023b509e1f2821e320b6c9f260281eee8:watch/watch-normal-5-watch.txt.gz
+coast    dad411ba4f27c12aac38daec52cdd50b6b55f991 rec-13-clean.txt.gz far dad411ba4f27c12aac38daec52cdd50b6b55f991:rec-13-far.txt.gz de78537023b509e1f2821e320b6c9f260281eee8:watch/watch-normal-5-watch.txt.gz
+downtown dad411ba4f27c12aac38daec52cdd50b6b55f991 rec-13-clean.txt.gz far dad411ba4f27c12aac38daec52cdd50b6b55f991:rec-13-far.txt.gz de78537023b509e1f2821e320b6c9f260281eee8:watch/watch-normal-5-watch.txt.gz
+night    dad411ba4f27c12aac38daec52cdd50b6b55f991 rec-13-clean.txt.gz far dad411ba4f27c12aac38daec52cdd50b6b55f991:rec-13-far.txt.gz de78537023b509e1f2821e320b6c9f260281eee8:watch/watch-normal-5-watch.txt.gz
+deck     dad411ba4f27c12aac38daec52cdd50b6b55f991 rec-13-clean.txt.gz far dad411ba4f27c12aac38daec52cdd50b6b55f991:rec-13-far.txt.gz de78537023b509e1f2821e320b6c9f260281eee8:watch/watch-normal-5-watch.txt.gz

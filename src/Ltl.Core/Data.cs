@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace Ltl
 {
     public class RunInfo { public string Mode = "X", Build = "", Why = ""; }
-    public class RunFrames { public double[] Ms; public int[] PerSec; public Dictionary<string, object> Stats; public double? Ram; }
+    public class RunFrames { public double[] Ms; public string Label; public Dictionary<string, object> Stats; public double? Ram; internal List<object> Places => SavedResult.PlacesOf(Label); }
 
     public static class Data
     {
@@ -68,9 +68,10 @@ namespace Ltl
         // Pictures by run name (rebuilt on every refresh).
         static Dictionary<string, List<FileInfo>> imgIndex;
         public static void ResetIndex() { imgIndex = null; }
-        public static Dictionary<string, List<FileInfo>> Index()
+        public static void RenewIndex() => imgIndex = ReadIndex();   // (read first, then put in its place: whoever asks meanwhile has the one before)
+        public static Dictionary<string, List<FileInfo>> Index() => imgIndex ?? (imgIndex = ReadIndex());   // (read once)
+        static Dictionary<string, List<FileInfo>> ReadIndex()
         {
-            var had = imgIndex; if (had != null) return had;   // (read once: a refresh of the window empties it at any moment)
             var d = new Dictionary<string, List<FileInfo>>();
             try
             {
@@ -82,8 +83,8 @@ namespace Ltl
                     l.Add(new FileInfo(f));
                 }
             }
-            catch { }
-            return imgIndex = d;
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            return d;
         }
 
         static volatile bool deckLoaded; static bool deckOk; static readonly object deckGate = new object();
@@ -95,14 +96,14 @@ namespace Ltl
                 if (deckLoaded) return deckOk;
                 try
                 {
-                    var dir = Path.Combine(Lab.AppDir, "Deck");
+                    var dir = Path.Combine(Lab.AppDir, "Deck"); if (!Directory.Exists(dir)) return false;   // (a Lab opened for the first time has yet to write them: asked again)
                     if (Directory.Exists(dir))
                     {
-                        foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) { try { LabDeck.AddReference(f); } catch { } }   // (one unreadable picture leaves the others)
+                        foreach (var f in Directory.GetFiles(dir, "deck-*.jpg")) { try { LabDeck.AddReference(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (one unreadable picture leaves the others)
                     }
                     deckOk = LabDeck.References > 0;
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 deckLoaded = true;
                 return deckOk;
             }
@@ -121,19 +122,24 @@ namespace Ltl
                 {
                     if (picCacheD != null) return picCacheD;
                     var d = new Dictionary<string, string>();
-                    try { foreach (var l in File.ReadAllLines(Lab.R("pic-cache.txt"))) { int i = l.IndexOf('|'); if (i > 0 && (l.Length == i + 1 || File.Exists(l.Substring(i + 1)))) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch { }
+                    try { foreach (var l in File.ReadAllLines(Lab.R("pic-cache.txt"))) { int i = l.IndexOf('|'); if (i > 0 && (l.Length == i + 1 || File.Exists(l.Substring(i + 1)))) d[l.Substring(0, i)] = l.Substring(i + 1); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     return picCacheD = d;
                 }
             }
         }
         static readonly Dictionary<string, Tuple<string, string>> picSoft = new Dictionary<string, Tuple<string, string>>();
-        public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label) || picSoft.ContainsKey(label) && Index().TryGetValue(label, out var l) && picSoft[label].Item1 == l.Count + "|" + (l.Count == 0 ? 0 : l.Max(x => x.LastWriteTimeUtc.Ticks)); }
+        public static bool PictureKnown(string label) { lock (picCache) return picCache.ContainsKey(label) || picSoft.TryGetValue(label, out var soft) && soft.Item1 == PicturesNow(label, out _); }
+        // Which pictures a run has now. (None is an answer too: a run just started has none, and the page that shows it asked again at once, some 280 times a second, all through its test)
+        static string PicturesNow(string label, out List<FileInfo> files)
+        {
+            if (!Index().TryGetValue(label, out files)) files = new List<FileInfo>();
+            return files.Count + "|" + (files.Count == 0 ? 0 : files.Max(x => x.LastWriteTimeUtc.Ticks));
+        }
         public static string Picture(string label)
         {
             lock (picCache) if (picCache.TryGetValue(label, out var c)) return c;
-            var files = Index().TryGetValue(label, out var l) ? l : new List<FileInfo>();
             // (a run not done is kept in memory only, for as long as its pictures are the same ones: looked at again when one is added)
-            var mark = files.Count + "|" + (files.Count == 0 ? 0 : files.Max(x => x.LastWriteTimeUtc.Ticks));
+            var mark = PicturesNow(label, out var files);
             lock (picCache) if (picSoft.TryGetValue(label, out var soft) && soft.Item1 == mark) return soft.Item2;
             string best = "";
             var deck = files.FirstOrDefault(f => f.Name == label + "-deck.jpg");
@@ -143,14 +149,14 @@ namespace Ltl
                 bool inRun = false;
                 foreach (var f in files.Where(f => Regex.IsMatch(f.Name, @"shot-[a-z0-9]+\.jpg$|burst-\d+\.jpg$") && !f.Name.Contains("shot-busy")).OrderBy(f => f.LastWriteTime))
                 {
-                    bool isDeck = false; try { isDeck = LabDeck.IsDeck(f.FullName, ShotCrop.TopOf(f.FullName)); } catch { }
+                    bool isDeck = false; try { isDeck = LabDeck.IsDeck(f.FullName, ShotCrop.TopOf(f.FullName)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     if (isDeck) { best = f.FullName; inRun = true; } else if (inRun) break;
                 }
             }
             // (a run timed in the world, not on the deck, has no deck picture: its last picture of the game is used, the end's first)
             // (a run never timed keeps none: its last picture would be a loading or menu screen)
             if (best == "" && File.Exists(Lab.R(label + "-timed.txt"))) best = files.Where(f => f.Name == label + "-shot-end.jpg").Concat(files.Where(f => Regex.IsMatch(f.Name, @"-shot-t\d+\.jpg$")).OrderByDescending(f => f.Name)).Select(f => f.FullName).FirstOrDefault() ?? "";
-            if (Done(label)) lock (picCache) { picCache[label] = best; try { File.AppendAllText(Lab.R("pic-cache.txt"), label + "|" + best + "\r\n"); } catch { } }
+            if (Done(label)) lock (picCache) { picCache[label] = best; try { File.AppendAllText(Lab.R("pic-cache.txt"), label + "|" + best + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             else lock (picCache) picSoft[label] = Tuple.Create(mark, best);
             return best;
         }
@@ -183,7 +189,7 @@ namespace Ltl
                         if (ms.Count >= 30) { ms.Sort(); r = new[] { 1000 / ms[ms.Count / 2], 1000 / ms[Math.Min(ms.Count - 1, (int)(ms.Count * 0.99))] }; }
                     }
                 }
-                catch { }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             if (Done(label))
             {
@@ -207,10 +213,9 @@ namespace Ltl
             {
                 var times = t.Times();
                 var ms = Enumerable.Range(0, t.Count).Select(i => t.N(i, "MsBetweenPresents") ?? 0).Where(v => v > 0).ToArray();
-                var sec = t.HasTimes ? PerSecond.Count(times) : new int[0];   // (no times: no timeline, not every frame in second 0)
                 var tel = Telemetry.Load(Lab.R(label + "-telemetry.csv"), CardCsv(label));
                 var ram = tel.T.Select(x => U.TryD(x.Get("game_ram_mb"), out var d) ? d : (double?)null).Where(x => x != null).Select(x => x.Value).OrderBy(x => x).ToArray();
-                r = new RunFrames { Ms = ms, PerSec = sec, Stats = SavedResult.StatsFor(label, () => Frames.Stats(t)), Ram = Frames.Pct(ram, 0.5) };
+                r = new RunFrames { Ms = ms, Label = label, Stats = SavedResult.StatsFor(label, () => Frames.Stats(t)), Ram = Frames.Pct(ram, 0.5) };
             }
             if (r != null || Done(label)) lock (frameCache) frameCache[label] = r;
             return r;
@@ -238,12 +243,24 @@ namespace Ltl
             return d;
         }
         public static string Note(string mode, string key) => Notes().TryGetValue(mode + "|" + key, out var n) ? n : "";
-        public static void SetNote(string mode, string key, string note)
+        // One writer of the notes, the archive and the hidden builds at a time, the window's or an agent's: each reads the file, changes it and
+        // writes it back. (a file that is there but cannot be read is not written over: IOException, tried again)
+        internal static void Alone(string file, Action change)
+        {
+            var f = Lab.R(file);
+            for (int i = 0; ; i++)
+                try
+                {
+                    using (new FileStream(f + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { if (File.Exists(f)) using (File.Open(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { } change(); return; }
+                }
+                catch (IOException) when (i < 50) { System.Threading.Thread.Sleep(50); }
+        }
+        public static void SetNote(string mode, string key, string note) => Alone("notes.txt", () =>
         {
             var d = NotesKept(); note = (note ?? "").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
             d.Remove(mode + "|" + key); foreach (var k in RunsOf(key)) { if (note == "") d.Remove(mode + "|" + k); else d[mode + "|" + k] = note; }
             U.Write(Lab.R("notes.txt"), string.Join("\r\n", d.Select(kv => kv.Key + "\t" + kv.Value)) + "\r\n");
-        }
+        });
         public static HashSet<string> ArchivedKept() => new HashSet<string>(U.Lines(Lab.R("archived.txt")).Select(l => l.Trim()).Where(l => l != ""));
         public static HashSet<string> Archived()
         {
@@ -253,12 +270,13 @@ namespace Ltl
         }
         // Whether this run itself is archived, whatever row it is in.
         public static bool ArchivedRun(string mode, string label, HashSet<string> kept = null) => (kept ?? ArchivedKept()).Contains(mode + "|" + OwnKey(label));
-        public static void ToggleArchived(string mode, string key)
+        public static void ToggleArchived(string mode, string key) => Alone("archived.txt", () =>
         {
             bool back = Archived().Contains(mode + "|" + key); var a = ArchivedKept();
             a.Remove(mode + "|" + key); foreach (var k in RunsOf(key)) { if (back) a.Remove(mode + "|" + k); else a.Add(mode + "|" + k); }
-            U.Write(Lab.R("archived.txt"), string.Join("\r\n", a) + "\r\n");
-        }
+            KeepArchived(a);
+        });
+        internal static void KeepArchived(IEnumerable<string> all) => U.Write(Lab.R("archived.txt"), string.Join("\r\n", all) + "\r\n");
         public static double? Sd(IEnumerable<double> v)
         {
             var x = v.ToList(); if (x.Count < 2) return null; double m = x.Average();
@@ -276,7 +294,7 @@ namespace Ltl
         static volatile Dictionary<string, string> handRepeats = new Dictionary<string, string>();
         // The rows made of repeats named by hand, each with its runs' own names; and the own names behind one row's name.
         static IEnumerable<IGrouping<string, string>> Rows() => handRepeats.GroupBy(kv => kv.Value, kv => kv.Key);
-        static List<string> RunsOf(string key) { var l = handRepeats.Where(kv => kv.Value == key).Select(kv => kv.Key).ToList(); return l.Count > 0 ? l : new List<string> { key }; }
+        internal static List<string> RunsOf(string key) { var l = handRepeats.Where(kv => kv.Value == key).Select(kv => kv.Key).ToList(); return l.Count > 0 ? l : new List<string> { key }; }
         public static void SetHandRepeats(Dictionary<string, string> map) => handRepeats = map ?? new Dictionary<string, string>();
         // Pure. runs: each run's label and everything that must be the same for two runs to be repeats (console, build,
         // tools, what was timed, the settings); null for a run that does not tell. Names that differ only in a last "-a",
@@ -310,8 +328,38 @@ namespace Ltl
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
         }
 
+        // Whether a folder made in the last day is whole: nothing in it was written in the last seconds, and none of its newest files
+        // is still open for writing (Windows; a big file being copied there has its full size and an old time from the start).
+        internal static double QuietSeconds = 10;
+        public static bool Settled(string tree, DateTime utc)
+        {
+            try
+            {
+                var top = new DirectoryInfo(tree); if ((utc - top.CreationTimeUtc).TotalDays > 1) return true;
+                bool Fresh(DateTime t) { var age = (utc - t).TotalSeconds; return age > -2 && age < QuietSeconds; }   // (a time further ahead came with the file)
+                var all = top.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).Append(top).ToList();
+                if (all.Any(f => Fresh(f.LastWriteTimeUtc) || Fresh(f.CreationTimeUtc))) return false;
+                foreach (var f in all.OfType<FileInfo>().OrderByDescending(f => f.CreationTimeUtc).Take(8))
+                    try { using (f.Open(FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)) { } } catch (UnauthorizedAccessException) { }
+                return true;
+            }
+            catch (IOException) { return false; }
+        }
+        // The builds to show: a new one (not in listed) that is still being copied or unpacked waits. waiting: how many do.
+        public static List<KnownBuild> WholeBuilds(List<KnownBuild> all, IEnumerable<KnownBuild> listed, out int waiting)
+        {
+            var had = new HashSet<string>((listed ?? new KnownBuild[0]).Select(b => b.Dir ?? ""), StringComparer.OrdinalIgnoreCase); var whole = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            bool Whole(KnownBuild b)
+            {
+                if (string.IsNullOrEmpty(b.Dir) || had.Contains(b.Dir) || !Paths.In(b.Dir, Lab.Builds) || !(SettingsInfo.TopDir(b.Dir) is string top)) return true;
+                return whole.TryGetValue(top, out var is_) ? is_ : whole[top] = Settled(top, DateTime.UtcNow);
+            }
+            var show = all.Where(Whole).ToList(); waiting = whole.Values.Count(w => !w); return show;
+        }
+
         // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
-        static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // (a folder's game exe, looked for once)
+        static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); static Engine[] exeInBy;   // (a folder's game exe, looked for once with the kinds of build known then)
+        public static void ForgetPrograms() { lock (exeIn) exeIn.Clear(); }
         public static List<KnownBuild> KnownBuilds()
         {
             var list = new List<KnownBuild>();
@@ -326,7 +374,7 @@ namespace Ltl
                 var exe = c[1]; var d = c[3].TrimEnd('\\', '/');
                 if (string.IsNullOrEmpty(exe) || !File.Exists(exe) || !programs.Add(Path.GetFullPath(exe))) continue;
                 if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) d = Path.GetDirectoryName(exe);
-                var folder = U.Leaf(Paths.OutOfTarget(d)); var name = U.BuildName(d);
+                var folder = U.Leaf(Paths.OutOfTarget(d)); var name = BuildProgram.Full(U.BuildName(d), exe);
                 string src = "";
                 foreach (var l in U.Lines(Path.Combine(d, "downloaded-from.txt"))) if (l.StartsWith("link: ")) src = Regex.Replace(l, @"^link: (https?://)?(github\.com/)?", "");
                 list.Add(new KnownBuild { Name = name, Folder = folder, Label = $"{name}   ({Regex.Replace(c[0], @" \(.*$", "")})", Info = src != "" ? src : "local build", Dir = d, Exe = exe, Args = c[2], Settings = c.Skip(4).ToArray() });
@@ -359,7 +407,7 @@ namespace Ltl
                     foreach (var tree in Directory.GetDirectories(bdir))
                     {
                         var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
-                        string exe; lock (exeIn) { if (!exeIn.TryGetValue(tree, out exe) || !File.Exists(exe)) { exe = Engine.FindExe(tree); if (exe != null) exeIn[tree] = exe; } }   // (none found yet is not kept: a build still being unpacked or built shows once its exe is there; nor is one that is gone: an update can bring a program of another name)
+                        string exe; lock (exeIn) { var kinds = Engine.All; if (exeInBy != kinds) { exeIn.Clear(); exeInBy = kinds; } if (!exeIn.TryGetValue(tree, out exe) || !File.Exists(exe)) { exe = Engine.FindExe(tree); if (exe != null && Settled(tree, DateTime.UtcNow)) exeIn[tree] = exe; } }   // (kept once the folder is whole: a better one may still come; nor is one that is gone: an update can bring a program of another name)
                         if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
                         var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
@@ -369,12 +417,12 @@ namespace Ltl
                             list.Add(new KnownBuild { Name = bn, Folder = bn, Label = bn + "   (not benchmarked yet)", Info = "not benchmarked yet: Play uses its default settings", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] });
                     }
             }
-            catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // (Builds\_name: a work folder with sources and tools, not a build to play or test; Free up space keeps it too)
             list.RemoveAll(b => (U.BuildName(b.Dir) ?? "").StartsWith("_"));
             // two folders of one build (Builds\x\Larp\bin and Builds\x\src): the ready one keeps the name; a source tree (its exe
             // under target\) is "x (source)", listed last; any other is told apart by its own folder
-            Func<KnownBuild, bool> built = b => Regex.IsMatch(b.Exe ?? "", @"[\\/]target[^\\/]*[\\/](release|debug)[\\/]", RegexOptions.IgnoreCase);
+            Func<KnownBuild, bool> built = b => BuildProgram.Compiled.IsMatch(b.Exe ?? "");
             foreach (var g in list.GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
             {
                 var main = g.FirstOrDefault(b => !built(b)) ?? g.First();
@@ -387,22 +435,14 @@ namespace Ltl
             return list.OrderBy(b => b.Source).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        // The first entry of a project's releases.atom: its name, when, its page; null when there is none. GitHub and Forgejo
-        // (git.gtahub.st, codeberg.org) put an entry's parts in different orders, so each is looked for inside the entry.
-        internal sealed class ReleaseEntry { public string Name, Updated, Page; }
-        internal static ReleaseEntry NewestRelease(string atom)
-        {
-            var entry = Regex.Match(atom ?? "", @"<entry>.*?</entry>", RegexOptions.Singleline).Value;
-            var name = Regex.Match(entry, @"<title[^>]*>([^<]*)</title>"); var when = Regex.Match(entry, @"<updated>([^<]+)</updated>");
-            var page = Regex.Match(entry, @"<link[^>]*href=""([^""]+)"""); if (!page.Success) page = Regex.Match(entry, @"<id>[^<]*?(https?://[^<]+)</id>");
-            return name.Success && when.Success && page.Success ? new ReleaseEntry { Name = System.Net.WebUtility.HtmlDecode(name.Groups[1].Value), Updated = when.Groups[1].Value, Page = System.Net.WebUtility.HtmlDecode(page.Groups[1].Value) } : null;
-        }
         public static string NameFrom(string p)
         {
+            if (KeptDownloads.Of(p) is { } kept) return kept.Build;
             string n;
             // (a release's tag goes in the name too: v1.5.2 and v1.5.3 of one fork are two builds, not one written over the other)
             var m = Regex.Match(p, @"^https?://github\.com/[^/]+/([^/#?]+)(?:/(?:tree|releases/tag|releases/download)/([^/#?]+))?");
             if (m.Success) n = m.Groups[1].Value + (m.Groups[2].Success && m.Groups[2].Value != "" ? "-" + m.Groups[2].Value : "");
+            else if ((m = Regex.Match(p, @"^https?://[^/]+/[^/]+/([^/#?]+)/(?:(?:src/branch|releases/tag|releases/download)/([^/#?]+)|releases(?:/latest)?/?$)")).Success) n = Regex.Replace(m.Groups[1].Value, @"\.git$", "") + (m.Groups[2].Success ? "-" + m.Groups[2].Value : "");   // (a Forgejo site's)
             else if (Regex.IsMatch(p, "^https?://")) { try { n = Path.GetFileNameWithoutExtension(new Uri(p).AbsolutePath); } catch { n = "build"; } }
             else if (File.Exists(p) && BuildFile.Packed(p)) n = Path.GetFileName(p);
             else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(p)) n = U.BuildName(Path.GetDirectoryName(p));
@@ -419,12 +459,15 @@ namespace Ltl
         {
             if (File.Exists(Lab.R(name + "-status.txt"))) return true;
             // (the test just taken from the queue: it has no status file for a moment)
-            try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).StartsWith(name + "-")) return true; } catch { }
-            try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch { }
+            try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).StartsWith(name + "-")) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // (queued, paused or held: a set waiting anywhere has the name too)
-            foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch { }
+            foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return false;
         }
+        // Is a build of this folder being downloaded now, or about to be? (its folder is not there yet: a second one of that name replaced it)
+        public static bool BeingAdded(string folder) => Lab.QueueFiles(Lab.Queue).Concat(Lab.QueueFiles(Lab.Paused)).Concat(new[] { Lab.R("current-run.txt") })
+            .Any(f => { var l = U.Lines(f); return l.Any(x => x.StartsWith("FETCH=")) && l.Any(x => x.Equals("REPO=" + folder, StringComparison.OrdinalIgnoreCase)); });
         // A name the Lab makes itself (a build and the time to the minute, say) that is free: as wanted, else with _2, _3, ...
         // ('_', not '-': a set's tests are found by "<name>-", so x-2 would count as one of x's). Only for names the Lab made:
         // one a person or an agent gave is refused when it is used, never changed. used: another test than NameUsed.
@@ -437,11 +480,11 @@ namespace Ltl
 
         // A queued test: written in queue-staging, then moved in (the runner never sees half a file). A queued file of
         // the same name is never replaced: this one gets _02, _03, ... before .txt (so it runs right after the first).
-        public static string Enqueue(string fileName, IEnumerable<string> lines)
+        public static string Enqueue(string fileName, IEnumerable<string> lines, string into = null)
         {
             var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
             var f = FreePath(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
-            var dest = FreePath(Lab.Queue, fileName);
+            into ??= Lab.Queue; Directory.CreateDirectory(into); var dest = FreePath(into, fileName);
             File.Move(f, dest); return dest;
         }
         // A path in dir for fileName that no file has yet: name.txt, else name_02.txt, name_03.txt, ... (nothing is written

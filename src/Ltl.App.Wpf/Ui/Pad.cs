@@ -72,8 +72,8 @@ namespace Ltl
                     }
                 }
             }
-            catch { }
-            try { for (int i = 0; i < 4 && xinputOk; i++) if (XInputGetState(i, out _) == 0) { found.Add("Xbox controller"); break; } } catch { }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try { for (int i = 0; i < 4 && xinputOk; i++) if (XInputGetState(i, out _) == 0) { found.Add("Xbox controller"); break; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             describedAt = DateTime.UtcNow; return described = string.Join(", ", found);
         }
         static volatile int sense;   // the DualSense's buttons now (PadB), from its reader thread
@@ -121,8 +121,8 @@ namespace Ltl
                         }
                     }
                 }
-                catch { }
-                finally { try { h?.Dispose(); } catch { } sense = 0; }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                finally { try { h?.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } sense = 0; }
                 for (int i = 0; i < 10 && want; i++) Thread.Sleep(100);
             }
             sense = 0;
