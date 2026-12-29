@@ -127,9 +127,8 @@ Get the file for your system from the [4.0.0 release page](https://github.com/Su
 2. Unpack it anywhere and start `leonida-test-lab`. It is one file with everything inside.
 3. The first start asks where your game is.
 
-**Updating from 2.0.x (Windows):** press **Update** in the title bar once. The Test Lab first becomes
-2.0.13, then goes on to the newest version by itself, so it restarts twice. Your builds, results and settings carry
-over. If the second part fails, 2.0.13 keeps working: press **Update** again to go on.
+**Updating:** from 2.0.13 or newer, press **Update** in the title bar. From an older version, close the Test Lab and
+unzip the new version over the old folder. Your builds, results and settings carry over.
 
 Or do it by hand: close the Test Lab and unzip the new version over the old folder. Your settings, builds and
 results stay.
