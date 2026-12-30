@@ -72,6 +72,7 @@ namespace Ltl
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr h, out int code);
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
         static readonly Dictionary<int, IntPtr> watched = new Dictionary<int, IntPtr>();
         public static void Watch(int pid)
         {
@@ -84,7 +85,7 @@ namespace Ltl
             lock (watched)
             {
                 if (!watched.TryGetValue(pid, out var h)) return null;
-                try { if (!GetExitCodeProcess(h, out var code) || code == 259) return null; CloseHandle(h); watched.Remove(pid); return code; }   // (259: STILL_ACTIVE)
+                try { if (!GetExitCodeProcess(h, out var code) || code == 259 && WaitForSingleObject(h, 0) != 0) return null; CloseHandle(h); watched.Remove(pid); return code; }   // (259: still running, or a program that ended with just that number)
                 catch { return null; }
             }
         }

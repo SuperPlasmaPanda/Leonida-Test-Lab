@@ -94,6 +94,15 @@ namespace Ltl
             return o;
         }
         internal static double Shader(Dictionary<string, string> second) => U.TryD(second.Get("game_shader_write_mb_s"), out var v) ? v : -1;
-        public static List<Part> Write(string dir) => new AnalysisRun(dir).Write();
+        // (one at a time for each run: the window and the end of a test can ask at once. Its earlier charts go once its files could be read)
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> writing = new(StringComparer.OrdinalIgnoreCase);
+        public static List<Part> Write(string dir)
+        {
+            lock (writing.GetOrAdd(Path.GetFullPath(dir), _ => new object()))
+            {
+                var run = new AnalysisRun(dir); foreach (var old in Directory.GetFiles(dir, "analysis-*.png")) try { File.Delete(old); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                return run.Write();
+            }
+        }
     }
 }

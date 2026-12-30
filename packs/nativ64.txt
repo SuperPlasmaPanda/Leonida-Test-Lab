@@ -29,6 +29,7 @@ exact_screen=NATIV64_WINDOW=fullscreen NATIV64_OUTPUT={screen_sdl}
 keys=masks
 flight=NATIV64_BENCH_DIR NATIV64_CHEATS=1
 own=NATIV64_VKX_PRESET=medium
+values=NATIV64_VKX_UPSCALER=dlss,xess
 uncapped=NATIV64_VKX_FRAME_RATE=240
 uncapped=NATIV64_VKX_VSYNC=off
 detect=exe:nativ64-run

@@ -31,6 +31,8 @@ namespace Ltl
             Keep(all.Where(h => h != was).Append(now));
             if (results.Count > 0) Data.KeepArchived(archived.Concat(results));
         });
+        // By any of its names, as a build that is added again has it.
+        public static void Back(string name) { foreach (var h in All().Where(h => h.Names.Append(h.Build).Contains(name)).ToList()) Show(h.Build); }
         public static void Show(string build) => Data.Alone("archived.txt", () =>
         {
             var all = All(); var back = all.Where(h => h.Build == build).ToList(); if (back.Count == 0) return;

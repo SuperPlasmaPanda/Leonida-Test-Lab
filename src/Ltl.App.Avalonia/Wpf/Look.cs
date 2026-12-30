@@ -34,7 +34,14 @@ namespace Ltl
             Probe5Property = AvaloniaProperty.RegisterAttached<Look, StyledElement, object>("Probe5");
         static readonly AvaloniaProperty[] probes = { Probe0Property, Probe1Property, Probe2Property, Probe3Property, Probe4Property, Probe5Property };
         static readonly AttachedProperty<int> ProbesProperty = AvaloniaProperty.RegisterAttached<Look, StyledElement, int>("Probes");
-        public static AvaloniaProperty Probe(StyledElement e) { int n = e.GetValue(ProbesProperty); e.SetValue(ProbesProperty, n + 1); return probes[n]; }
+        // (the places in use, one bit each: a template that ended gives its places back)
+        public static AvaloniaProperty Probe(StyledElement e)
+        {
+            int used = e.GetValue(ProbesProperty), n = 0; while ((used >> n & 1) != 0) n++;
+            if (n >= probes.Length) throw new LayoutException("more than " + probes.Length + " triggers with a Binding on one element");
+            e.SetValue(ProbesProperty, used | 1 << n); return probes[n];
+        }
+        public static void Release(StyledElement e, AvaloniaProperty probe) => e.SetValue(ProbesProperty, e.GetValue(ProbesProperty) & ~(1 << Array.IndexOf(probes, probe)));
 
         static Look()
         {

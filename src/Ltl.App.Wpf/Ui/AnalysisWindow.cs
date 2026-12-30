@@ -67,7 +67,7 @@ namespace Ltl
                 + "<ScrollViewer VerticalScrollBarVisibility=\"Auto\"><StackPanel x:Name=\"Nav\"/></ScrollViewer></DockPanel></Border>"
                 + "<ScrollViewer Grid.Column=\"1\" x:Name=\"Scroll\" VerticalScrollBarVisibility=\"Auto\" HorizontalScrollBarVisibility=\"Disabled\" Background=\"#120F18\"><StackPanel x:Name=\"Body\" Margin=\"22,16,26,24\"/></ScrollViewer></Grid>";
             try { analysisWin?.Close(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            var w = Framed("Analysis", 1372, 920, body, extra); analysisWin = w; var display = DisplayF;
+            var w = Framed("Analysis", 1372, 920, body, extra); analysisWin = w; w.Closed += (s, e) => { if (ReferenceEquals(analysisWin, w)) analysisWin = null; }; var display = DisplayF;
             var pick = (ComboBox)w.FindName("Pick"); var nav = (StackPanel)w.FindName("Nav"); var bodyP = (StackPanel)w.FindName("Body"); var scroll = (ScrollViewer)w.FindName("Scroll");
             var bRgp = (Button)w.FindName("BRgp"); var bWpa = (Button)w.FindName("BWpa"); var bFolder = (Button)w.FindName("BFolder"); var bText = (Button)w.FindName("BText");
             pick.ItemsSource = runs;
@@ -78,7 +78,7 @@ namespace Ltl
                 bodyP.Children.Clear(); var dir = dirNow();
                 object run = RunValid.Read(dir);   // (as the boards judge it: one they refuse is not "Valid" here)
                 bodyP.Children.Add(RunHeader(run, dir));
-                if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), DispatcherPriority.ContextIdle); return; }
+                if (cat == "Summary") { bodyP.Children.Add(RunDashboard(run, dir, parts, () => { if (!parts.Any(x => x.Category == "Problems")) return; cat = "Problems"; foreach (RadioButton rb in nav.Children) rb.IsChecked = (string)rb.Tag == cat; })); scroll.ScrollToTop(); w.Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToTop()), DispatcherPriority.ContextIdle); return; }
                 var catStrip = CategoryStrip(dir, cat); if (catStrip != null) bodyP.Children.Add(catStrip);
                 foreach (var p in parts.Where(x => x.Category == cat))
                 {
@@ -106,25 +106,26 @@ namespace Ltl
                         bool header = lines[0].Trim() != "| | |"; if (!header) rows.RemoveAt(0);
                         var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) }; int cols = rows.Count > 0 ? rows.Max(r => r.Length) : 0;
                         for (int c = 0; c < cols; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                        int limit = rows.Count > 16 ? 12 + (header ? 1 : 0) : rows.Count; var hidden = new List<UIElement>();
-                        for (int r = 0; r < rows.Count; r++)
+                        int limit = rows.Count > 16 ? 12 + (header ? 1 : 0) : rows.Count;
+                        void AddRow(int r)
                         {
                             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                            if (r % 2 == 1) { var stripe = new Border { Background = Brush("#1F1A29"), CornerRadius = new CornerRadius(4) }; Grid.SetRow(stripe, r); Grid.SetColumnSpan(stripe, Math.Max(1, cols)); g.Children.Add(stripe); if (r >= limit) { stripe.Visibility = Visibility.Collapsed; hidden.Add(stripe); } }
+                            if (r % 2 == 1) { var stripe = new Border { Background = Brush("#1F1A29"), CornerRadius = new CornerRadius(4) }; Grid.SetRow(stripe, r); Grid.SetColumnSpan(stripe, Math.Max(1, cols)); g.Children.Add(stripe); }
                             for (int c = 0; c < rows[r].Length; c++)
                             {
                                 bool head = header && r == 0; bool num = !head && c > 0 && System.Text.RegularExpressions.Regex.IsMatch(rows[r][c], @"^[+-]?\d[\d.,]*( ?(fps|ms|MB|GB|%|W|MHz|s))?( \(.*\))?$");
                                 var cell = rows[r][c]; bool strong = cell.Length > 4 && cell.StartsWith("**") && cell.EndsWith("**"); cell = cell.Replace("**", ""); if ((head || (!header && c == 0)) && cell.Length > 0 && char.IsLower(cell[0])) cell = char.ToUpper(cell[0]) + cell.Substring(1);
                                 var tb = new TextBlock { Text = cell, Foreground = Brush(head ? "#877D98" : c == 0 ? "#C4BBD1" : "#EEE8F2"), FontWeight = head || num || strong ? FontWeights.SemiBold : FontWeights.Normal, FontSize = head ? 12 : 14, Margin = new Thickness(10, 6, 26, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = cols > 5 ? 200 : 600, TextAlignment = num ? TextAlignment.Right : TextAlignment.Left };
-                                Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb); if (r >= limit) { tb.Visibility = Visibility.Collapsed; hidden.Add(tb); }
+                                Grid.SetRow(tb, r); Grid.SetColumn(tb, c); g.Children.Add(tb);
                             }
                         }
+                        for (int r = 0; r < limit; r++) AddRow(r);   // (the others only when they are asked for)
                         // A short table of numbers goes beside its chart (no scrolling to read them), when the window is wide enough.
                         if (chartEl != null && cols <= 3 && rows.Count <= 20 && (w.ActualWidth > 0 ? w.ActualWidth : w.Width) >= 1150)
                         {
                             int at = sp.Children.IndexOf(chartEl); sp.Children.Remove(chartEl);
                             var side = new Grid(); side.ColumnDefinitions.Add(new ColumnDefinition()); side.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                            side.Children.Add(chartEl); Grid.SetColumn(g, 1); g.Margin = new Thickness(16, 0, 0, 0); g.VerticalAlignment = VerticalAlignment.Top; side.Children.Add(g);
+                            side.Children.Add(chartEl); chartEl = null; Grid.SetColumn(g, 1); g.Margin = new Thickness(16, 0, 0, 0); g.VerticalAlignment = VerticalAlignment.Top; side.Children.Add(g);
                             sp.Children.Insert(Math.Max(0, at), side);
                         }
                         else sp.Children.Add(g);
@@ -135,10 +136,10 @@ namespace Ltl
                             copy.MouseLeftButtonUp += (s3, e3) => { if (Copied(TableText(rows))) copy.Text = "Copied"; }; under.Children.Add(copy);
                         }
                         sp.Children.Add(under);
-                        if (hidden.Count > 0)
+                        if (limit < rows.Count)
                         {
                             var more = new TextBlock { Text = $"Show all {rows.Count - (header ? 1 : 0)} rows", Foreground = Brush("#FFA45C"), FontSize = 13, Cursor = Cursors.Hand, Margin = new Thickness(10, 6, 0, 2) };
-                            more.MouseLeftButtonUp += (s3, e3) => { foreach (var h in hidden) h.Visibility = Visibility.Visible; more.Visibility = Visibility.Collapsed; };
+                            more.MouseLeftButtonUp += (s3, e3) => { for (int r = limit; r < rows.Count; r++) AddRow(r); more.Visibility = Visibility.Collapsed; };
                             under.Children.Insert(0, more);
                         }
                     }
@@ -159,6 +160,7 @@ namespace Ltl
                 System.Threading.Tasks.Task.Run(() =>
                 {
                     List<Analysis.Part> got;
+                    if (no != fillNo) return;   // (another run was picked meanwhile)
                     try { got = Analysis.Write(dir); } catch (Exception e) { got = new List<Analysis.Part> { new Analysis.Part { Category = "Summary", Title = "The analysis could not be made", Text = e.Message } }; }
                     w.Dispatcher.BeginInvoke(new Action(() => { if (no == fillNo) filled(got); }));
                 });

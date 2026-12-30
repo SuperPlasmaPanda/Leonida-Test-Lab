@@ -87,7 +87,7 @@ namespace Ltl
             List<string> luids = null; try { luids = Gpu.GameCard(gamePid)?.Luids; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             Func<string, bool> mine = n => luids == null || luids.Count == 0 || luids.Any(l => n.IndexOf(l, StringComparison.OrdinalIgnoreCase) >= 0);
             Func<string, bool> games = n => n.StartsWith(tag) && mine(n); var gpuEng = new GpuEngines(); gpuEng.Read(games);
-            Process game = null; try { game = Process.GetProcessById(gamePid); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            using var game = TryGetProcess(gamePid);
             var lines = new List<string> { "time_s,cpu_use_pct,cpu_busiest_logical_cpu_pct,cpu_clock_pct_of_base,cpu_clock_mhz,game_cpu_pct_of_one_core,game_threads,game_ram_mb,ram_free_mb,gpu_3d_pct,gpu_copy_pct,gpu_compute_pct,game_vram_mb,vram_used_mb,game_shared_gpu_mb,game_disk_read_mb_s,game_disk_write_mb_s,game_handles,game_busiest_thread_pct,game_threads_over_50pct,cpu_each_logical_pct,cpu_dpc_pct,cpu_interrupt_pct,context_switches_per_s,hard_page_faults_per_s,page_faults_per_s,disk_busy_pct,disk_queue,pages_read_from_disk_per_s,pages_written_to_page_file_per_s,disk_reads_for_paging_per_s,page_file_use_pct,standby_cache_mb,modified_pages_mb,threads_waiting_for_a_cpu,game_page_faults_per_s,game_peak_in_ram_mb,game_shader_write_mb_s" };
             try { PMC c0; if (GetProcessMemoryInfo(game.Handle, out c0, Marshal.SizeOf(typeof(PMC)))) { pf0 = c0.PageFaultCount; pfOk = true; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             try { ioOk = GetProcessIoCounters(game.Handle, out io0); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
@@ -136,6 +136,7 @@ namespace Ltl
             File.WriteAllLines(outFile, lines);
             try { use.Save(outFile.Replace("-telemetry.csv", "")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
+        static Process TryGetProcess(int pid) { try { return Process.GetProcessById(pid); } catch (Exception skipped) { Diagnostics.Skipped(skipped); return null; } }
         [StructLayout(LayoutKind.Sequential)] struct PMC { public uint cb, PageFaultCount; public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage; }
         [DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr h, out PMC c, int cb);
 

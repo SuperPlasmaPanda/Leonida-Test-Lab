@@ -48,12 +48,14 @@ namespace Ltl
         // with cars and people of its own where they are not known to work (NotYet). engine: the kind of build it is for.
         internal static List<string> Routes(Engine engine = null)
         {
-            var names = new List<string>();
+            var names = new List<string>(); var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var dir in new[] { Own, Shipped })
             {
                 if (!Directory.Exists(dir)) continue;
                 foreach (var f in Directory.GetFiles(dir, "*.txt").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                 {
+                    // (the PC's own file goes before the Lab's of the same name, also when it can't be picked: Route)
+                    if (!own.Add(Path.GetFileNameWithoutExtension(f))) continue;
                     string first;
                     try { first = File.ReadLines(f).Select(l => l.Trim()).FirstOrDefault(l => l != "" && !l.StartsWith("#")); }
                     catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
@@ -108,7 +110,9 @@ namespace Ltl
                     var to = Path.Combine(HostDir, "profiles", Path.GetFileName(f));
                     if (!File.Exists(to) || !File.ReadAllBytes(to).SequenceEqual(File.ReadAllBytes(f))) File.Copy(f, to, true);
                 }
-            if (Hustler.Library(exe) != null) ProfileFor(Hustler.ImageSize(exe), Path.Combine(HostDir, "profiles"));
+            // (and for the game this program may only start, which can be of another size: Runner.InnerFolders)
+            foreach (var game in exe == null ? new string[0] : Runner.InnerFolders(exe).Select(d => Path.Combine(d, Path.GetFileName(exe))).Prepend(exe))
+                if (Hustler.Library(game) != null) ProfileFor(Hustler.ImageSize(game), Path.Combine(HostDir, "profiles"));
             return HostDir;
         }
 

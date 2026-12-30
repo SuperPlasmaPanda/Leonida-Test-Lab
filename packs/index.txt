@@ -117,6 +117,7 @@ prepare=--prepare
 save=NATIV64_SAVE_DIR
 test=NATIV64_SKIP_INTRO=1
 test=NATIV64_PAD=off
+values=NATIV64_VKX_UPSCALER=dlss,xess
 keys=masks
 flight=NATIV64_BENCH_DIR NATIV64_CHEATS=1
 uncapped=NATIV64_VKX_FRAME_RATE=240
@@ -167,5 +168,6 @@ save=PENGVIN_SAVE_DIR
 uncapped=PENGVIN_FRAME_INTERVAL=0
 uncapped=PENGVIN_VSYNC=off
 detect=exe:pengvin-run
+starter=tools/pengvin/pengvin-run
 needs=
 note=PengVIn runs the Xbox Series files natively on Linux, with its own Vulkan renderer. On NVIDIA cards it is an experiment of its makers. The Test Lab starts it with pengvin-run, a small script beside the program that hands it the Lab's settings.

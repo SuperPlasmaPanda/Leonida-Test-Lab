@@ -31,6 +31,7 @@ namespace Ltl
                 // (Vram -1: Windows gave no reading of the game's video memory, which is not 0 MB)
                 if (last != null) o.Add("card at the end: " + (last.Gpu < 0 ? "" : $"{last.Gpu:0}% busy, ") + (last.Vram < 0 ? "the game's video memory not known" : $"the game held {last.Vram:0} MB of video memory" + (vramTotalMb > 0 ? $" ({100 * last.Vram / vramTotalMb:0}% of the card's {vramTotalMb:0} MB)" : "")));
                 if (commitPct > 0) o.Add($"{Os.Name.ToLowerInvariant()} memory at the end: {commitPct:0}% of the commit limit");
+                if (Runtimes.LacksDirectX(exe, wait: true)) o.Add(LacksDirectXLine);
                 string name = Path.GetFileName(exe ?? "");
                 try { o.AddRange(Os.Crashes.Since(since, name, tree)); } catch (Exception e) when (e is NotOnThisSystem || e is InvalidOperationException) { o.Add(e.Message); }   // (said in the record; the rest of it is still made)
                 // (a Vulkan game whose card is lost ends in its own way, with no exit code that says so: the Lab's card timer was told)
@@ -113,6 +114,10 @@ namespace Ltl
             if (vram.Success && int.Parse(vram.Groups[1].Value) >= 95 && Regex.IsMatch(tail, "(?i)out of memory|OUTOFMEMORY|allocation failed"))
                 return "video memory ran out";
             if (head.Contains("hang:")) return "the game stopped answering (a hang), with no crash";
+            // (Windows refused the DirectX version the program asks for; the program returns that as its exit code, or says it before it closes)
+            if (Regex.IsMatch(exitHex + "\n" + record, "(?i)0x887e0003"))
+                return head.Contains(LacksDirectXLine) ? NoDirectX + ": " + Runtimes.DirectXFile + " is not beside its program. Open the build's own launcher once and let it finish its setup, or unpack the build's whole download again"
+                    : "Windows refused the DirectX version this build asks for (0x887E0003): its " + Runtimes.DirectXFile + " is of another version than its program, or damaged. Unpack the build's whole download again";
             var own = Regex.Match(head, @"(?m)^the game's own crash report: .+$");
             if (own.Success && !exc.Success)
             {
@@ -139,10 +144,21 @@ namespace Ltl
                 if (n >= 0xC0000000L) return "the game " + CodeWords(Regex.Replace(hex, "^0x0*", "0x")) + $", with no error report from {Os.Name}";
                 if (n >= 0x80000000L) return $"the game stopped on the error code {hex}, a Windows or DirectX error, with no error report from Windows";
                 if (n == 0) return "the game ended itself (exit code 0, as if asked to quit), with no error from " + Os.Name + " and nothing in its own output";
+                if (CalledOffLine((int)n, tail.Split('\n')) is string off) return $"{CalledOff}, by its own words: \"{off}\"";
                 return $"the game stopped with its own exit code {exit.Groups[2].Value} ({hex}) and no error from {Os.Name}";
             }
             return null;
         }
+
+        // A build without the DirectX 12 file it was made to run with: a download not fully unpacked or not set up, no crash of its code.
+        internal const string NoDirectX = "the build's own DirectX 12 file is missing";
+        internal const string LacksDirectXLine = "not beside the program: " + Runtimes.DirectXFile;
+
+        // A build that asks the person for something before it starts (a file it needs, say) and gets a no ends itself with a code of its
+        // own. That is no crash. Read from its last lines, and only for such a code: a crash has Windows' code or a signal.
+        internal const string CalledOff = "the build called off its own start";
+        static readonly Regex CalledOffWords = new Regex(@"(?i)\b(run|start|launch|start-?up)\b( (is|was|has been))? (cancell?ed|called off)\b|\b(cancell?ed|called off) by (the |a )?(user|player|person)\b");
+        internal static string CalledOffLine(int code, IEnumerable<string> last) => PlayRecord.NormalEnd(code) || code < 0 || Os.Name == "Linux" && Signal(code) != null ? null : last.Where(l => CalledOffWords.IsMatch(l)).Select(l => One(l, 200)).LastOrDefault();
 
         internal static string One(string s, int max) { s = Regex.Replace(s ?? "", @"\s+", " ").Trim(); return s.Length > max ? s.Substring(0, max) + " …" : s; }
 
@@ -162,7 +178,7 @@ namespace Ltl
         static readonly Regex FatalLine = new Regex(@"(?i)\b(fatal|unhandled|uncaught|caught)\b.{0,40}\b(SIG(SEGV|BUS|ILL|FPE|ABRT|TRAP)\b|signal \d+|exception|access violation)");
         static readonly Regex RegisterLine = new Regex(@"^\S*:?\s*(r[a-z0-9]{1,3}|e[a-z]{2}|rip|rflags|eflags|stack|code|x\d+|pc|sp)\b\s+(0x|\[|rsp|rip)");
 
-        static IEnumerable<string> Tail(string file, int n)
+        internal static IEnumerable<string> Tail(string file, int n)
         {
             try
             {

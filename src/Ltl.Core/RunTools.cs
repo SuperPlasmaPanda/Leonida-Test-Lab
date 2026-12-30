@@ -112,6 +112,8 @@ namespace Ltl
             var l = parts.Where(p => !string.IsNullOrEmpty(p)).Distinct().ToList();
             return string.Join(" + ", l.OrderBy(p => { int i = Array.FindIndex(Order, o => p.StartsWith(o)); return i < 0 ? 99 : i; }).ThenBy(p => p));
         }
+        // The tools in a set that cost frames; "": none (a run made on Linux, or of an experiment, has none for that).
+        public static string Slowing(string set) => string.Join(" and ", (set ?? "").Split(new[] { " + " }, StringSplitOptions.RemoveEmptyEntries).Where(p => p != LinuxRun && p != Experiments && p != GenFrames));
         // Not a tool: a run whose frames were partly generated (FrameGen). It goes on a list of its own, never among real results.
         public const string GenFrames = "Frame generation on (not real frames)";
         public const string Experiments = "Experiments (A/B)";
@@ -123,7 +125,7 @@ namespace Ltl
             if (abLabels == null || (DateTime.Now - abAt).TotalSeconds > 60)
             {
                 var s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try { foreach (var f in Directory.GetFiles(Lab.R("ab-sets"), "*.json")) foreach (Match m in Regex.Matches(U.Read(f), "\"([A-Za-z0-9][\\w.-]*)\"")) s.Add(m.Groups[1].Value); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                try { foreach (var f in Directory.GetFiles(Lab.R("ab-sets"), "*.json")) foreach (var l in Json.L(Json.Parse(U.Read(f)), "order")) s.Add(Convert.ToString(l)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 abLabels = s; abAt = DateTime.Now;
             }
             return abLabels.Contains(label);

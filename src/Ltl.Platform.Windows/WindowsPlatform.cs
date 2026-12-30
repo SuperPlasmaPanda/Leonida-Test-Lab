@@ -51,6 +51,14 @@ namespace Ltl
         }
         public bool Alive(int pid) => LabProc.Alive(pid);
         public long StartTicks(int pid) => Ltl.OwnGames.StartTicks(pid);
+        // Windows doesn't tell whose frames are drawn: a program that stays small beside a far bigger one it started, with a window, is only the game's starter.
+        public int Drawing(int pid)
+        {
+            double own = OwnMb(pid); if (own <= 0 || own >= GameStarter.SmallMb) return pid;   // (the game itself, nearly always: nothing more is asked)
+            long since = StartTicks(pid);
+            return GameStarter.Game(pid, own, Ltl.OwnGames.Pids().Where(p => p != pid && StartTicks(p) > since).Select(p => (p, OwnMb(p), ZWin.Largest((uint)p) != IntPtr.Zero)));
+        }
+        static double OwnMb(int pid) { try { using (var p = Process.GetProcessById(pid)) return p.PrivateMemorySize64 / 1048576.0; } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { return 0; } }
         public string Lacks(string program) => null;
         public bool IsProgram(string file) => (file ?? "").EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase);
         public Process[] Named(string name) => Process.GetProcessesByName(name);
@@ -118,6 +126,7 @@ namespace Ltl
             public void Dispose() { }
         }
         public ICardReader Reader(Card c) => new CardNow(c);
+        public string ShaderHeap(string exe) => NvHeap.Look(exe);
         public bool PreferFast(string exe)
         {
             try { using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences")) { if (k.GetValue(exe) != null) return false; File.AppendAllText(ChosenFile, exe + "\n"); k.SetValue(exe, Fast); return true; } } catch { return false; }
@@ -129,7 +138,7 @@ namespace Ltl
         {
             using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences", true); var mine = File.Exists(ChosenFile) ? File.ReadAllLines(ChosenFile) : new string[0]; var builds = Lab.Builds.TrimEnd('\\') + "\\";
             if (k != null) foreach (var exe in k.GetValueNames().Where(n => mine.Contains(n, StringComparer.OrdinalIgnoreCase) || !OtherLab.Borrowed(builds) && n.StartsWith(builds, StringComparison.OrdinalIgnoreCase))) if (k.GetValue(exe) as string == Fast) k.DeleteValue(exe, false);
-            File.Delete(ChosenFile);
+            if (File.Exists(ChosenFile)) File.Delete(ChosenFile);
         }
     }
 

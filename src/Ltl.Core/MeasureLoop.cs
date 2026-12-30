@@ -120,7 +120,7 @@ namespace Ltl
         }
         void Person(double secs)
         {
-            bool front = game.InFront(); Say(watch.Input(secs, game.InputTick(), front));
+            bool front = game.InFront(); Say(watch.Input(secs, game.InputTick(), front, follows: !(timing.Flight && facts.Locked)));
             if (facts.ShownOn == null && (facts.ShownOn = game.ShownOn()) != null)
             {
                 Say($"{label}: shown on {facts.ShownOn}");
@@ -216,9 +216,21 @@ namespace Ltl
             if (timing.Timed && flight.Finished == null && watch.Touched != null) flight.Finished = "bench route: STOPPED: the game's window had a person's keyboard or mouse";
             if (facts.Locked && flight.Finished == null && game.NotTheSame() is string not) flight.Finished = "bench route: STOPPED: " + not;
             if (flight.Finished != null) { Flown(secs); return false; }
+            if (NeverStarted(secs)) return false;
             if (timing.FlightLost(secs)) { Say(judge.FlightLost(secs)); game.Picture("end"); return false; }
             if (making != null) Making(); else { var (phase, percent) = flight.Told(secs); game.Progress(phase, percent); }
             return true;
+        }
+        // The add-on is in the game but never found the game's code: no flight will come, and the game stands in its world until somebody stops it
+        // (Tequila 0.8.1 through its starter, 29 Dec 2026: 11 minutes on the deck). Not while shaders are made: a game's code can come after them.
+        internal const int NoFlightAfter = 600;
+        bool NeverStarted(double secs)
+        {
+            if (timing.Timed || !flight.HostUp || flight.Known || flight.Started || flight.InWorld || secs < NoFlightAfter) return false;
+            var shaders = game.Shaders(); if (shaders.Watching ? shaders.Quiet < 300 : secs < 2 * NoFlightAfter) return false;
+            game.Picture("stuck"); SaveRows(); game.Kill();
+            judge.Why = $"the camera flight never started: the Lab's add-on is in the game but doesn't know this version of it ({(int)secs} s)"; game.Problem("flight never started", judge.Why);
+            Say($"{label}: {judge.Why}; the game is closed"); return true;
         }
         void Flown(double secs)
         {

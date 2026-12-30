@@ -1,5 +1,5 @@
-// The overlay while playing: a small see-through box of the Test Lab's own over the game's corner, never during a
-// benchmark. Off, Small (fps and 1% low) or Detailed (also what holds the frame back, video memory and its trend, the last
+// The overlay: a small see-through box of the Test Lab's own over the game's corner, while playing and over a benchmark (where
+// its window also takes the key that stops the test, with the box itself switched off too). Off, Small (fps and 1% low) or Detailed (also what holds the frame back, video memory and its trend, the last
 // stutter and its cause, and with the Lab hook the heaviest game phase on the card and game frames against frames shown).
 // Ctrl+Shift+O cycles Off > Small > Detailed while playing and remembers it (Settings > Overlay while playing).
 // The frames come from PresentMon (the helper, as for benchmarks), so the numbers are the benchmarks' numbers.
@@ -43,7 +43,7 @@ namespace Ltl
             this.game = game; barsStay = barsStay16x9; pid = game.Id; this.bench = bench;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
-            over = new OverGame(this, pid, Cycle);
+            over = bench == null ? new OverGame(this, pid, Cycle) : new OverGame(this, pid, () => MainUi.StopByKey(bench), MainUi.StopKey);
             Content = over.Body(new Border { Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 12), Child = lines });
             Closed += (s, e) => { closing = true; wake.Set(); shownHwnd = null; try { over.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } };
             Opacity = 0; Show(); Hide();   // (made now so its key works; shown when the mode is on and the game is in front)
@@ -55,7 +55,6 @@ namespace Ltl
 
         void Cycle()
         {
-            if (bench != null) return;
             var set = MainUi.OverlayMode; var next = OverlayModes.Next(OverlayModes.InGame(set, pressed, pressedOver));
             pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } Runner.Event("overlay: " + next + " (" + OverlayKey.InUse() + ")");
         }
@@ -70,7 +69,8 @@ namespace Ltl
             var at = over.None; try { game.Refresh(); if (game.HasExited) { Close(); return; } at = over.See(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // Play: the overlay's key (OverlayKey, ~ unless changed) is taken only while the game has the keyboard, so it
             // types as usual everywhere else.
-            if (bench == null) over.Key(at.HasKeyboard);
+            // A test: the key that stops it, for as long as the game has a window, whatever has the keyboard.
+            over.Key(bench == null ? at.HasKeyboard : at.Window != IntPtr.Zero);
             // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
             // with a chat on another): never over another window on the game's own screen.
             bool front = at.HasKeyboard || at.OtherScreen;
@@ -224,15 +224,16 @@ namespace Ltl
         }
         // The last 10 s of frame times, newest on the right: the frame (orange, filled) over the CPU's time (blue), a dashed
         // line at 2x the median, and a tick over each spike coloured by its cause, with a key of the causes shown.
-        UIElement Graph(double[] ms)
+        UIElement Graph(Drawn of)
         {
+            var ms = of.Ms;
             const double W = PanelW, H = 46, Top = 14; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 4, 0, 0), ClipToBounds = true };
             var box = new StackPanel(); box.Children.Add(cv);
             var key = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
             void K(Brush b, string n) { key.Children.Add(new Rectangle { Width = 8, Height = 3, Fill = b, Margin = new Thickness(0, 0, 4, 4), VerticalAlignment = VerticalAlignment.Center }); var t = Tx(n, 10.5, Muted); t.Margin = new Thickness(0, 0, 10, 0); key.Children.Add(t); }
             K(Card, "frame time"); K(CpuLine, "CPU time");
             box.Children.Add(key); if (ms.Length < 2) return box;
-            var cpu = graphCpu; var marks = graphMarks;
+            var cpu = of.Cpu; var marks = of.Marks;
             var sorted = ms.OrderBy(v => v).ToArray(); double med = sorted[sorted.Length / 2], max = Math.Max(med * 2.5, sorted[sorted.Length - 1]) * 1.05;
             double Y(double v) => H - (H - Top) * Math.Min(v, max) / max;
             double X(int i) => W * i / (ms.Length - 1);
@@ -262,7 +263,8 @@ namespace Ltl
 
         // The readings, four times a second, off the window's thread. Lines: "T|big|right" (the fps line), "H|section|right",
         // "R|left|right", "B|left|right|fill 0-1|colour 0 CPU 1 card", "W|warning", "G" (the frame-time graph: graph[]).
-        volatile double[] graph = new double[0], graphCpu = new double[0]; volatile KeyValuePair<int, string>[] graphMarks = new KeyValuePair<int, string>[0];
+        sealed record Drawn(double[] Ms, double[] Cpu, KeyValuePair<int, string>[] Marks);   // (of one reading: a frame is never drawn with another reading's CPU time or mark)
+        volatile Drawn graph = new Drawn(new double[0], new double[0], new KeyValuePair<int, string>[0]);
         // The overlay window on screen now (the runner keeps a benchmark's game on top just below it), or zero.
         public static IntPtr Shown { get { var h = shownHwnd; return h != null ? (IntPtr)h : IntPtr.Zero; } }
         static volatile object shownHwnd;
@@ -424,6 +426,7 @@ namespace Ltl
                             t.Add($"P|{part?.Text ?? $"Timing {el:0} of {secs} s"}|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
                         }
                     }
+                    if (bench != null && over.KeyWorks) t.Add($"R|Stop the test|{MainUi.StopKey}||");
                     if (detailed)
                     {
                         const string No = OverlayLines.None; string Num(double v, string unit) => double.IsNaN(v) ? null : v.ToString("0.0", CultureInfo.InvariantCulture) + unit;
@@ -440,7 +443,7 @@ namespace Ltl
                                     var near = stutters.OrderBy(x => Math.Abs((x.Key - at).TotalMilliseconds)).FirstOrDefault();
                                     marks.Add(new KeyValuePair<int, string>(i, near.Value != null && Math.Abs((near.Key - at).TotalSeconds) < 2 ? OverlayMath.Kind(near.Value) : "other"));
                                 }
-                            graph = g10; graphCpu = f10.Select(f => f.Cpu).ToArray(); graphMarks = marks.ToArray();
+                            graph = new Drawn(g10, f10.Select(f => f.Cpu).ToArray(), marks.ToArray());
                             t.Add("G");
                         }
                         if (Show("limits"))
@@ -548,7 +551,7 @@ namespace Ltl
             }
             finally
             {
-                hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); meter.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                hook?.Dispose(); timer?.Dispose(); try { cardNow?.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } try { meter.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 // (here, not as the window closes: ending PresentMon takes seconds, and the Lab's window would stand still for them)
                 if (liveAsked) try { Os.Helper.Request("live_stop", new string[0], 5000); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }

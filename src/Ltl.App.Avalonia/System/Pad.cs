@@ -76,31 +76,28 @@ namespace Ltl
             public PadB Now() { int x = Way(StickX, HatX), y = Way(StickY, HatY); return Buttons | (x < 0 ? PadB.Left : x > 0 ? PadB.Right : 0) | (y < 0 ? PadB.Up : y > 0 ? PadB.Down : 0); }
         }
 
-        static volatile int now; static Thread reader; static volatile bool want; static readonly object one = new object(); static readonly HashSet<string> refused = new();
+        static volatile int now; static Reading reading; static readonly object one = new object(); static readonly HashSet<string> refused = new();
         public static PadB Now() => (PadB)now;
         public static void Listen(bool on)
         {
-            // (a reader that was told to stop may still be on its way out: the new one waits for it)
-            if (on == want) return; want = on;
-            if (on) { reader = new Thread(Read) { IsBackground = true, Name = "controller" }; reader.Start(); }
+            // (each reader has its own word to stop. One told to may still be on its way out: the new one waits for it)
+            if (on == (reading != null)) return; if (reading != null) reading.Over = true; reading = on ? new Reading() : null;
+            if (reading is { } mine) new Thread(() => { lock (one) ReadOn(mine); }) { IsBackground = true, Name = "controller" }.Start();
         }
-        static void Read()
-        {
-            lock (one) ReadOn();
-        }
-        static void ReadOn()
+        sealed class Reading { public volatile bool Over; }
+        static void ReadOn(Reading mine)
         {
             var pads = new List<Open>(); var buffer = new byte[EventSize * 64]; var lookedAt = DateTime.MinValue;
             try
             {
-                while (want)
+                while (!mine.Over)
                 {
                     if ((DateTime.UtcNow - lookedAt).TotalSeconds > 3)   // (one plugged in later is found too)
                     {
                         lookedAt = DateTime.UtcNow;
                         foreach (var d in Devices().Where(d => pads.All(p => p.Path != d.File)))
                         {
-                            int f = open(d.File, NonBlocking); if (f < 0) { if (refused.Add(d.File)) U.Log(Lab.R("window-errors.txt"), $"{DateTime.Now:s} controller {d.Name}: {d.File} could not be opened (error {Marshal.GetLastPInvokeError()})"); continue; }
+                            int f = open(d.File, NonBlocking | 0x80000); if (f < 0) { if (refused.Add(d.File)) U.Log(Lab.R("window-errors.txt"), $"{DateTime.Now:s} controller {d.Name}: {d.File} could not be opened (error {Marshal.GetLastPInvokeError()})"); continue; }
                             var p = new Open { Path = d.File, File = f }; p.Range(); pads.Add(p);
                         }
                     }

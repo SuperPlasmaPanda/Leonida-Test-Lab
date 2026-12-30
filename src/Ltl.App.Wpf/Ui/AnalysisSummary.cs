@@ -168,7 +168,7 @@ namespace Ltl
             // 4. settings that took effect, and health while timed
             var two = new Grid { Margin = new Thickness(0, 0, 0, 12) }; two.ColumnDefinitions.Add(new ColumnDefinition()); two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) }); two.ColumnDefinitions.Add(new ColumnDefinition());
             // (an older run's page is worked out from its whole log: on a worker, the window answers meanwhile)
-            void drawTwo(SettingsRows.Page page)
+            void drawTwo(SettingsRows.Page page, List<Dictionary<string, string>> nv, List<Dictionary<string, string>> pa)
             {
                 two.Children.Clear();
                 {
@@ -197,11 +197,11 @@ namespace Ltl
                         var v = Tx(val, 13, state == "bad" ? BadC : state == "warn" ? WarnC : TxtC); v.ToolTip = tip; Grid.SetRow(v, r); Grid.SetColumn(v, 2); g.Children.Add(v);
                         if (click != null) { v.Foreground = Brush(AccC); v.Cursor = Cursors.Hand; v.TextDecorations = TextDecorations.Underline; v.MouseLeftButtonUp += (s, e) => click(); }
                     };
-                    var nv = U.Csv(Data.CardCsvIn(dir)); var pa = U.Csv(Path.Combine(dir, "pc-activity.csv"));
+                    
                     Func<List<Dictionary<string, string>>, string, List<double>> col2 = (rows, pre) => { if (rows.Count == 0) return new List<double>(); var k = rows[0].Keys.FirstOrDefault(x => x.Trim().StartsWith(pre)); return k == null ? new List<double>() : rows.Select(x => x.Get(k)).Where(x => U.TryD(x, out _)).Select(x => U.D(x)).ToList(); };
                     var used = col2(nv, "memory.used"); var tot = col2(nv, "memory.total"); var util = col2(nv, "utilization.gpu");
-                    double card = (Json.N(Json.At(run, "pc"), "gpu_vram_gb") ?? 0) * 1024; if (tot.Count > 0) card = tot.Max(); if (used.Count == 0) used = col2(pa, "vram_used_mb");
-                    if (used.Count > 0) add("Video memory, peak", card > 0 ? $"{used.Max() / 1024:0.0} of {card / 1024:0.0} GB" : $"{used.Max() / 1024:0.0} GB", card > 0 && used.Max() >= card * 0.95 ? "bad" : "ok", "The card's memory in use; near full, textures spill to RAM and frames stall", null);
+                    double room = (Json.N(Json.At(run, "pc"), "gpu_vram_gb") ?? 0) * 1024; if (tot.Count > 0) room = tot.Max(); if (used.Count == 0) used = col2(pa, "vram_used_mb");
+                    if (used.Count > 0) add("Video memory, peak", room > 0 ? $"{used.Max() / 1024:0.0} of {room / 1024:0.0} GB" : $"{used.Max() / 1024:0.0} GB", room > 0 && used.Max() >= room * 0.95 ? "bad" : "ok", "The card's memory in use; near full, textures spill to RAM and frames stall", null);
                     var freeR = col2(pa, "ram_free_mb"); var pin = col2(pa, "pages_read_from_disk_per_s");
                     if (freeR.Count > 0) { double mbps = pin.Count > 0 ? pin.Average() * 4 / 1024 : 0; add("RAM free, lowest", $"{freeR.Min() / 1024:0.0} GB" + (mbps >= 1 ? $", {mbps:0} MB/s paged in" : ""), freeR.Min() < 1024 ? (mbps >= 5 ? "bad" : "warn") : "ok", "Under 1 GB free with paging from disk: the PC is short of RAM and frames wait on the disk", null); }
                     var commit = Regex.Match(Json.S(run, "memory") ?? "", @"(?:Windows|Linux) ([\d.]+) of ([\d.]+) GB committed at most \((\d+)%\)"); var sys = SystemWords.Of(label); if (commit.Success) add(sys.Name + " memory, peak", $"{commit.Groups[1].Value} of {commit.Groups[2].Value} GB ({commit.Groups[3].Value}%)", U.D(commit.Groups[3].Value) >= 90 ? "bad" : "ok", $"Committed memory against {sys.Its} limit (RAM plus {sys.PageFile})", null);
@@ -217,14 +217,16 @@ namespace Ltl
                     c.Children.Add(g); var hp = panel(c); Grid.SetColumn(hp, 2); two.Children.Add(hp);
                 }
             }
-            if (SettingsRows.Ready(dir, label) is { } known) drawTwo(known);
+            // (read before, and its readings are small, as nearly always: at once, with no line that says "reading")
+            string card = Data.CardCsvIn(dir), pc = Path.Combine(dir, "pc-activity.csv"); bool small = new[] { card, pc }.All(x => !File.Exists(x) || new FileInfo(x).Length < 512 * 1024);
+            if (small && SettingsRows.Ready(dir, label) is { } known) drawTwo(known, U.Csv(card), U.Csv(pc));
             else
             {
                 var wait = Tx("Reading the game's log…", 13, Txt3C); Grid.SetColumnSpan(wait, 3); two.Children.Add(wait);
                 System.Threading.Tasks.Task.Run(() =>
                 {
-                    SettingsRows.Page got; string why = null; try { got = SettingsRows.Load(dir, label); } catch (Exception e) { got = null; why = e.Message; }
-                    win.Dispatcher.BeginInvoke(new Action(() => { if (got != null) drawTwo(got); else wait.Text = "The game's log could not be read: " + why; }));
+                    SettingsRows.Page got; List<Dictionary<string, string>> nv = null, pa = null; string why = null; try { got = SettingsRows.Load(dir, label); nv = U.Csv(card); pa = U.Csv(pc); } catch (Exception e) { got = null; why = e.Message; }
+                    win.Dispatcher.BeginInvoke(new Action(() => { if (got != null) drawTwo(got, nv, pa); else wait.Text = "The game's log could not be read: " + why; }));
                 });
             }
             sp.Children.Add(two);

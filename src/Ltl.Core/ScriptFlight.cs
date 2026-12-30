@@ -109,12 +109,12 @@ namespace Ltl
                         case "start": case "settle": lua.Append($"route.{w[0]} = {N(w[1])}\n"); break;
                         case "fov": lua.Append($"{(zones ? "zone" : "route")}.fov = {N(w[1])}\n"); break;
                         case "zone": zones = true; lua.Append($"zone = {{ name = \"{Regex.Replace(w[1], "[^A-Za-z0-9_-]", "")}\", seconds = {N(w[2])}, clock = {{}}, weather = {{}}, points = {{}} }}\nroute.zones[#route.zones + 1] = zone\n"); break;
-                        case "hold": lua.Append($"zone.hold = {N(w[1])}\n"); break;
-                        case "clock": lua.Append($"zone.clock[#zone.clock + 1] = {{ {N(w[1])}, {int.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
-                        case "weather": lua.Append($"zone.weather[#zone.weather + 1] = {{ {N(w[1])}, {uint.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
+                        case "hold": if (!zones) throw new InvalidDataException("no zone yet"); lua.Append($"zone.hold = {N(w[1])}\n"); break;
+                        case "clock": if (!zones) throw new InvalidDataException("no zone yet"); lua.Append($"zone.clock[#zone.clock + 1] = {{ {N(w[1])}, {int.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
+                        case "weather": if (!zones) throw new InvalidDataException("no zone yet"); lua.Append($"zone.weather[#zone.weather + 1] = {{ {N(w[1])}, {uint.Parse(w[2], CultureInfo.InvariantCulture)} }}\n"); break;
                         // (the player is in this zone's picture: here they always stand where the save left them, on the deck. Only a locked route has them cross their arms)
                         case "player": if (!zones) throw new InvalidDataException("no zone yet"); if (w.Length > 1) N(w[1]); break;
-                        case "p": lua.Append($"zone.points[#zone.points + 1] = {{ {string.Join(", ", w.Skip(1).Take(6).Select(N))} }}\n"); if (w.Length < 7) throw new InvalidDataException("a point needs six numbers"); break;
+                        case "p": if (!zones) throw new InvalidDataException("no zone yet"); lua.Append($"zone.points[#zone.points + 1] = {{ {string.Join(", ", w.Skip(1).Take(6).Select(N))} }}\n"); if (w.Length < 7) throw new InvalidDataException("a point needs six numbers"); break;
                         default: throw new InvalidDataException("not a route line");
                     }
                 }

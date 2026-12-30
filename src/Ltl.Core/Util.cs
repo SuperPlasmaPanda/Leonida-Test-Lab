@@ -88,7 +88,8 @@ namespace Ltl
         public const long LogCap = 5L << 20;
         public static void Log(string path, string line)
         {
-            try { var f = new FileInfo(path); if (f.Exists && f.Length > LogCap) { var old = Path.Combine(f.DirectoryName, Path.GetFileNameWithoutExtension(path) + ".old" + f.Extension); File.Copy(path, old, true); File.Delete(path); } } catch { }
+            lock (appending)
+                try { var f = new FileInfo(path); if (f.Exists && f.Length > LogCap) { var old = Path.Combine(f.DirectoryName, Path.GetFileNameWithoutExtension(path) + ".old" + f.Extension); File.Copy(path, old, true); File.Delete(path); } } catch { }
             Append(path, line);
         }
         public static void Ascii(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, text, Encoding.ASCII); }
@@ -203,15 +204,20 @@ namespace Ltl
             if (own != "" && t.StartsWith(own + Paths.Sep, StringComparison.OrdinalIgnoreCase)) return t.Substring(own.Length + 1).Split(Path.DirectorySeparatorChar)[0];
             var m = System.Text.RegularExpressions.Regex.Match(t, @"[\\/]Data[\\/]Builds[\\/]([^\\/]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (m.Success) return m.Groups[1].Value;
+            if (BuildNames.Kept(t) is string kept) return kept;   // (added under a name of its own)
             // Folders that say nothing about the build are passed over: generic ones (bin, build, ...) and one named after the
             // game program inside (many forks ship <release>\Larp\bin\larp.exe: every one of them would be "Larp").
-            var progs = ProgramsIn(t);
-            while (System.Text.RegularExpressions.Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app|runtime)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || progs.Contains(Leaf(t) ?? ""))
+            return Leaf(NameFolder(t, ProgramsIn(t)));
+        }
+        // The folder a build has its name from: the first one up that is neither generic nor named after a program in it (programs; null: only generic ones are passed over).
+        internal static string NameFolder(string t, HashSet<string> programs)
+        {
+            while (Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app|runtime|files)$", RegexOptions.IgnoreCase) || programs?.Contains(Leaf(t) ?? "") == true)
             { string up; try { up = Path.GetDirectoryName(t); } catch { break; } if (string.IsNullOrEmpty(up) || up.Length <= 3) break; t = up; }
-            return Leaf(t);
+            return t;
         }
         static readonly Dictionary<string, HashSet<string>> progsIn = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        static HashSet<string> ProgramsIn(string dir)
+        internal static HashSet<string> ProgramsIn(string dir)
         {
             lock (progsIn)
             {
@@ -274,16 +280,21 @@ namespace Ltl
         // null when there is none. The runner starts no test while there is one: the PC runs one game at a time.
         public static string ForeignGame()
         {
-            foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n))
+            foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n)) using (p)
             {
                 if (n != "victory" && !GameProc(p)) continue;
                 if (!Os.OwnGames.Is(p.Id)) return $"{p.ProcessName}.exe, process {p.Id}";
             }
             return null;
         }
-        public static bool GameRunning() => Engine.ProcNames.Any(n => Os.Processes.Named(n).Any(p => n == "victory" || GameProc(p)));
+        public static bool GameRunning() => AnyGame(p => true);
+        static bool AnyGame(Func<Process, bool> such)
+        {
+            foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n)) using (p) if ((n == "victory" || GameProc(p)) && such(p)) return true;
+            return false;
+        }
         // A game being played, not a shader warm-up (prepare-shaders / preload): a warm-up goes on by itself through a Lab restart
-        public static bool PlayingNow() => Engine.ProcNames.Any(n => Os.Processes.Named(n).Any(p => (n == "victory" || GameProc(p)) && !Regex.IsMatch(Os.Processes.CommandLine(p.Id), @"\s(prepare-shaders|preload|precompile)\b")));
+        public static bool PlayingNow() => AnyGame(p => !Regex.IsMatch(Os.Processes.CommandLine(p.Id), @"\s(prepare-shaders|preload|precompile)\b"));
         // (Names like app.exe are common: only one started from the Builds folder or the PS5 game folder counts as the game.)
         public static bool GameProc(Process p)
         {

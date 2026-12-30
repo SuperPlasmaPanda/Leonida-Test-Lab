@@ -19,6 +19,8 @@ namespace Ltl
     {
         // The one going on now; null: none.
         public static CompileProgress Now => now;
+        // A program that only makes shaders: not done until it ended by itself without an error.
+        public bool Failed;
         static volatile CompileProgress now;
 
         // ---------------- what the program wrote ----------------
@@ -53,7 +55,9 @@ namespace Ltl
             var left = LeftRx.Matches(tail).LastOrDefault(named);
             var unique = Regex.Matches(tail, @"unique shaders:\s*(\d+),\s*processed:\s*(\d+)").Cast<Match>().LastOrDefault();
             var files = Regex.Matches(tail, @"files scanned:\s*(\d+)").Cast<Match>().LastOrDefault();
-            if (left != null && (inGame || left.Index > Math.Max(counts?.Index ?? -1, unique?.Index ?? -1))) return new Said(Has(LineAt(tail, left.Index), "pipeline") ? ShaderStep.Pipelines : ShaderStep.Translating, left: n(left.Groups[1].Value));
+            // (in the game's own log only within one stage: a count of the next stage is newer than what the one before had left)
+            string stage(Match m) => Has(LineAt(tail, m.Index), "pipeline") ? "pipelines" : "shaders";
+            if (left != null && (inGame && !(counts != null && counts.Index > left.Index && stage(counts) != stage(left)) || left.Index > Math.Max(counts?.Index ?? -1, unique?.Index ?? -1))) return new Said(Has(LineAt(tail, left.Index), "pipeline") ? ShaderStep.Pipelines : ShaderStep.Translating, left: n(left.Groups[1].Value));
             if (unique != null && (counts == null || unique.Index > counts.Index))
             {
                 double total = n(unique.Groups[1].Value), done = n(unique.Groups[2].Value);
@@ -98,7 +102,7 @@ namespace Ltl
         public CompileProgress(string build, string log, string err, IEnumerable<string> folders)
         {
             this.build = build; this.log = log; this.err = err; begun = Runner.Clock; var where = folders.Where(f => !string.IsNullOrEmpty(f)).ToList(); disk = where.FirstOrDefault() ?? Lab.Cache;
-            cache = new CacheWatch(where); ownCache = true; view = new View { Build = build, Threads = Environment.ProcessorCount, Log = log, Begun = begun }; now = this;
+            cache = new CacheWatch(where); ownCache = true; view = new View { Build = build, Threads = Environment.ProcessorCount, Log = log, Begun = begun }; Failed = true; now = this;
         }
         // The game itself, open for its warm-up run: many builds make most of their shaders only then. before: what was made for this
         // test beforehand (null: nothing), which its time and size go on from. It is the one going on (Now) only while there is much to make.
@@ -140,10 +144,12 @@ namespace Ltl
             // (its last lines name no count for a moment, a warning between two of them: the step going on stays)
             if (said.Step == ShaderStep.Starting && steps.Count > 0) said = steps[steps.Count - 1];
             // (only what is left is told: the most there ever was to make is the whole, and grows while the build still finds more)
+            var last = steps.Count > 0 ? steps[steps.Count - 1] : new Said(ShaderStep.Starting);
+            if (last.Step != said.Step) most = 0;
             bool more = false;
             if (said.Left > 0 || (said.Left == 0 && most > 0)) { more = said.Left > most; most = Math.Max(most, said.Left); said = new Said(said.Step, 0, most - said.Left, most, said.Left); }
             else if (said.Left == 0) said = steps.Count > 0 ? steps[steps.Count - 1] : new Said(ShaderStep.Starting);
-            var last = steps.Count > 0 ? steps[steps.Count - 1] : new Said(ShaderStep.Starting); bool another = last.Step != said.Step || more || (said.Left < 0 && said.Done < last.Done);
+            bool another = last.Step != said.Step || more || (said.Left < 0 && said.Done < last.Done);
             if (changedAt == 0 || last.Done != said.Done || last.Total != said.Total || bytes > bytesBefore) changedAt = at; bytesBefore = Math.Max(bytesBefore, bytes);
             if (said.Step != ShaderStep.Starting)
             {

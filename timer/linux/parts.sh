@@ -22,5 +22,6 @@ if [ "$1" = check ]; then
     behind=0
     for f in $parts; do grep -qx "$f $(made_of $f)" timer/linux/built-from.txt || { echo "BEHIND: app/linux/$f was built from another version of its source. Only the built file is old, the code may be fine: timer/linux/build.sh builds it again"; behind=1; }; done
     sha256sum -c --quiet timer/linux/ffmpeg-built-from.txt || { echo "BEHIND: app/linux/ffmpeg and ffprobe are not what timer/linux/ffmpeg.sh, as it is now, made: run it again"; behind=1; }
+    for f in timer/linux/VkLayer_LTL_*.json; do cmp -s "$f" "app/linux/${f##*/}" || { echo "BEHIND: app/linux/${f##*/} is not the one in timer/linux: timer/linux/build.sh copies it"; behind=1; }; done
     [ $behind = 0 ] && echo "all built parts are from today's source"; exit $behind
 fi

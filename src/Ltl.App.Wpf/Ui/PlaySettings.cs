@@ -53,9 +53,9 @@ namespace Ltl
         {
             try
             {
-                if (best == null) return logs0; var dir = Path.Combine(Lab.Export, Report.BuildName((best.Labels ?? "").Split('|').LastOrDefault(l => l != "" && !l.EndsWith("-warm")) ?? best.Key)); if (!Directory.Exists(dir)) return logs0;
-                var f = Directory.GetDirectories(dir).Select(d => Path.Combine(d, "game-log.txt")).Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-                return f == null ? logs0 : File.ReadLines(f).Take(6000).ToArray();
+                // (the very run whose switches are shown beside it)
+                var label = (best?.Labels ?? "").Split('|').LastOrDefault(l => l != "" && !l.EndsWith("-warm")); var dir = label == null ? null : Report.RunDir(label);
+                var f = dir == null ? null : Path.Combine(dir, "game-log.txt"); return !File.Exists(f) ? logs0 : File.ReadLines(f).Take(6000).ToArray();
             }
             catch { return logs0; }
         }
@@ -146,21 +146,21 @@ namespace Ltl
                     row.LastColor = Brush(ok == true ? "#4FD1A5" : ok == false ? "#FF7A7A" : "#B5ACC4");
                     if (said != "") row.Tip += "\nThe game's log: " + said;
                 }
-                row.Changed = SavePlaySets; rows.Add(row);
+                rows.Add(row);
             }
             // Motion blur is a main setting for every build that has one (from its source too, not only its launcher or tests).
             // Play keeps blur off: a build whose default is on gets an Off override the first time it is shown.
             blurKey = null; blurForced = false;
             var blurRx = new Regex(SettingName.Blur, RegexOptions.IgnoreCase);
             var blur = rows.FirstOrDefault(r => blurRx.IsMatch(r.Key));
-            if (blur == null) { var sk = srcInfo.Keys.FirstOrDefault(x => blurRx.IsMatch(x) && (x.StartsWith("VICTORY_") || x.StartsWith(env))); if (sk != null) { var bi = SettingsInfo.Of(sk, srcInfo); blur = new PlaySet { Key = sk, Info = bi, Own = "", Name = bi.Label, Dflt = bi.Default, Value = "", Tip = bi.Label + (bi.Hint != "" ? "\n" + bi.Hint : "") + "\n\n" + sk + "\nNot set by the build", Last = "not played yet", LastColor = Brush("#7E7590") }; blur.Changed = SavePlaySets; rows.Add(blur); } }
+            if (blur == null) { var sk = srcInfo.Keys.FirstOrDefault(x => blurRx.IsMatch(x) && (x.StartsWith("VICTORY_") || x.StartsWith(env))); if (sk != null) { var bi = SettingsInfo.Of(sk, srcInfo); blur = new PlaySet { Key = sk, Info = bi, Own = "", Name = bi.Label, Dflt = bi.Default, Value = "", Tip = bi.Label + (bi.Hint != "" ? "\n" + bi.Hint : "") + "\n\n" + sk + "\nNot set by the build", Last = "not played yet", LastColor = Brush("#7E7590") }; rows.Add(blur); } }
             // No switch of the build's own: the game's own motion blur, in its settings file (settings.ini in the save, every build).
             // INI:<key> rows are written into that file when Play starts, never passed as a switch.
             if (blur == null)
             {
                 const string ik = "INI:MOTION_BLUR"; var bi = SettingsInfo.Of("MOTION_BLUR", srcInfo);
                 blur = new PlaySet { Key = ik, Info = bi, Own = "", Name = "Motion blur", Dflt = "1", Value = mine.TryGetValue(ik, out var mv) ? mv : "", Tip = "Motion blur\nThe game's own motion blur (on in the game unless you turned it off). Play writes it into the game's settings file (settings.ini in the save) when it starts the game.", Last = "not played yet", LastColor = Brush("#7E7590") };
-                blur.Changed = SavePlaySets; rows.Add(blur);
+                rows.Add(blur);
             }
             if (blur != null && blur.Key.StartsWith("INI:"))
             {
@@ -174,7 +174,8 @@ namespace Ltl
                 var eff = blur.Value != "" ? blur.Value : blur.Dflt ?? "";
                 if (!mine.ContainsKey(blur.Key) && Regex.IsMatch(eff, "^(1|on|true|yes)$", RegexOptions.IgnoreCase)) { blur.Value = "0"; blurForced = true; blur.Tip += "\nPlay turns motion blur off (the build's default is on)."; }
             }
-            allSets = rows; setsOf = k.Name;
+            // (heard from here on: a value set above would have been saved with the rows of the build shown before)
+            allSets = rows; setsOf = k.Name; foreach (var r in rows) r.Changed = SavePlaySets;
             var used = FillFriendly(rows, k);
             foreach (var r in rows) r.Hidden = used.Contains(r.Key);
             if (blurForced) SavePlaySets(null);
@@ -288,10 +289,10 @@ namespace Ltl
         }
 
         // The screen sizes this monitor can show, at its own shape, largest first: { "2560x1440", "2560 × 1440 (native)" }.
-        static List<KeyValuePair<string, string>> modesCache;
+        static List<KeyValuePair<string, string>> modesCache; static long modesAt;
         static List<KeyValuePair<string, string>> Win32Modes()
         {
-            if (modesCache != null) return modesCache;
+            if (modesCache != null && Environment.TickCount64 - modesAt < 30000) return modesCache;   // (another screen, or another size of it, shows the next time)
             var l = new List<KeyValuePair<string, string>>();
             try
             {
@@ -301,7 +302,7 @@ namespace Ltl
                 foreach (var s in sizes.OrderByDescending(x => x.Item1)) l.Add(new KeyValuePair<string, string>($"{s.Item1}x{s.Item2}", $"{s.Item1} × {s.Item2}" + (s.Item1 == nw && s.Item2 == nh ? " (native)" : "")));
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            return modesCache = l;
+            modesAt = Environment.TickCount64; modesCache = l.Count > 0 ? l : null; return l;
         }
         string blurKey; bool blurForced;
         static readonly Regex adapterRx = new Regex(@"(D3D12_|DXGI_|VK_|VULKAN_)?ADAPTER$|(^|_)GPU(_NAME|_INDEX|_PICK)?$", RegexOptions.IgnoreCase);

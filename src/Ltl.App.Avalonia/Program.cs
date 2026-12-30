@@ -81,6 +81,8 @@ namespace Ltl
             {
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
+                using var here = new System.Threading.Mutex(true, MainUi.FolderName, new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool free);
+                if (!mine && free) { BringToFront(); Tell(MainUi.OtherOpen); return 0; }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); BringToFront(); return 0; }
                 CosmicShortcut.LeftOver();   // (only the one window: an agent's process took the open window's key out of a game being played)
                 Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));

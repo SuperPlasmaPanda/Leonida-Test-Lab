@@ -59,14 +59,20 @@ namespace Ltl
             }
             return sp;
         }
-        static List<string[]> SpecRows()
+        // The PC the results are from, as each one's newest run kept it (a card or a driver can have been changed since): what is not the same for both is told for both.
+        static List<string[]> SpecRows(BoardRow a, BoardRow b)
         {
-            var h = Os.Pc.Hardware();
+            Dictionary<string, object> of(BoardRow r) => Json.At(SavedResult.ReadReport((r?.Labels ?? "").Split('|').LastOrDefault(l => l != "" && !l.EndsWith("-warm")) ?? ""), "pc") as Dictionary<string, object>;
+            var pa = of(a); var pb = b == null ? null : of(b); var ra = SpecRows(pa ?? pb ?? Os.Pc.Hardware()); if (pa == null || pb == null) return ra;
+            return ra.Zip(SpecRows(pb), (x, y) => x[0] == y[0] && x[1] == y[1] ? x : new[] { x[0] == y[0] ? x[0] : "System", "A: " + x[1] + "\nB: " + y[1] }).ToList();
+        }
+        static List<string[]> SpecRows(Dictionary<string, object> h)
+        {
             return new List<string[]> {
                 new[] { "CPU", $"{Regex.Replace(h.Get("cpu"), @" \d+-Core Processor| Processor|\(R\)|\(TM\)", "").Trim()} ({h.Get("cpu_cores")}C/{h.Get("cpu_threads")}T)" },
                 new[] { "Graphics", $"{h.Get("gpu")}{(h.Get("gpu_vram_gb") != "" ? ", " + h.Get("gpu_vram_gb") + " GB" : "")}" }, new[] { "Driver", h.Get("gpu_driver") },
                 new[] { "Memory", $"{h.Get("ram_gb")} GB{(h.Get("ram_mts") != "" && h.Get("ram_mts") != "0" ? " at " + h.Get("ram_mts") + " MT/s" : "")}" },
-                new[] { "Display", h.Get("display") }, new[] { Os.Name, Regex.Replace(Words.SystemOf(h), "^Microsoft ", "") }, new[] { "Game drive", Regex.Replace(h.Get("game_drive"), @"^\w: ", "") } };
+                new[] { "Display", h.Get("display") }, new[] { SavedResult.SystemOfPc(h) == "linux" ? "Linux" : "Windows", Regex.Replace(Words.SystemOf(h), "^Microsoft ", "") }, new[] { "Game drive", Regex.Replace(h.Get("game_drive"), @"^\w: ", "") } };
         }
         // A setting's value as anyone may see it: no folders of this PC. (Only that: a preset called "max" is no person's name.)
         static string NoPath(string key, string value) => string.IsNullOrEmpty(value) ? value : Community.IsPrivate(key) ? "(private)" : BugReport.ScrubValue(value);
@@ -169,7 +175,7 @@ namespace Ltl
                     var h1 = hero(a, "#FFB36B", 150); h1.Margin = new Thickness(0, 0, 0, 22); col.Children.Add(h1);
                     col.Children.Add(card(StatGrid(StatList(sa, a), 6, 22)));
                     var low = new Grid { Margin = new Thickness(0, 14, 0, 0) }; low.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(470) }); low.ColumnDefinitions.Add(new ColumnDefinition());
-                    low.Children.Add(card(Section("THIS PC", SpecRows(), 96)));
+                    low.Children.Add(card(Section("THE PC", SpecRows(a, b), 96)));
                     var set = SettingRows(sa, a, 6); var two = new Grid(); two.ColumnDefinitions.Add(new ColumnDefinition()); two.ColumnDefinitions.Add(new ColumnDefinition());
                     int half = (set.Count + 1) / 2; var s1 = Section("SETTINGS", set.Take(half), 150); var s2 = Section(" ", set.Skip(half), 150); Grid.SetColumn(s2, 1); s2.Margin = new Thickness(16, 0, 0, 14); two.Children.Add(s1); two.Children.Add(s2);
                     var sc = card(two); sc.Margin = new Thickness(14, 0, 0, 0); Grid.SetColumn(sc, 1); low.Children.Add(sc);
@@ -182,7 +188,7 @@ namespace Ltl
                     var hg = new Grid(); hg.ColumnDefinitions.Add(new ColumnDefinition()); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) }); hg.ColumnDefinitions.Add(new ColumnDefinition());
                     var ha = hero(a, ColA, 112); var hb = hero(b, ColB, 112); Grid.SetColumn(hb, 2); hb.HorizontalAlignment = HorizontalAlignment.Right; hg.Children.Add(ha); hg.Children.Add(hb);
                     // (the winner only when the comparison's own verdict says so: comparable runs and a gap beyond their noise)
-                    var verdict = Setups.VerdictOf(a, b, out var real); bool faster = verdict.StartsWith("B faster");
+                    var verdict = Setups.VerdictOf(a, b, out var real); bool alike = Setups.ComparisonMismatch(a, b) == null; bool faster = verdict.StartsWith("B faster");
                     double d = Setups.GapPct(a, b); string dcol = !real ? "#EEE8F2" : faster ? "#4FD1C5" : "#FF8A8A";
                     var pill = new Border { CornerRadius = new CornerRadius(16), Background = Brush("#D01A1623"), BorderBrush = Brush(dcol), BorderThickness = new Thickness(1.5), Padding = new Thickness(18, 8, 18, 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                     var mid = new StackPanel(); var dt = T(d.ToString("+0;-0;0", U.Inv) + "%", 44, dcol, FontWeights.Bold); dt.HorizontalAlignment = HorizontalAlignment.Center;
@@ -196,7 +202,7 @@ namespace Ltl
                     {
                         string va = la[q][1], vb = lb[q][1]; if (va.StartsWith("-") && vb.StartsWith("-")) continue;
                         double na = U.D(Regex.Match(va, @"[\d.]+").Value, double.NaN), nb = U.D(Regex.Match(vb, @"[\d.]+").Value, double.NaN);
-                        int win2 = 0; if (better.TryGetValue(la[q][0], out var hi) && !double.IsNaN(na) && !double.IsNaN(nb) && Math.Abs(na - nb) > 0.02 * Math.Max(Math.Abs(na), 0.01)) win2 = (nb > na) == hi ? 2 : 1;
+                        int win2 = 0; if (alike && better.TryGetValue(la[q][0], out var hi) && !double.IsNaN(na) && !double.IsNaN(nb) && Math.Abs(na - nb) > 0.02 * Math.Max(Math.Abs(na), 0.01)) win2 = (nb > na) == hi ? 2 : 1;
                         var tile = new StackPanel { Margin = new Thickness(0, 0, 10, 14) };
                         tile.Children.Add(T(la[q][0], 12.5, "#A39AB3"));
                         var ta = T(va.StartsWith("-") ? "–" : va, 19, ColA, win2 == 1 ? FontWeights.Bold : FontWeights.Normal, 2); ta.Opacity = win2 == 2 ? 0.6 : 1;
@@ -206,7 +212,7 @@ namespace Ltl
                     var tc = card(tiles); tc.Margin = new Thickness(0, 14, 0, 0); Grid.SetRow(tc, 1); grid.Children.Add(tc);
                     // below: this PC, and the settings that differ
                     var low = new Grid { Margin = new Thickness(0, 14, 0, 0) }; low.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(470) }); low.ColumnDefinitions.Add(new ColumnDefinition());
-                    low.Children.Add(card(Section("THIS PC", SpecRows(), 96)));
+                    low.Children.Add(card(Section("THE PC", SpecRows(a, b), 96)));
                     // How each ran, side by side: what differs is bright, what is the same is dim.
                     Dictionary<string, string> asked(CompareExport.Side sd) => sd.Settings.Where(x => QueueCheck.GameSetting(x.Key) && !Regex.IsMatch(x.Key, "DIR$|_PATH$|_KEYS$|FRAMETIME_DUMP|SHOT_|SHADER_REPLACE|INPUT_SCRIPT")).ToDictionary(x => x.Key, x => x.Value);
                     var fa = SettingRows(sa, a, 0).Where(x => x[0] != "").ToDictionary(x => x[0], x => x[1]); var fb = SettingRows(sb, b, 0).Where(x => x[0] != "").ToDictionary(x => x[0], x => x[1]);

@@ -112,6 +112,7 @@ namespace Ltl
             videoWin?.Close();
             if (PlayAfterLine(k, mode)) { notPlayed = "it starts in a moment, when the shaders being warmed up have paused"; return; }
             if (warming != null) { notPlayed = warming + "'s shaders are being warmed up"; Toast("Not now", $"{U.Pretty(warming)[0]}'s shaders are being warmed up: play when that is done, or stop it", Txt2C, null); return; }   // (also while it still downloads: else the game and the warm-up started together)
+            if (fetching != null && (fetching == k.Name || Runtimes.Missing(k.Exe))) { notPlayed = "the runtimes of " + fetching + " are being downloaded"; Toast("Still downloading runtimes", $"Play {k.Name} when they are there.", Txt2C, null); return; }
             if (runtimesFor != null && (runtimesFor == k.Name || Runtimes.Missing(k.Exe))) { notPlayed = "the runtimes " + runtimesFor + " needs are still being downloaded"; Toast("Still downloading runtimes", $"{runtimesFor} starts when they are there.", Txt2C, null); return; }
             if (Runtimes.Missing(k.Exe))
             {
@@ -161,7 +162,7 @@ namespace Ltl
                 log.WriteLine("Settings: " + string.Join(" ", passed)); if (shapeNote != null) log.WriteLine(shapeNote); log.WriteLine();
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
             }
-            catch { log = null; }
+            catch { try { log?.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } log = null; logFile = null; }   // (played without one: a full disk)
             psi.EnvironmentVariables["LTL_HOOK"] = "1";   // (the Lab hook, hook\SPEC.md: the overlay reads it; a build without it ignores this)
             var timerDll = Os.Processes.CardTimer();   // (the Lab's card timer: the overlay's card rows in any build, and what the card was doing when it crashed)
             if (timerDll != null) { psi.EnvironmentVariables["LTL_TIMER_LOG"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-timer.log")); psi.EnvironmentVariables["LTL_GPU_CRASH"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-gpu-crash.txt")); }
@@ -200,7 +201,6 @@ namespace Ltl
             if (!isPaused) { playMoved.AddRange(MoveAll(Lab.Queue, Lab.Paused)); playPaused = true; if (playMoved.Count > 0) try { File.WriteAllLines(PlayMovedFile, playMoved); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (only once it runs: a failed start leaves the queue as it was)
             if (Lab.Get("MinPlay", "0") == "1") win.WindowState = WindowState.Minimized;
             Runner.PlayStarted(playProc.Id, k.Name);   // (tests queued from now on wait until it is closed; it is never closed for them)
-            if (log != null)
             {
                 var p = playProc; var name = k.Name;
                 EventHandler over = null; over = (s2, e2) =>
@@ -211,10 +211,11 @@ namespace Ltl
                         if (StartedAnew.Of(exe, p.Id, started) is { } next) { p = next; p.Exited += over; p.EnableRaisingEvents = true; return; }
                         Hustler.TakeBack(); System.Threading.Thread.Sleep(300); int secs = (int)clock.Elapsed.TotalSeconds; int code = 0; try { code = p.ExitCode; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                         double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"{Os.Name} had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
-                        string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code} ({PlayRecord.Why(code)}). " + mem + ".";
-                        lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); }
-                        Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)} Log: {logFile}");
-                        PlayRecord.Save(name, logFile, passed, started, secs, code, end, exe, tree, playCache, cacheBefore);
+                        string why; lock (gate) why = logFile == null ? PlayRecord.Why(code) : PlayRecord.Why(code, logFile, 20);
+                        string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code} ({why}). " + mem + ".";
+                        if (log != null) try { lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (the disk is full: the rest is done all the same)
+                        Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)}{(logFile == null ? "" : " Log: " + logFile)}");
+                        if (logFile != null) PlayRecord.Save(name, logFile, passed, started, secs, code, end, exe, tree, playCache, cacheBefore);
                         var lf = logFile; win.Dispatcher.BeginInvoke(new Action(() => PlayClosed(name, started, secs, code, end, lf)));
                     }
                     catch (Exception skipped) { Diagnostics.Skipped(skipped); }

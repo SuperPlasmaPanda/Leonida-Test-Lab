@@ -23,7 +23,7 @@ namespace Ltl
     public static class Helper
     {
         // one helper per results folder (it answers the requests in its helper folder): a second copy of the Test Lab gets its own
-        static string MutexName => "Local\\LeonidaTestLab.Helper." + BitConverter.ToString(System.Security.Cryptography.SHA1.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Lab.R("helper")).ToLowerInvariant()))).Replace("-", "").Substring(0, 16);
+        static string MutexName => "Local\\LeonidaTestLab.Helper." + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Lab.R("helper")).ToLowerInvariant()))).Substring(0, 16);
         static string Dir => Lab.R("helper");
         static int seq;
 
@@ -110,7 +110,7 @@ namespace Ltl
             try
             {
                 var pm = SafePresentMon(out _); if (pm == null) return;
-                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name " + name) { WorkingDirectory = Path.GetDirectoryName(pm), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
+                using (var p = Process.Start(new ProcessStartInfo(pm, "--terminate_existing_session --session_name " + name) { WorkingDirectory = Path.GetDirectoryName(pm), UseShellExecute = false, CreateNoWindow = true }))
                     if (!p.WaitForExit(10000)) try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             catch (Exception e) { Diagnostics.Log("end the PresentMon session " + name, e); }
@@ -146,10 +146,18 @@ namespace Ltl
         // so a queued benchmark does not wait for Windows' prompt again. Only the Test Lab program in this same folder.
         static int NextWindow()
         {
-            var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe"); int me = Process.GetCurrentProcess().Id;
+            var exe = Path.Combine(Lab.Root, "Leonida Test Lab.exe"); int me = Environment.ProcessId;
             for (var waited = Stopwatch.StartNew(); waited.ElapsedMilliseconds < 60000; Thread.Sleep(500))
+            {
+                var found = 0;
                 foreach (var p in Process.GetProcessesByName("Leonida Test Lab"))
-                    try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id) ?? "", @"\s(--helper|agent|--selftest)\b")) return p.Id; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                    using (p)
+                    {
+                        if (found != 0) continue;
+                        try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(LabProcEnv.CommandLine(p.Id) ?? "", @"\s(--helper|agent|--selftest)\b")) found = p.Id; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                    }
+                if (found != 0) return found;
+            }
             return 0;
         }
 

@@ -60,6 +60,16 @@ namespace Ltl
             });
             step("community: unfair runs are not shared", () =>
             {
+                var build = Path.Combine(Lab.Builds, "own-lines-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(build);
+                try
+                {
+                    // (a value longer than the board takes is refused as a change, not as a line of the build's own launcher: Visix, 28 Dec 2026)
+                    var lights = "GAME_LIGHTS=" + new string('a', 300); var own = RunOf(41.2); own["exe"] = Path.Combine(build, "game.exe"); own["extra_settings"] = new List<object> { lights };
+                    if (Community.Why(own, Check(), Spread(41.2), 144)?.Contains("GAME_LIGHTS") != true) throw new Exception("a long change passed");
+                    File.WriteAllText(Path.Combine(build, "launcher-defaults.txt"), lights);
+                    if (Community.Why(own, Check(), Spread(41.2), 144) is string no) throw new Exception("the launcher's own long line was refused: " + no);
+                }
+                finally { Directory.Delete(build, true); }
                 if (Community.Why(RunOf(41.2, counted: false), Check(), Spread(41.2), 144) == null) throw new Exception("an uncounted run (rejected, warm-up or frame generation) was shared");
                 var shortRun = RunOf(41.2); ((Dictionary<string, object>)shortRun["frames"])["seconds"] = 15.0;
                 if (Community.Why(shortRun, Check(), Spread(41.2), 144) == null) throw new Exception("a 15 s run was shared (the relay refuses under 20 s)");
@@ -111,6 +121,11 @@ namespace Ltl
                 var up = Community.Make(r, D("upscaler", log, "items", new List<object>()), "0123456789abcdef", "save");
                 if ((string)up["dlss_mode"] != "performance" || (bool)up["rr"]) throw new Exception($"labels from the queue, not the game: {up["dlss_mode"]} rr={up["rr"]}");
                 if (Community.Why(r, D("upscaler", null, "items", new List<object>()), Spread(30.5), 144) == null) throw new Exception("a run whose log shows no upscaler was shared on what it asked for");
+            });
+            step("community: a run recorded with a capture tool is not shared", () =>
+            {
+                foreach (var (set, shared) in new[] { ("", true), ("Linux", true), ("WPR (CPU)", false), ("Linux + Recorder", false), ("RGP", false) })
+                { var r = RunOf(41.2); r["tool_set"] = set; var why = Community.Why(r, Check(), Spread(41.2), 144); if ((why == null) != shared) throw new Exception($"\"{set}\": {why ?? "shared"}"); }
             });
             step("community: a run with the Lab's card timer in it is not shared", () =>
             {
@@ -168,6 +183,10 @@ namespace Ltl
                 var c = Community.Changes(r, own); if (c.Count > 0) throw new Exception("marked as changes: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
                 ((List<object>)r["extra_settings"])[0] = "NATIV64_VKX_PRESET=ps5_pro"; ((List<object>)r["extra_settings"]).Add("NATIV64_VKX_SHADOW_RESOLUTION=512");
                 c = Community.Changes(r, own); if (string.Join(",", c.Select(x => Json.S(x, "setting"))) != "NATIV64_VKX_PRESET,NATIV64_VKX_SHADOW_RESOLUTION") throw new Exception("a real change was left out: " + string.Join(", ", c.Select(x => Json.S(x, "setting"))));
+                // (chosen in the build's own launcher, not in the Lab: a change too, unless the test sets it back)
+                r["launcher_settings"] = new List<object> { "NATIV64_VKX_PRESET=high", "NATIV64_VKX_GRASS=1" }; r["extra_settings"] = new List<object>();
+                foreach (var (set, want) in new[] { ("", "high"), ("NATIV64_VKX_PRESET=high", "high"), ("NATIV64_VKX_PRESET=ps5_pro", "ps5_pro"), ("NATIV64_VKX_PRESET=medium", "") })
+                { if (set != "") r["extra_settings"] = new List<object> { set }; var got = string.Join(",", Community.Changes(r, own).Select(x => Json.S(x, "value"))); if (got != want) throw new Exception($"the launcher's choice with \"{set}\": \"{got}\", not \"{want}\""); }
             });
             step("settings check: only a cap on the frames is checked against the log's cap (Nerr's other settings with CAP or PACING in the name)", () =>
             {

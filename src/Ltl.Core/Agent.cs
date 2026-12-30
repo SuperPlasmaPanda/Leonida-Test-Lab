@@ -177,13 +177,13 @@ namespace Ltl
             return null;
         }
         // Why a run's name cannot be used for a new test, or null when it is free: a run of that name finished, is going on
-        // or was tried (its status file; one refused by the queue check may be used again), or a test of that name is
+        // or was tried (its status file; one that never began may be used again), or a test of that name is
         // queued, paused or held. The runner refuses a finished name only when it takes the file, and then writes no status,
         // so wait_for_runs would see the first run's "done" for both: the tools refuse the name at once instead.
         static string NameInUse(string label)
         {
             var st = Lab.R(label + "-status.txt");
-            try { if (File.Exists(st) && !U.Read(st).StartsWith("not run: queue file refused")) return $"The name '{label}' was used before (it has a status: {U.First(st)})."; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try { if (File.Exists(st) && !Data.NeverBegan(U.Read(st))) return $"The name '{label}' was used before (it has a status: {U.First(st)})."; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).Trim('\uFEFF').Trim() == label) return $"'{label}' is the run going on: pick another name."; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             foreach (var dir in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") })
                 foreach (var f in Lab.QueueFiles(dir)) { string l; try { l = U.First(f).Trim('\uFEFF').Trim(); } catch { continue; } if (l == label) return $"A test named '{label}' is already in {Path.GetFileName(dir)} ({Path.GetFileName(f)}): pick another name."; }
@@ -208,11 +208,11 @@ namespace Ltl
             File.Move(Path.Combine(rq, id + ".tmp"), Path.Combine(rq, id + ".json")); return id;
         }
         // ToolSet: the capture tools the run used (RunTools: "" = none); each set has its leaderboard. Profiled: it had some.
-        class RunRow { public bool Flown; public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public SpinKind Spin; public bool Warm; public bool Profiled => ToolSet != RunTools.Plain; }
+        class RunRow { public bool Flown; public string Label, Setup, Build, Console, When, Result, Why, TimedBy, ToolSet; public double Fps; public double? Low; public SpinKind Spin; public (string Size, string Upscaler) Picture; public bool Warm; public bool Profiled => ToolSet != RunTools.Plain; }
         static List<RunRow> RunsTable() { var saved = SavedResult.Ranked().ToList(); HandRepeats(saved); return saved.Select(r => new RunRow
         {
             Label = r.Label, Setup = Data.GroupKey(r.Label), Build = r.Build, Console = r.Mode == "S" ? "series-s" : "series-x",
-            When = r.When, Result = r.Result, Why = r.Why, Fps = r.Fps, Low = r.Low, Spin = r.Spin, Flown = r.Flown, TimedBy = r.Method,
+            When = r.When, Result = r.Result, Why = r.Why, Fps = r.Fps, Low = r.Low, Spin = r.Spin, Picture = r.Picture, Flown = r.Flown, TimedBy = r.Method,
             Warm = Regex.IsMatch(r.Label, @"-warm\d*$"), ToolSet = r.Tools
         }).ToList(); }
         // Repeats named by hand ("x-a", "x-b") are one setup, as on the window's board (Data.HandRepeats). The window reads them for
@@ -246,7 +246,7 @@ namespace Ltl
             if (rows.Count == 0) rows = all.Where(r => Regex.Replace(r.Label, @"(-r\d+|-round\d+)$", "") == n).ToList();   // (one of the repeats named by hand, by its own name)
             if (rows.Count == 0) return null;
             var set = tools ?? SetFor(rows); rows = rows.Where(r => r.ToolSet == set).ToList(); if (rows.Count == 0) return null;
-            rows = SpinLength.LikeNewest(rows.Where(r => r.Console == rows[rows.Count - 1].Console), r => r.Spin); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
+            rows = SpinLength.LikeNewest(rows.Where(r => r.Console == rows[rows.Count - 1].Console), r => (r.Spin, r.Picture)); var sd = Data.Sd(rows.Select(r => r.Fps)); string mode = rows[0].Console == "series-s" ? "S" : "X"; string key = rows.Any(r => r.Setup == n) ? n : rows[0].Setup;
             var methods = rows.Select(r => r.TimedBy).Distinct().ToList();
             return new Setup { Key = key, Name = key, Mode = mode, Tools = set, Build = rows[0].Build, Labels = string.Join("|", rows.Select(r => r.Label)), Runs = rows.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
                 Samples = rows.Select(r => r.Fps).ToArray(), Med = Data.OfRuns(rows.Select(r => r.Fps)), Fps = U.F(Data.OfRuns(rows.Select(r => r.Fps)), "0.0"), Noise = sd ?? TypicalNoise(), NoiseKnown = sd != null, Note = Data.Note(mode, key), Archived = Data.Archived().Contains(mode + "|" + key) };

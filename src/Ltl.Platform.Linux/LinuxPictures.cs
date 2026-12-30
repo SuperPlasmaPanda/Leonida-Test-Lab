@@ -71,6 +71,7 @@ namespace Ltl
         }
         public void Lines(string colour, float width, PointF[] points)
         {
+            if (points == null || points.Length == 0) return;
             using (var p = Pen(colour, width)) using (var path = new SKPath())
             {
                 p.StrokeJoin = SKStrokeJoin.Miter; path.MoveTo(points[0].X, points[0].Y);

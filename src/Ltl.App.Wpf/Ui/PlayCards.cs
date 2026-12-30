@@ -72,10 +72,10 @@ namespace Ltl
             {
                 // by plain name, only what this build has (its settings' values, and the names its program knows)
                 var names = new[] { "dlss-rr", "dlss", "dlaa", "fsr", "xess", "dittosr", "off" };
-                var have = new HashSet<string>(new[] { up.Own, up.Value, up.Dflt }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.ToLowerInvariant()));
+                var kind = Engine.OfExe(k.Exe); var have = new HashSet<string>(new[] { up.Own, up.Value, up.Dflt }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.ToLowerInvariant()));
                 var labels = up.Info.Choices.ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
                 string mk = ""; try { mk = Os.Cards.Main()?.Vendor ?? ""; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } bool nvidia = mk == "" || mk == "nvidia";   // (the card games draw on, by its PCI id)
-                var opts = names.Where(n => have.Contains(n) || n == "off" || ExeWords.Has(k.Exe, n)).Select(n => new KeyValuePair<string, string>(n, (labels.TryGetValue(n, out var lb) ? lb : n) + (!nvidia && Regex.IsMatch(n, "^(dlss|dlaa)") ? "  (needs an NVIDIA card)" : ""))).ToList();
+                var opts = names.Where(n => have.Contains(n) || n == "off" || ExeWords.Has(k.Exe, n) || kind?.Takes(up.Key, n) == true).Select(n => new KeyValuePair<string, string>(n, (labels.TryGetValue(n, out var lb) ? lb : n) + (!nvidia && Regex.IsMatch(n, "^(dlss|dlaa)") ? "  (needs an NVIDIA card)" : ""))).ToList();
                 foreach (var v in have.Where(v => !names.Contains(v))) opts.Add(new KeyValuePair<string, string>(v, v));
                 rrInUpscaler = opts.Any(o => o.Key == "dlss-rr") && opts.Any(o => o.Key == "dlss");
                 if (!rrInUpscaler) add("Upscaler", tipOf(up), up, DropFor(up, opts, 230));

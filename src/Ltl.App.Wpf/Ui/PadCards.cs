@@ -82,7 +82,7 @@ namespace Ltl
                 // (the cards are made again after each pick: carry on from the picked card's new copy, not from the start)
                 var again = padCard == null ? null : cards.FirstOrDefault(c => (string)c.Tag == playPick);
                 if (again == null) { Ring(cards.FirstOrDefault(c => (string)c.Tag == playPick) ?? cards[0]); return; }
-                padCard = again; padRing = CardRing.Around(again);
+                padRing?.Remove(); padCard = again; padRing = CardRing.Around(again);
             }
             var root = (Visual)ui["BuildCards"];
             Func<Border, Point> mid = c => c.TransformToAncestor(root).Transform(new Point(c.ActualWidth / 2, c.ActualHeight / 2));

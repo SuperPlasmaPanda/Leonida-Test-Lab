@@ -123,7 +123,7 @@ namespace Ltl
         {
             var now = CompileProgress.Now; var v = now?.Look();
             if (v == null && compiling != null && MoreToMake()) return;
-            if (v == null && compiling != null && making != hushed && Lab.Get("TellCompiled", "1") != "0") try { if (!win.IsActive) Shell.Flash(win); Os.Desktop.DoneSound(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            if (v == null && compiling != null && making != hushed && making is not CompileProgress { Failed: true } && Lab.Get("TellCompiled", "1") != "0") try { if (!win.IsActive) Shell.Flash(win); Os.Desktop.DoneSound(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (now != null) making = now;
             compiling = v?.Build; ui["NowDetails"].Visibility = v != null ? Visibility.Visible : Visibility.Collapsed;
         }

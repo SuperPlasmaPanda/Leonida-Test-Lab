@@ -44,9 +44,10 @@ namespace Ltl
 
         // Where a person keeps everything: the home folder, the folders xdg-user-dirs keeps the places of (their names are in the
         // person's own language, and they may be on another disk), and the top of each plugged-in or added drive.
+        static string Home() => Environment.GetEnvironmentVariable("HOME") is { Length: > 0 } h ? h : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         public List<(string Dir, string Name)> PersonFolders()
         {
-            var home = Environment.GetEnvironmentVariable("HOME"); var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"); if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+            var home = Home(); var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"); if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
             return PersonFolders(home, Sys.Lines(Path.Combine(config, "user-dirs.dirs")), DriveInfo.GetDrives().Select(d => d.Name));
         }
         internal static List<(string Dir, string Name)> PersonFolders(string home, IEnumerable<string> userDirs, IEnumerable<string> mounts)
@@ -63,7 +64,7 @@ namespace Ltl
         // The desktop's folder has the person's own language in its name: xdg-user-dirs keeps where it is.
         static string DesktopDir()
         {
-            var home = Environment.GetEnvironmentVariable("HOME"); var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"); if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+            var home = Home(); var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"); if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
             var line = Sys.Lines(Path.Combine(config, "user-dirs.dirs")).Select(l => Regex.Match(l, "^XDG_DESKTOP_DIR=\"(.*)\"")).FirstOrDefault(m => m.Success);
             var dir = line?.Groups[1].Value.Replace("$HOME", home); return string.IsNullOrEmpty(dir) ? Path.Combine(home, "Desktop") : dir;
         }
@@ -99,7 +100,7 @@ namespace Ltl
         internal static bool Taken(string[] entry, string program, Func<string, bool> there) { var p = Program(entry); return p != null && p != program && there(p); }
         static string Program(string[] entry) => entry?.FirstOrDefault(l => l.StartsWith("TryExec="))?.Substring(8).Replace("\\\\", "\\");
         const string Name = "leonida-test-lab";
-        static string Data() { var d = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); return string.IsNullOrEmpty(d) ? Path.Combine(Environment.GetEnvironmentVariable("HOME"), ".local/share") : d; }
+        static string Data() { var d = Environment.GetEnvironmentVariable("XDG_DATA_HOME"); return string.IsNullOrEmpty(d) ? Path.Combine(Home(), ".local/share") : d; }
         static void Entry(string file, string name, string program, string arguments, string about, bool hidden = false, bool window = false)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file));

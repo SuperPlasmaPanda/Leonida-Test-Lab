@@ -65,8 +65,14 @@ namespace Ltl
             Own = game; psi.Environment[Mark] = Id16; if (game) { Listen(); GameSettings.Add(psi.Environment, exe, load); }   // (the desktop is listened to from here: a window that comes from now on may be the game's)
             to = Open(outFile); errTo = Open(errFile); p = new Process { StartInfo = psi };
             read = new CountdownEvent(2); p.OutputDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(to, e.Data); }; p.ErrorDataReceived += (s, e) => { if (e.Data == null) read.Signal(); else Line(errTo, e.Data); };
-            try { p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
+            try { MayRun(exe); p.Start(); } catch { to.Dispose(); errTo.Dispose(); throw; }
             Id = p.Id; if (game) { KeepDump(Id, Id16); MayOpenFiles(Id); } p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); lock (all) all.Add(this);
+        }
+        // (the system itself says only "Permission denied")
+        static void MayRun(string exe)
+        {
+            const UnixFileMode run = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+            if (!OperatingSystem.IsWindows() && File.Exists(exe) && (File.GetUnixFileMode(exe) & run) == 0) throw new UnauthorizedAccessException($"{U.Leaf(exe)} isn't allowed to run as a program: right-click it, open its properties and allow that, or type chmod +x {U.Quote(exe)} in a terminal");
         }
         // A game started for playing: its output is its caller's.
         LinuxStart(Process started, string mark) { p = started; Id16 = mark; Id = p.Id; lock (all) all.Add(this); }
@@ -75,7 +81,7 @@ namespace Ltl
             var mark = Guid.NewGuid().ToString("N"); psi.Environment[Mark] = mark; Listen(); GameSettings.Add(psi.Environment, psi.FileName, load);
             var p = new Process { StartInfo = psi }; bool read = line != null && psi.RedirectStandardOutput;
             if (read) { DataReceivedEventHandler got = (s, e) => { if (e.Data != null) line(e.Data); }; p.OutputDataReceived += got; p.ErrorDataReceived += got; }
-            p.Start(); if (read) { p.BeginOutputReadLine(); if (psi.RedirectStandardError) p.BeginErrorReadLine(); }
+            MayRun(psi.FileName); p.Start(); if (read) { p.BeginOutputReadLine(); if (psi.RedirectStandardError) p.BeginErrorReadLine(); }
             KeepDump(p.Id, mark); MayOpenFiles(p.Id); new LinuxStart(p, mark); return p;
         }
         // (read by others while it is written)

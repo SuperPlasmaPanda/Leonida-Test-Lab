@@ -12,6 +12,8 @@ namespace Ltl
 {
     public sealed class LinuxCards : ICards
     {
+        static readonly Dictionary<string, string> numbers = new Dictionary<string, string>();   // (PCI address: the number nvidia-smi's lists give the card)
+        static string NumberOf(Card c) { lock (numbers) return c.Pnp is { Length: >= 12 } at ? numbers.GetValueOrDefault(at.Substring(at.Length - 12)) : null; }
         List<Card> cards; DateTime cardsAt; readonly object once = new object();
         public string NvidiaSmi => Sys.Program("nvidia-smi");
 
@@ -27,9 +29,9 @@ namespace Ltl
 
         List<Card> Read()
         {
-            var smi = new Dictionary<int, string[]>();
-            foreach (var l in (Sys.Ask("nvidia-smi", "--query-gpu=pci.bus,name,driver_version,memory.total --format=csv,noheader,nounits") ?? "").Split('\n').Select(x => x.Split(',').Select(y => y.Trim()).ToArray()).Where(x => x.Length == 4))
-                if (l[0].StartsWith("0x") && int.TryParse(l[0].Substring(2), NumberStyles.HexNumber, null, out var bus)) smi[bus] = l;
+            var smi = new Dictionary<string, string[]>();   // (by the whole PCI address: two cards can sit on buses of the same number)
+            foreach (var l in (Sys.Ask("nvidia-smi", "--query-gpu=pci.bus_id,name,driver_version,memory.total,index --format=csv,noheader,nounits") ?? "").Split('\n').Select(x => x.Split(',').Select(y => y.Trim()).ToArray()).Where(x => x.Length == 5))
+                if (l[0].Length >= 12) { var address = l[0].Substring(l[0].Length - 12).ToLowerInvariant(); smi[address] = l; lock (numbers) numbers[address] = l[4]; }
             var found = new List<Card>();
             foreach (var d in Sys.Folders("/sys/class/drm", "card*").Where(x => Regex.IsMatch(Path.GetFileName(x), @"^card\d+$")))
             {
@@ -37,7 +39,7 @@ namespace Ltl
                 int hex(string file) => Convert.ToInt32(Sys.Text(Path.Combine(dev, file)) ?? "0", 16);
                 var c = new Card { Pnp = dev, VendorId = hex("vendor"), DeviceId = hex("device"), Bus = Convert.ToInt32(at.Groups[2].Value, 16), Slot = Convert.ToInt32(at.Groups[3].Value, 16), Function = int.Parse(at.Groups[4].Value) };
                 c.Vendor = c.VendorId == 0x10de ? "nvidia" : c.VendorId == 0x1002 ? "amd" : c.VendorId == 0x8086 ? "intel" : "other";
-                if (smi.TryGetValue(c.Bus, out var n)) { c.Name = n[1]; c.Driver = c.DriverShown = n[2]; U.TryD(n[3], out c.VramMb); }
+                if (c.Vendor == "nvidia" && smi.TryGetValue(at.Value, out var n)) { c.Name = n[1]; c.Driver = c.DriverShown = n[2]; U.TryD(n[3], out c.VramMb); }
                 else
                 {
                     c.Name = (c.Vendor == "amd" ? AmdName(Sys.Text("/usr/share/libdrm/amdgpu.ids"), c.DeviceId, hex("revision")) ?? AmdCard.KnownName(c.DeviceId, hex("revision")) : null) ?? PciName(at.Value) ?? $"{CardFacts.MakerName(c)} card {c.DeviceId:x4}"; c.VramMb = (Sys.Whole(Path.Combine(dev, "mem_info_vram_total")) ?? 0) / 1048576.0;
@@ -113,7 +115,7 @@ namespace Ltl
         internal static double? VramMb(Card c, int pid)
         {
             if (!ByNvidia(c)) return Drm(pid, c).Mb;
-            var row = PmonRows(Sys.Ask("nvidia-smi", "pmon -c 1 -s m")).LastOrDefault(r => r[1] == pid.ToString()); return row != null && U.TryD(row[3], out var mb) ? mb : (double?)null;
+            var row = PmonRows(Sys.Ask("nvidia-smi", "pmon -c 1 -s m")).LastOrDefault(r => r[1] == pid.ToString() && (NumberOf(c) is not string its || r[0] == its)); return row != null && U.TryD(row[3], out var mb) ? mb : (double?)null;
         }
         internal static IEnumerable<string[]> PmonRows(string text) => (text ?? "").Split('\n').Where(l => !l.TrimStart().StartsWith("#")).Select(l => l.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).Where(r => r.Length > 4);
         // (nanoseconds its drawing engine worked for this program, MB of the card's memory it holds, MB of the PC's memory the card
@@ -192,7 +194,7 @@ namespace Ltl
                 FanRpm = n(hw, "fan1_input", 1), Volts = n(hw, "in0_input", 1000) ?? (c.Vendor == "intel" ? n(hw, "in1_input", 1000) : null)
             };
             if (r.PowerW == null && n(hw, "energy1_input", 1e6) is double j) r.PowerW = Watts(hw, j);   // (Intel's cards count energy, not power)
-            var pwm = n(hw, "pwm1", 1); if (pwm != null) r.FanPct = 100 * pwm / (n(hw, "pwm1_max", 1) ?? 255); if (r.PowerW != null) r.PowerKind = "the driver's (hwmon)";
+            var pwm = n(hw, "pwm1", 1); if (pwm != null) r.FanPct = 100 * pwm / (n(hw, "pwm1_max", 1) is > 0 and var pwmMax ? pwmMax : 255); if (r.PowerW != null) r.PowerKind = "the driver's (hwmon)";
             if (c.Vendor == "amd")
             {
                 // (the kernel gives the chip's power, not the whole card's; for one inside the processor, the processor's)

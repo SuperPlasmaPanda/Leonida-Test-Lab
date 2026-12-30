@@ -62,7 +62,8 @@ namespace Ltl
             try { U.Write(Lab.R(r.Label + "-tools.txt"), string.Join("\r\n", lines) + "\r\n"); } catch (Exception ex) { Err($"{r.Label}: could not save tools.txt: {ex.Message}"); }
         }
 
-        static string LaunchFile(string tree) => Path.Combine(Lab.R("launchers"), Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
+        // (an underscore of the folder's own is doubled: "North Bay" and "North_Bay" are two builds)
+        internal static string LaunchFile(string tree) => Path.Combine(Lab.R("launchers"), Regex.Replace(tree.Replace("_", "__"), @"[:\\/ ]+", "_") + ".txt");
         // Files in `from` that `to` does not have yet, copied (nothing overwritten). Returns how many.
         internal static int SeedCache(string from, string to)
         {
@@ -217,7 +218,7 @@ namespace Ltl
                     r.Progress("Asking its launcher for the settings it starts the game with", 6);
                     var lines = kind.AskSettings(r.Tree, (file, args) => U.Run(file, args, Path.GetDirectoryName(file), 60000));
                     if (lines.Length == 0) throw new Exception("it named none");
-                    var asked = new Launch { From = kind.Shown + "'s launcher (the settings it names)", Exe = Engine.FindExe(r.Tree, kind) ?? "", Dir = r.Tree, Lines = lines }; SaveLaunch(r.Tree, asked); return asked;
+                    var asked = new Launch { From = kind.Shown + "'s launcher (the settings it names)", Exe = Engine.FindExe(r.Tree, kind) ?? "", Dir = r.Tree, Lines = lines }; SaveLaunch(r.Tree, asked, console); return asked;
                 }
                 catch (Exception e) when (!(e is StopRunner)) { Event($"{r.Label}: its launcher did not tell its settings: {e.Message}"); }
             var windows = LauncherAsk.LaunchersIn(top);
@@ -225,7 +226,7 @@ namespace Ltl
                 try
                 {
                     r.Progress($"Asking its launcher ({Path.GetFileName(w)}) how it starts the game", 6);
-                    var c = LauncherAsk.Plan(w, top); var asked = Started(c, Path.GetFileName(w) + " (the settings it names)"); SaveLaunch(r.Tree, asked); return asked;
+                    var c = LauncherAsk.Plan(w, top); var asked = Started(c, Path.GetFileName(w) + " (the settings it names)"); SaveLaunch(r.Tree, asked, console); return asked;
                 }
                 catch (Exception e) when (!(e is StopRunner)) { why = $"its launcher ({Path.GetFileName(w)}) did not tell its settings: {e.Message}"; }
 
@@ -427,6 +428,17 @@ namespace Ltl
         }
 
         // ---------------- during the run ----------------
+        // A program that may only start another of its own name, in a folder inside its own (Tequila: tequila.exe, native\tequila.exe): the one that
+        // plays loads what lies beside itself, so what is put beside the first goes beside those too. (one with a file of its own there keeps it)
+        internal static List<string> InnerFolders(string exe)
+        {
+            try { var dir = Path.GetDirectoryName(exe); return Directory.EnumerateDirectories(dir).Where(d => File.Exists(Path.Combine(d, Path.GetFileName(exe)))).ToList(); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { Diagnostics.Skipped(e); return new List<string>(); }
+        }
+        static void BesideInner(string exe, string addOn)
+        {
+            foreach (var d in InnerFolders(exe)) { var dst = Path.Combine(d, "xinput1_4.dll"); if (!File.Exists(dst)) StagedFile.Copy(addOn, dst, StubList); }
+        }
         // No gamepad reaches the game: a stand-in xinput1_4.dll (every pad reads as unplugged) beside the
         // game's exe for the run only. It is the camera flight's add-on, told to be only that (xinput_proxy.cpp: LTL_INPUT_GUARD=2).
         static void PlaceInputStub(string exe, IDictionary<string, string> env)
@@ -434,7 +446,7 @@ namespace Ltl
             if (!OperatingSystem.IsWindows()) return;   // (no XInput there)
             var src = RouteBench.Host(); var dst = Path.Combine(Path.GetDirectoryName(exe), "xinput1_4.dll");
             if (src == null) { Event("the stand-in that keeps a controller out of the test is missing (ltl-route-bench.dll): don't touch a controller"); return; }
-            try { if (!File.Exists(dst)) { StagedFile.Copy(src, dst, StubList); env["LTL_INPUT_GUARD"] = "2"; } }
+            try { if (!File.Exists(dst)) { StagedFile.Copy(src, dst, StubList); env["LTL_INPUT_GUARD"] = "2"; BesideInner(exe, src); } }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Event("no controller is kept out of this test, the build's folder takes no file: " + e.Message); }
         }
         // A picture of the game: its window's own content (App\Capture\capture-window.exe, right even when
@@ -511,7 +523,7 @@ namespace Ltl
         internal static Dictionary<int, double> CpuTimes()
         {
             var d = new Dictionary<int, double>();
-            foreach (var p in Process.GetProcesses()) { try { d[p.Id] = p.TotalProcessorTime.TotalSeconds; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+            foreach (var p in Process.GetProcesses()) using (p) { try { d[p.Id] = p.TotalProcessorTime.TotalSeconds; } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             return d;
         }
         // Other programs that used the CPU during the timing (they lower the numbers): never the game itself, whatever its program is
@@ -521,16 +533,18 @@ namespace Ltl
             if (a == null) return "";
             try
             {
-                var used = new Dictionary<string, double>(); int me = Process.GetCurrentProcess().Id; var game = new HashSet<int>(Os.OwnGames.Pids());
+                var used = new Dictionary<string, double>(); int me = Environment.ProcessId; var game = new HashSet<int>(Os.OwnGames.Pids());
                 foreach (var p in Process.GetProcesses())
-                {
-                    try
+                    using (p)
                     {
-                        if (!a.TryGetValue(p.Id, out var before) || p.Id == me || game.Contains(p.Id) || Regex.IsMatch(p.ProcessName, "^(PresentMon.*|nvidia-smi|Idle|System)$")) continue;
-                        used.TryGetValue(p.ProcessName, out var s); used[p.ProcessName] = s + p.TotalProcessorTime.TotalSeconds - before;
+                        try
+                        {
+                            if (!a.TryGetValue(p.Id, out var before) || p.Id == me || game.Contains(p.Id) || Regex.IsMatch(p.ProcessName, "^(PresentMon.*|nvidia-smi|Idle|System)$")) continue;
+                            // (less than before: another program has the number now, all of its time is new)
+                                double all = p.TotalProcessorTime.TotalSeconds; used.TryGetValue(p.ProcessName, out var s); used[p.ProcessName] = s + (all < before ? all : all - before);
+                        }
+                        catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     }
-                    catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-                }
                 return string.Join("\r\n", used.OrderByDescending(k => k.Value).Take(5).Where(k => k.Value >= 0.6).Select(k => $"- {k.Key}: {Math.Round(100 * k.Value / secs / Environment.ProcessorCount, 1).ToString(U.Inv)}% of the CPU"));
             }
             catch { return ""; }

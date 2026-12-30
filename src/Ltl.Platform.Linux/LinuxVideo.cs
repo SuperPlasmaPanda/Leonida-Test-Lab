@@ -40,9 +40,7 @@ namespace Ltl
                 Directory.CreateDirectory(dir);
                 foreach (var part in new[] { "FFMPEG-LICENSE.txt", name })
                 {
-                    byte[] bytes; using (var s = typeof(LinuxVideos).Assembly.GetManifestResourceStream("Ltl." + part)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
-                    var f = Path.Combine(dir, part); if (File.Exists(f) && File.ReadAllBytes(f).AsSpan().SequenceEqual(bytes)) continue;
-                    File.WriteAllBytes(f + ".new", bytes); if (part == name && !OperatingSystem.IsWindows()) File.SetUnixFileMode(f + ".new", (UnixFileMode)0b111_101_101); File.Move(f + ".new", f, true);
+                    Sys.Unpack(part, Path.Combine(dir, part), part == name);
                 }
             }
             return file;
@@ -65,7 +63,7 @@ namespace Ltl
             var version = Regex.Match(U.Run(ffmpeg, "-version", null, 15000), @"ffmpeg version n?(\d+)\.(\d+)"); everyPicture = version.Success && (int.Parse(version.Groups[1].Value), int.Parse(version.Groups[2].Value)).CompareTo((5, 1)) < 0 ? "-vsync" : "-fps_mode";   // (Ubuntu 22.04 has 4.4)
             double.TryParse(Of("duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out length);
             Width = width > 0 && width < w ? width & ~1 : w; Height = Width == w ? h : (int)Math.Round(h * (double)Width / w) & ~1;
-            Seek(0);
+            try { Seek(0); } catch { Stop(); throw; }
         }
 
         public IVideoPicture Next() { var p = first ?? now.Next(); first = null; return p; }

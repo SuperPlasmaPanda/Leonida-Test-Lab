@@ -53,7 +53,7 @@ namespace Ltl
         // anySystem: read a pack of the other system too (a Lab folder Windows and Linux share: Refresh)
         public static Engine Parse(string text, bool anySystem = false)
         {
-            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); var own = new List<string>(); var play = new List<string>(); string system = "";
+            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); var own = new List<string>(); var play = new List<string>(); var values = new List<string>(); string system = "";
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
             {
                 var l = raw.Trim(); if (l == "" || l.StartsWith("#")) continue;
@@ -87,6 +87,8 @@ namespace Ltl
                     case "play": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) play.Add(v); break;
                     case "exact_screen": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=\S+( [A-Z][A-Z0-9_]*=\S+)*$")) e.ExactScreen = v; break;
                     case "own": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) own.Add(v); break;   // (what the build does when the setting is not given)
+                    case "values": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+(,[A-Za-z0-9_.-]+)*$")) values.Add(v); break;
+                    case "starter": if (Inside(v)) e.Starter = v; break;
                     case "uncapped": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) nocap.Add(v); break;
                     case "detect": e.Detect = list(); break;
                     case "needs": e.Needs = list(); break;
@@ -99,7 +101,7 @@ namespace Ltl
             }
             e.Steps = steps.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
             e.InPlay = play.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
-            e.Own = own.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
+            e.Values = values.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.Own = own.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
             e.InTests = tests.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.NoCap = nocap.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
             if (!anySystem && system != "" && !system.Equals(Os.Name, StringComparison.OrdinalIgnoreCase)) return null;
             // (a name is a plain word, the exe names plain file names: nothing else is accepted)

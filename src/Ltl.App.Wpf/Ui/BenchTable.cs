@@ -137,10 +137,11 @@ namespace Ltl
             // close calls: a build within the noise of the one above it (its runs' spread, else the usual 2%) is a tie
             for (int i = 1; i < lines.Count; i++)
             {
-                if (lines[i - 1].Best.Spin != lines[i].Best.Spin) continue;
+                if (lines[i - 1].Best.Spin != lines[i].Best.Spin || lines[i - 1].Best.Size != lines[i].Best.Size && lines[i - 1].Best.Size != null && lines[i].Best.Size != null) continue;
                 double gap = lines[i - 1].Fps - lines[i].Fps, noise = Math.Max(lines[i - 1].NoiseKnown ? lines[i - 1].Noise : lines[i - 1].Fps * 0.02, lines[i].NoiseKnown ? lines[i].Noise : lines[i].Fps * 0.02);
                 if (gap <= noise) lines[i].Tie = $"Within the noise of #{lines[i - 1].Rank} ({gap:0.0} fps apart, noise about ±{noise:0.0}): treat them as a tie" + (lines[i].NoiseKnown && lines[i - 1].NoiseKnown ? "" : "\n(one run: the usual 2% noise is assumed)");
             }
+            sizesDiffer = lines.Select(l => l.Best.Size).Where(s => s != null).Distinct().Count() > 1;
             lengthsDiffer = lines.Select(l => l.Best.Spin.Seconds).Distinct().Count() > 1;
             benchLines = lines.ToList(); var find = filters[Series];
             lines = foundLines = find == "" ? lines : lines.Where(l => l.Setups.Any(b => (b.Key + " " + b.Build + " " + b.Note).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();   // (after the averages and places are made: the one build found is not #1 for that)
@@ -185,6 +186,7 @@ namespace Ltl
             string bare(string s) => Regex.Replace(s, "[^A-Za-z0-9]", "").ToLowerInvariant();
             if (!bare(ln.Build).StartsWith(bare(Shown(b.Key))) && bare(Shown(b.Key)) != bare(p[0] + p[1])) { var kt = Tx(Shown(b.Key), 11, Txt3C); kt.Margin = new Thickness(0, 0, 8, 0); chips.Children.Add(kt); }   // (its setup, where that says more than the build's name)
             if (b.Older || b.Spin.Flight && !b.Spin.Locked) { var oc = Chip(b.Spin.Flight && !SingleTests ? "cars differ every run" : "older version"); oc.ToolTip = LockedTip(b.Spin); chips.Children.Add(oc); }
+            if (sizesDiffer && b.Size != null) { var pc = Chip(b.Size); pc.ToolTip = SizeTip; chips.Children.Add(pc); }
             if (lengthsDiffer && b.Spin.Seconds > 0) { var lc = Chip(b.Spin.Seconds + " s"); lc.ToolTip = LengthTip(b.Spin.Seconds); chips.Children.Add(lc); }
             var chipRun = Timed(b).LastOrDefault(); foreach (var c in RunChips(chipRun)) chips.Children.Add(c);
             if (!string.IsNullOrEmpty(b.Note)) chips.Children.Add(Tx("· " + b.Note, 11, "#B9A4DE"));
@@ -198,7 +200,7 @@ namespace Ltl
             if (ln.Stutters > 20) st.Foreground = Brush(BadC); Put(g, st, "stut");
             // (the number of runs opens the row to them too, as its arrow does: every run of the build, one a line)
             bool open = picking ? !beside && picked == ln.Line : benchOpen.Contains(ln.Line); Action openRuns = () => { if (picking) { PickLine(ln); return; } if (!benchOpen.Remove(ln.Line)) benchOpen.Add(ln.Line); benchSig = null; ShowBench(); };
-            var runsCell = cell(ln.Runs.ToString(), false); runsCell.Cursor = Cursors.Hand; runsCell.Background = Brushes.Transparent; runsCell.ToolTip = open ? "Hide its runs" : (ln.Runs == 1 ? "Show its run" : $"Show all {ln.Runs} runs") + (OtherLength(ln.Line).Sum(r => Timed(r).Count) is > 0 and var more ? $", and {more} timed for another length" : "");
+            var runsCell = cell(ln.Runs.ToString(), false); runsCell.Cursor = Cursors.Hand; runsCell.Background = Brushes.Transparent; runsCell.ToolTip = open ? "Hide its runs" : (ln.Runs == 1 ? "Show its run" : $"Show all {ln.Runs} runs") + (OtherLength(ln.Line).Sum(r => Timed(r).Count) is > 0 and var more ? $", and {more} of another length or picture, not in its average" : "");
             runsCell.MouseLeftButtonUp += (s, e) => { e.Handled = true; openRuns(); };
             Put(g, runsCell, "runs");
             Put(g, FairBadge(Timed(b).LastOrDefault()), "fair");
@@ -239,12 +241,18 @@ namespace Ltl
         void DeleteBuild(string build, KnownBuild k, List<Tuple<string, string>> setups)
         {
             var dir = BuildFolder(k); if (dir == null) return;
+            // (a build added from where it lies stays where it is: that folder is the person's, not the Lab's)
+            if (Theirs(dir))
+            {
+                if (!Box($"Remove {U.PrettyFull(build)} from the Lab?\n\nIts folder ({dir}) is yours and stays as it is. The Lab only stops showing the build. Its test results are kept, hidden with the archived.\n\n\"Show hidden builds\" below the builds brings it back.", "Remove build", "Remove", true)) return;
+                HideBuild(build, setups); Toast("Build removed", U.Pretty(build)[0] + " is no longer shown. Its folder is untouched", Txt2C, null); return;
+            }
             if (playProc != null && !playProc.HasExited && playName == k.Name) { Msg("Close the game first: it is being played.", "Delete build"); return; }
             if (warming == k.Name || Runner.Current != null) { Msg("Wait until the warm-up or the test going on is over.", "Delete build"); return; }
             var keep = NotOnlyThisBuild(k, dir); if (keep != null) { Msg($"{U.Pretty(build)[0]} is not deleted: {keep}.\n\nIts files are in {dir}", "Delete build"); return; }
             var bin = Os.Name == "Linux" ? "Trash" : "Recycle Bin";
             long size = 0; try { size = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            var kept = Paths.In(dir, Lab.Builds) ? KeptDownloads.All().FirstOrDefault(x => x.Build.Equals(U.Leaf(dir), StringComparison.OrdinalIgnoreCase)) : null;
+            var kept = KeptDownloads.All().FirstOrDefault(x => x.Build.Equals(U.Leaf(dir), StringComparison.OrdinalIgnoreCase));
             var back = kept == null ? "" : $" Its download from {kept.When.ToString("d MMM yyyy", U.Inv)} is kept: Add build can put it back.";
             bool ask(string why) => why == null
                 ? Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]}?\n\nIts folder ({dir}, {Bytes(size)}) goes to the {bin}, where you can restore it.{back} Its test results are kept, hidden with the archived.", "Delete build", "Delete", true)
@@ -258,6 +266,8 @@ namespace Ltl
             }
             catch (Exception e) { Msg("Could not delete it: " + e.Message, "Delete build"); }
         }
+        // Whether a build lies in a folder of the person's own, not in the Lab's Builds folder or only linked there: the Lab never deletes that one.
+        static bool Theirs(string dir) => !Paths.In(dir, Lab.Builds) || new DirectoryInfo(dir.TrimEnd('\\', '/')).LinkTarget != null;
         string BuildFolder(KnownBuild k) { var dir = KnownBuild.FolderOf(k, allBuilds ?? new List<KnownBuild>()); return Directory.Exists(dir ?? "") ? dir : null; }
         // Why a build's folder may not be deleted: it holds more than that build (a program picked straight from Downloads has that whole
         // folder as its own). Null: it may.
@@ -303,11 +313,12 @@ namespace Ltl
             var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);
             if (playMode) add("Hide", () => HideBuild(build, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived)), true);
             else add(isArch ? "Bring back" : "Archive", () => { foreach (var a in arch) if (all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived == isArch) Data.ToggleArchived(a.Item1, a.Item2); refChanged = true; SafeRefresh(); }, arch.Count > 0);
-            if (playMode) add("Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), BuildFolder(k) != null);
+            if (playMode) add(BuildFolder(k) is string at && Theirs(at) ? "Remove build…" : "Delete build…", () => DeleteBuild(build, k, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived).ToList()), BuildFolder(k) != null);
             if (r == null) return m;
             // about this setup
             m.Items.Add(new Separator());
             var last = Timed(r).LastOrDefault();
+            if (last != null) add("Share its newest result…", () => ShareResult(last), Community.WhereItIs(last)?.StartsWith("Shared") != true && !Report.Preview);
             add("Open its newest test", () => { if (last != null) { benchDetail = last; benchSig = null; ShowBench(); } }, last != null);
             add("Analysis…", () => ShowAnalysis(Report.BuildName((r.Labels ?? "").Split('|')[0])), true);
             add(Same(cmpC, r) ? "Take off the chart (C)" : "Add to the frame-time chart as C", () => { cmpC = Same(cmpC, r) ? null : r; benchSig = null; ShowBench(); }, true);
@@ -369,11 +380,17 @@ namespace Ltl
             {
                 runInfo.TryGetValue(x.l, out var ri); bool warm = x.l.EndsWith("-warm");
                 var nm = new TextBlock { FontSize = 13, Foreground = Brush(warm ? Txt3C : Txt2C), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-                nm.Inlines.Add(new Run(Shown(x.l))); nm.Inlines.Add(new Run("   " + When(x.l) + (UpscalerUsed(x.l) is string used ? " · " + used : "") + (warm ? " · warm-up, not counted" : other.Contains(x.s) ? x.s.Spin.Seconds != ln.Best.Spin.Seconds ? $" · timed for {x.s.Spin.Seconds} s, not in the average" : x.s.Spin.Age < ln.Best.Spin.Age ? " · the newer version of the test, not in the average" : x.s.Spin.Flight && !SingleTests ? " · cars differed, not in the average" : " · older version of the test, not in the average" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
+                nm.Inlines.Add(new Run(Shown(x.l))); nm.Inlines.Add(new Run("   " + When(x.l) + (x.s.Size != null ? " · " + x.s.Size : "") + (UpscalerUsed(x.l) is string used ? " · " + used : "") + (warm ? " · warm-up, not counted" : other.Contains(x.s) ? x.s.Spin.Seconds != ln.Best.Spin.Seconds ? $" · timed for {x.s.Spin.Seconds} s, not in the average" : x.s.Spin.Age < ln.Best.Spin.Age ? " · the newer version of the test, not in the average" : x.s.Spin == ln.Best.Spin ? " · other picture settings, not in the average" : x.s.Spin.Flight && !SingleTests ? " · cars differed, not in the average" : " · older version of the test, not in the average" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
                 // (a run whose settings didn't apply says so; else the sign that its page opens)
                 UIElement last = FairCached(x.l)?.Ok == false ? FairBadge(x.l) : new TextBlock { Text = "\uE8A7", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 var row = new Border { Child = numbers(30, nm, ri?.Fps, ri?.Low, FlightPlaces.Averages(x.l), warm ? Txt3C : Txt2C, last), Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(5), ToolTip = "Open this test's page" };
                 row.MouseEnter += (s, e) => row.Background = Brush("#1C1824"); row.MouseLeave += (s, e) => row.Background = Brushes.Transparent;
+                if (!warm && !picking)
+                {
+                    var tick = new CheckBox { IsChecked = IsTicked(ln, x.l), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Compare (A/B) takes the ticked runs. The leaderboard's own number stays as it is" };
+                    var its = x.l; AutomationProperties.SetName(tick, "Use " + Shown(its) + " in Compare"); tick.Click += (s, e) => { e.Handled = true; Tick(ln, its, tick.IsChecked == true); };
+                    ((Grid)row.Child).Children.Add(tick);   // (in the first column, which is empty in this list)
+                }
                 var lab = x.l; Pressable(row, "Open the test " + Shown(lab), () => { benchDetail = lab; benchSig = null; ShowBench(); });
                 sp.Children.Add(row);
             }

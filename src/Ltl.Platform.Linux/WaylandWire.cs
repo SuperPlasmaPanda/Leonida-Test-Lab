@@ -44,7 +44,8 @@ namespace Ltl
         }
         public WaylandWire(string file)
         {
-            fd = socket(1, 1 | 0x80000, 0); var path = Encoding.UTF8.GetBytes(file); var address = new byte[110]; address[0] = 1; if (path.Length > 107) throw new IOException("the desktop's socket has too long a name"); path.CopyTo(address, 2);
+            var path = Encoding.UTF8.GetBytes(file); if (path.Length > 107) throw new IOException("the desktop's socket has too long a name");
+            fd = socket(1, 1 | 0x80000, 0); var address = new byte[110]; address[0] = 1; path.CopyTo(address, 2);
             if (fd < 0 || connect(fd, address, 110) != 0) { var why = Marshal.GetLastPInvokeErrorMessage(); if (fd >= 0) close(fd); throw new IOException("the desktop's Wayland socket does not answer: " + why); }
             listening[1] = (op, r) => { if (op == 0) { uint o = r.U(), code = r.U(); Broken = $"the desktop refused something (object {o}, error {code}: {r.S()})"; } };   // (wl_display.error)
             new Thread(Read) { IsBackground = true, Name = "Wayland" }.Start();

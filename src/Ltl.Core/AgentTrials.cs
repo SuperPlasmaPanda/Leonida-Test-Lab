@@ -45,25 +45,26 @@ namespace Ltl
                     if (two)
                     {
                         if (linesB.Count > 0 && linesB.Any(l => !extra.Any(x => QueueCheck.Key(x) == QueueCheck.Key(l)))) return "lines_b: give each of its keys in lines too, with side A's value (both sides must say it).";
-                        List<string> With(List<string> own, List<string> over) { var l = common.ToList(); Merge(l, over, "lines_b"); l.AddRange(own); return l; }
+                        string twiceB = null; List<string> With(List<string> own, List<string> over) { var l = common.ToList(); twiceB ??= Merge(l, over, "lines_b"); l.AddRange(own); return l; }
                         var reference = With(sideB, swapped ? new List<string>() : linesB); var test = With(sideA, swapped ? linesB : new List<string>());
+                        if (twiceB != null) return twiceB;
                         ask["base"] = reference.Cast<object>().ToList(); ask["change"] = test.Where(l => !reference.Contains(l)).Cast<object>().ToList();
                         answer = Tools.First(t => t.Name == "queue_ab").Run(ask);
                     }
                     else
                     {
                         var set = new List<string> { "REPO=" + Path.Combine(Lab.Builds, build) };
-                        if (S(a, "benchmark_preset") != null) { BenchmarkPreset p; try { p = BenchmarkPreset.Load(S(a, "benchmark_preset")); } catch (Exception e) { return e.Message; } Merge(set, p.Settings.Concat(new[] { "ARGS=--console " + p.Mode, "BENCHMARK_PRESET=" + p.Name }), "benchmark preset"); }
+                        if (S(a, "benchmark_preset") != null) { BenchmarkPreset p; try { p = BenchmarkPreset.Load(S(a, "benchmark_preset")); } catch (Exception e) { return e.Message; } if (Merge(set, p.Settings.Concat(new[] { "ARGS=--console " + p.Mode, "BENCHMARK_PRESET=" + p.Name }), "benchmark preset") is string twiceP) return twiceP; }
                         if (Merge(set, common.Concat(sideA), "lines") is string twice) return twice; FindGame(set); if (!set.Any(l => l.StartsWith("LAUNCHER="))) set.Add("LAUNCHER=1");
                         int n = Math.Max(1, Math.Min(8, I(a, "runs", 1))); var files = Enumerable.Range(1, n).Select(i => new[] { $"{name}-r{i}", $"WHY={ask["why"]} ({i} of {n})" }.Concat(set).Concat(new[] { "FROM=agent" }).ToList()).ToList();
                         foreach (var f in files) { if (NameInUse(f[0]) is string used) return used; var p = QueueCheck.Problems(f); if (p.Count > 0) return new D { ["refused"] = f[0], ["problems"] = p, ["lines"] = f }; }
-                        var stamp = QueueName(a, DateTime.Now.ToString("yyyyMMddHHmmssfff")); if (!dry) for (int i = 0; i < n; i++) Data.Enqueue($"{stamp}-{i + 1:D2}.txt", files[i]);
+                        var stamp = QueueName(a, DateTime.Now.ToString("yyyyMMddHHmmssfff")); if (!dry) Data.EnqueueAll(Enumerable.Range(1, n).Select(i => $"{stamp}-{i:D2}.txt").ToList(), files);
                         answer = new D { ["queued"] = dry ? null : files.Select(f => f[0]).ToList(), ["lines"] = files[0], ["note"] = "Follow with wait_for_runs, then same_runs, memory_from_start or get_run." };
                     }
                     if (answer is D d) { if (swapped) d["sides"] = err; d["waits"] = WaitNote(); d["pc_jobs"] = PcTurns.Look().Said(); }
                     return answer;
                 }
-                finally { if (!dry && !(answer is D ok && Json.At(ok, "queued") != null) && Directory.Exists(Path.Combine(Trial.Folder, name))) Directory.Delete(Path.Combine(Trial.Folder, name), true); }   // (nothing queued: its name is free again)
+                finally { if (!dry && !(answer is D ok && Json.At(ok, "queued") != null) && Directory.Exists(Path.Combine(Trial.Folder, name)) && !Lab.QueueFiles(Lab.Queue).Append(Lab.R("current-run.txt")).Any(f => U.Lines(f).Any(l => l.Contains(Path.Combine(Trial.Folder, name) + Path.DirectorySeparatorChar)))) Directory.Delete(Path.Combine(Trial.Folder, name), true); }   // (nothing queued: its name is free again)
             });
 
             Add("same_runs", "Were these runs the same? Lays each over the first one, second by second: the camera, the cars and people and where each of the test's own is, the time of day, the weather, the game's clock, the game's memory and video memory, and how they were set up. Says THE SAME, NOT THE SAME (what, from which second, and by how much) or NOT KNOWN. What is on the screen is known only for a camera flight that writes its seconds down (one that holds time and weather); fps stands beside it and never decides.",

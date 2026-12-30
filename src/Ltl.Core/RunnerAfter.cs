@@ -33,7 +33,7 @@ namespace Ltl
                     var ws = Os.Helper.Request("wpr", new[] { "start", r.Label + "-after", "CPU,GPU,DiskIO", pid.ToString() }, 130000); bool wOn = ws.StartsWith("ok");
                     for (int i = 0; i < afterSecs && Os.Processes.Alive(pid); i++) Sleep(1000);
                     string wsaved = "not started: " + ws; if (wOn) { var a = Os.Helper.Request("wpr", new[] { "stop", r.Label + "-after", "etl-only" }, 660000); wsaved = a.StartsWith("ok") ? $"{Path.GetFileName(Captures.NewTrace(r.Label + "-after"))} ({long.Parse(a.Substring(3)) / 1048576} MB)" : "not saved: " + a; }
-                    AfterReadout(r.Label, exe, r.Tree);
+                    if (File.Exists(Captures.NewTrace(r.Label + "-after"))) AfterReadout(r.Label, exe, r.Tree);
                     Event($"{r.Label}: recorded {afterSecs} s after the timed seconds. {(Os.Name == "Linux" ? "Recorder" : "Windows recorder")}: {wsaved}.");
                 }
                 catch (StopRunner) { throw; }

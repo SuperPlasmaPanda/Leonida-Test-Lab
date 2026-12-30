@@ -36,6 +36,10 @@ namespace Ltl
             if (words != null && !words.StartsWith("crashed (")) return "the game " + words;
             return "not a normal close";
         }
+        // The same with the game's own log: a build that called off its own start says why.
+        public static string Why(int code, string logFile, int lines) => Crash.CalledOffLine(code, Crash.Tail(logFile, lines)) is string off ? $"{Crash.CalledOff}: {off}" : Why(code);
+        // Not a crash: it closed normally, or the build called off its own start (end: the words of its ending).
+        public static bool NoCrash(int code, string end, string system = null) => NormalEnd(code, system ?? Os.Name) || (end ?? "").Contains(Crash.CalledOff);
         // Crashes against the time played, as a player would say it; null: no crash, or nothing played. The rate needs two hours:
         // one crash in the first ten minutes is not "60 per 10 hours".
         public static string CrashRate(int crashes, long seconds)
@@ -52,11 +56,11 @@ namespace Ltl
             {
                 var dir = DirOf(logFile); Directory.CreateDirectory(dir);
                 File.WriteAllLines(Path.Combine(dir, "settings.txt"), settings);
-                var check = SettingsCheck.Save(dir, settings, logFile, build, 3);   // (the log's first three lines are the Lab's own)
+                var check = SettingsCheck.Save(dir, settings, logFile, build, 3, () => Os.Cards.ShaderHeap(exe)?.StartsWith("ok") == true);   // (the log's first three lines are the Lab's own)
                 var played = PlayTimeline.Rows(dir);
                 if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, PlayTimeline.Sample(played), PlayTimeline.CommitPct(played), code, PlayTimeline.Lines(played));
-                BugReport.FromCheck(check, build, exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe, settings, logFile);   // (only when the person turned bug reports on)
-                Stats.FromPlay(dir, build, settings, secs, code, check);   // (only when the person turned anonymous stats on)
+                BugReport.FromCheck(check, build, exe, play: true); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe, settings, logFile);   // (only when the person turned bug reports on)
+                Stats.FromPlay(dir, build, settings, secs, code, end, check);   // (only when the person turned anonymous stats on)
                 long after = SizeOf(cacheDir);
                 U.Write(Path.Combine(dir, "session.json"), Json.Write(new Dictionary<string, object>
                 {

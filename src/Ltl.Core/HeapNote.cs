@@ -11,6 +11,10 @@ namespace Ltl
             line.Contains("shader heap: 512 MiB") || line.Contains("the shader heap setting is not set") || line.Contains("NVIDIA SETUP MISSING") || line.Contains("the driver should keep more room for this program")
             || line.Contains("error -137") || line.Contains("NVAPI_ACCESS_DENIED")
             || (line.Contains("status -137") && line.Contains("0x001abc0f"));
+        // The same when it is known whether the driver has the bigger heap (driverHas). Tequila says one thing of two settings, "the shader heap /
+        // DXCache settings are not set": the heap, and a folder of its own for the driver's saved shaders. The Lab sets only the first, so with it
+        // there that line is about the folder, which costs no fps (issues #49 and #72).
+        public static bool Missing(string line, bool driverHas) => LogSaysMissing(line) && !(driverHas && line.Contains("shader heap / DXCache settings"));
         public const string MissingNote = "the run went without the build's NVIDIA shader-heap setting (the driver's 512 MiB, not the bigger heap the build asks for): its fps is not comparable with runs that had it";
 
         // How big it was in a run, from the helper's answer (NvHeap.Ensure): "2048 MiB (0x80000000)"; null: the build has none, or it isn't known.

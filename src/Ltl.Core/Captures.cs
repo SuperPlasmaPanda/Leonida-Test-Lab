@@ -58,8 +58,16 @@ namespace Ltl
                 long budget = BudgetGb * 1024L * 1048576, need = needMb * 1048576, free = new DriveInfo(Lab.Results).AvailableFreeSpace;
                 var del = ToDelete(Files(), budget, need, free, KeepFreeGb * 1024L * 1048576, f => Path.GetFileName(f).StartsWith(label + "-") || Path.GetFileName(f).StartsWith(label + "."), out bool fits);
                 if (!fits) return need > budget ? $"it needs about {needMb / 1024.0:0.0} GB and the limit for recordings is {BudgetGb} GB (the CaptureBudgetGB setting)" : free + Files().Where(f => del.Contains(f.Item1)).Sum(f => f.Item2) - need < KeepFreeGb * 1024L * 1048576 ? $"the drive has {free / 1073741824.0:0} GB free and {KeepFreeGb} GB are always left free" : $"there is no room under the limit of {BudgetGb} GB for recordings, even without the older ones";
-                long freed = 0; foreach (var f in del) { try { if (Directory.Exists(f)) { freed += new DirectoryInfo(f).GetFiles("*", SearchOption.AllDirectories).Sum(x => x.Length); Directory.Delete(f, true); } else { freed += new FileInfo(f).Length; File.Delete(f); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
-                if (del.Count > 0) say?.Invoke($"{label}: {del.Count} older raw recordings ({freed / 1073741824.0:0.0} GB) were deleted to stay under the limit of {BudgetGb} GB for recordings; their written results are kept");
+                long freed = 0; int gone = 0;
+                foreach (var f in del)
+                    try
+                    {
+                        long size = Directory.Exists(f) ? new DirectoryInfo(f).GetFiles("*", SearchOption.AllDirectories).Sum(x => x.Length) : new FileInfo(f).Length;
+                        if (Directory.Exists(f)) Directory.Delete(f, true); else File.Delete(f); freed += size; gone++;
+                    }
+                    catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                if (gone > 0) say?.Invoke($"{label}: {gone} older raw recordings ({freed / 1073741824.0:0.0} GB) were deleted to stay under the limit of {BudgetGb} GB for recordings; their written results are kept");
+                if (gone < del.Count && (Used() + need > budget || new DriveInfo(Lab.Results).AvailableFreeSpace - need < KeepFreeGb * 1024L * 1048576)) return $"{del.Count - gone} older recordings could not be deleted (in use by another program?), so there is no room for it";
                 return null;
             }
             catch (Exception e) { return "the room for it could not be checked (" + e.Message + ")"; }

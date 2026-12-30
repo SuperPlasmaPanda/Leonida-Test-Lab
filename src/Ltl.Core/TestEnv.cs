@@ -73,7 +73,7 @@ namespace Ltl
             foreach (var d in eng.Defaults) { var kv = d.Split(new[] { '=' }, 2); if (!TestSays(kv[0])) Env[kv[0]] = kv[1]; }   // (the pack's own defaults)
             if (eng.Save != "") Env[eng.Save] = save;   // (this run's copy of the benchmark save, under the name this kind of build knows)
             // (other engines: their own NAME=value settings from the test are passed on as they are)
-            if (eng != Engine.Victory) foreach (var l in test) if (Regex.IsMatch(l, "^" + eng.Env + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); if (!kept.Contains(kv[0])) Env[kv[0]] = kv[1]; }
+            if (eng != Engine.Victory && !string.IsNullOrEmpty(eng.Env)) foreach (var l in test) if (Regex.IsMatch(l, "^" + Regex.Escape(eng.Env) + @"\w+=")) { var kv = l.Split(new[] { '=' }, 2); if (!kept.Contains(kv[0])) Env[kv[0]] = kv[1]; }
             // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game: a test's or its launcher's own line wins)
             foreach (var kv in runtimes) if (!Env.ContainsKey(kv.Key)) { Env[kv.Key] = kv.Value; RuntimeKeys.Add(kv.Key); }
             // (a setting of a build nobody told the Test Lab about: passed on as written, and said in the events)

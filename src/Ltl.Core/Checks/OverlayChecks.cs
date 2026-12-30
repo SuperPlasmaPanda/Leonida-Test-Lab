@@ -171,6 +171,24 @@ namespace Ltl
                 }
                 finally { try { File.Delete(f); } catch { } }
             });
+            step("overlay: a comma in the game's name moves no column, and a frame's kind is read as in the reports", () =>
+            {
+                var f = Path.GetTempFileName();
+                try
+                {
+                    File.WriteAllText(f, "Application,TimeInMs,MsBetweenPresents,FrameType\n" + string.Concat(new[] { "Application", "Unknown", "Repeated", "Intel XeFG" }.Select((k, i) => U.CsvField("game,\"local\"") + $",{100 + i * 20},20,{k}\n")));
+                    var lf = new LiveFrames(f); lf.Update(null); var got = string.Join(" ", lf.Frames.Select(x => $"{x.T:0}/{x.Ms:0}/{(x.Generated ? "made up" : "own")}"));
+                    if (got != "100/20/own 120/20/own 140/20/own 160/20/made up") throw new Exception(got);
+                    var t = PmTable.Load(f); if (t.S(0, "Application") != "game,\"local\"" || t.N(3, "TimeInMs") != 160) throw new Exception("the report reads it otherwise");
+                }
+                finally { File.Delete(f); }
+            });
+            step("queue: when a test starts to be timed, a number too large is refused", () =>
+            {
+                string Of(string s) => RunTiming.StartOf(s, out var w, out var n) ? (w ? "world " : "at ") + n : "no";
+                var got = string.Join("|", new[] { "world", "world:45", "120", "deck", "world:", "world:2147483648", "99999999999", "-5", null }.Select(Of));
+                if (got != "world |world 45|at 120|no|no|no|no|no|no") throw new Exception(got);
+            });
             step("overlay: frame times that come late are written down, others are not", () =>
             {
                 // Looked at four times a second for a minute, 50 frames a second. arrives: when the row of a second (from the start) is in the file.

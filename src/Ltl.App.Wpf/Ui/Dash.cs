@@ -470,15 +470,24 @@ namespace Ltl
         // a rename is seen whole). Behind every "0-" name: a test put first later still goes first.
         static void Reorder(List<string> order)
         {
-            int n = 0; var wide = "D" + Math.Max(2, order.Count.ToString().Length);   // (as many digits as the last one needs: "100" sorts before "11")
+            // (as one step for the runner, which takes no test meanwhile. One that can't be renamed: all get their names back)
+            lock (Runner.admitLock)
+            {
+            var done = new List<(string Was, string Is)>(); int n = 0; var wide = "D" + Math.Max(2, order.Count.ToString().Length);   // (as many digits as the last one needs: "100" sorts before "11")
             foreach (var f in order)
             {
                 try
                 {
                     n++; var dir = System.IO.Path.GetDirectoryName(f); var bare = Regex.Replace(System.IO.Path.GetFileName(f), @"^[01]-\d{2,4}-", "");
-                    var to = System.IO.Path.Combine(dir, $"1-{n.ToString(wide)}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) File.Move(f, to);
+                    var to = System.IO.Path.Combine(dir, $"1-{n.ToString(wide)}-{bare}"); if (!string.Equals(to, f, StringComparison.OrdinalIgnoreCase) && File.Exists(f) && !File.Exists(to)) { File.Move(f, to); done.Add((f, to)); }
                 }
-                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                catch (Exception skipped)
+                {
+                    Diagnostics.Skipped(skipped);
+                    foreach (var d in Enumerable.Reverse(done)) try { File.Move(d.Is, d.Was); } catch (Exception again) { Diagnostics.Skipped(again); }
+                    return;
+                }
+            }
             }
         }
     }

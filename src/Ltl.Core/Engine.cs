@@ -13,7 +13,7 @@ namespace Ltl
 {
     class Engine
     {
-        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, ShapeSize, Settings = "", Prepare = "", Save = "", SavesConvert = "", SavesInto = "", StorageInto = "", Flight = "";
+        public string Name = "", Shown = "", Exe = "", Package, Run = "", Env = "", Note = "", Size = "", Ultrawide, ShapeSize, Settings = "", Prepare = "", Save = "", SavesConvert = "", SavesInto = "", StorageInto = "", Flight = "", Starter = "";
         // The pack's settings for a test: name and value. One written {OTHER} takes the value of that setting of the run, and is left out without it.
         // screenOf: the screen that is exactly as large as a size ("2560x1440"), by name; null: none. A window with a title bar
         // does not fit on such a screen, and the desktop makes it smaller (COSMIC: 1706x896 for 2560x1440, 21 Dec 2026), so the
@@ -22,11 +22,11 @@ namespace Ltl
         public IEnumerable<(string Name, string Value)> TestSettings(Func<string, string> run, Func<string, string> screenOf = null)
         {
             var size = ExactScreen != null && ShapeSize != null ? run(ShapeSize) : null; var screen = string.IsNullOrEmpty(size) ? null : screenOf?.Invoke(size);
-            if (screen != null) foreach (var d in ExactScreen.Split(' ')) { var kv = d.Split(new[] { '=' }, 2); yield return (kv[0], kv[1].Replace("{screen}", screen).Replace("{screen_sdl}", kv[1].Contains("{screen_sdl}") ? Os.Desktop.ScreenSdlName(screen) : "")); }
+            if (screen != null) foreach (var d in ExactScreen.Split(' ')) { var kv = d.Split(new[] { '=' }, 2); if (kv.Length < 2) continue; yield return (kv[0], kv[1].Replace("{screen}", screen).Replace("{screen_sdl}", kv[1].Contains("{screen_sdl}") ? Os.Desktop.ScreenSdlName(screen) : "")); }
             foreach (var d in InTests)
             {
                 if (screen != null && d.EndsWith("={" + ShapeSize + "}")) continue;
-                var kv = d.Split(new[] { '=' }, 2); var other = System.Text.RegularExpressions.Regex.Match(kv[1], @"^\{([A-Z][A-Z0-9_]*)\}$");
+                var kv = d.Split(new[] { '=' }, 2); if (kv.Length < 2) continue; var other = System.Text.RegularExpressions.Regex.Match(kv[1], @"^\{([A-Z][A-Z0-9_]*)\}$");
                 var value = other.Success ? run(other.Groups[1].Value) : kv[1]; if (!other.Success || !string.IsNullOrEmpty(value)) yield return (kv[0], value);
             }
         }
@@ -37,7 +37,7 @@ namespace Ltl
         {
             foreach (var d in InPlay)
             {
-                var kv = d.Split(new[] { '=' }, 2); var v = kv[1]; string on = null;
+                var kv = d.Split(new[] { '=' }, 2); if (kv.Length < 2) continue; var v = kv[1]; string on = null;
                 if (v.Contains("{main_screen")) { var s = mainScreen?.Invoke(); if (string.IsNullOrEmpty(s)) continue; on = s; v = v.Replace("{main_screen}", s).Replace("{main_screen_sdl}", v.Contains("_sdl}") ? Os.Desktop.ScreenSdlName(s) : ""); }
                 yield return (kv[0], v, on);
             }
@@ -45,7 +45,7 @@ namespace Ltl
         // The screen a person set for the game themselves, by its name alone (DP-2 27" is DP-2); null: none.
         public static string ScreenNamed(string value) { var s = (value ?? "").Trim().Split(' ')[0]; return s == "" ? null : s; }
         public static string MainScreen() { var s = Os.Desktop.ScreenSize(); return s.Width > 0 ? Os.Desktop.ScreenOfSize(s.Width, s.Height) : null; }
-        public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0], NoCap = new string[0], InTests = new string[0], Own = new string[0];
+        public string[] Exes = new string[0], Detect = new string[0], Needs = new string[0], Steps = new string[0], Defaults = new string[0], NoCap = new string[0], InTests = new string[0], Own = new string[0], Values = new string[0];
         public bool Ps5, Console, VictoryKin, CacheOutside, PressEnter, KeyMasks, LockedTests;   // (LockedTests: the locked tests were seen to work in this kind of build)
         public bool OwnProgram;   // (the game's own program made to run on Windows, not one that runs the game: Hustler.cs)
         // {gamefile} the Xbox game's exe, {game} its folder, {eboot} the PS5 game's eboot.bin, {ps5} its folder, {args} the test's own arguments
@@ -100,8 +100,11 @@ namespace Ltl
         static readonly Dictionary<string, Engine> kin = new Dictionary<string, Engine>(StringComparer.OrdinalIgnoreCase);
         static string[][] Probed()
         {
-            try { var t = File.GetLastWriteTimeUtc(ProbedFile); if (t != probedAt) { probedRows = U.Lines(ProbedFile).Select(l => l.Split('|')).Where(p => p.Length == 4).ToArray(); probedAt = t; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            return probedRows;
+            lock (kin)
+            {
+                try { var t = File.GetLastWriteTimeUtc(ProbedFile); if (t != probedAt) { probedRows = U.Lines(ProbedFile).Select(l => l.Split('|')).Where(p => p.Length == 4).ToArray(); probedAt = t; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                return probedRows;
+            }
         }
         public static string PrefixIn(byte[] program)
         {
@@ -138,7 +141,7 @@ namespace Ltl
                 string size = fi.Length.ToString(), date = fi.LastWriteTimeUtc.Ticks.ToString();
                 var row = Probed().FirstOrDefault(p => string.Equals(p[0], fi.FullName, StringComparison.OrdinalIgnoreCase) && p[1] == size && p[2] == date);
                 var env = row != null ? row[3] : PrefixIn(File.ReadAllBytes(fi.FullName));
-                if (row == null) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                if (row == null) lock (kin) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (env == "") return null;
                 // (the VI-Ultrawide add-on built into a fork: its program names the add-on's options file and its own switch,
                 //  <PREFIX>ULTRAWIDE. So Play's Picture shape needs no pack for VODKA, Beer, Tequila or the next one.)
@@ -186,6 +189,19 @@ namespace Ltl
             }
             return false;
         }
+        // Whether the pack says that a setting takes a value: for a build whose small starter doesn't hold the words itself.
+        public bool Takes(string setting, string value) => Values.Any(l => l.StartsWith(setting + "=", StringComparison.OrdinalIgnoreCase) && l.Substring(setting.Length + 1).Split(',').Contains(value, StringComparer.OrdinalIgnoreCase));
+        // A build that is started with a file of the Lab's own (a pack's starter), which isn't in its folder: what to do. Null: nothing is missing.
+        public static string NoStarter(string tree, IEnumerable<Engine> kinds)
+        {
+            foreach (var e in kinds.Where(e => e.Starter != ""))
+            {
+                var file = U.Leaf(e.Starter); if (FindFile(tree, file) != null) continue;
+                if (e.Exes.Where(x => x != file).Select(x => FindFile(tree, x)).FirstOrDefault(p => p != null) is string program)
+                    return $"this is {e.Shown}, and the Test Lab starts it with a small file that is not there: {file}. Get it from github.com/{Report.Repo}/blob/main/{e.Starter}, put it into {Path.GetDirectoryName(program)}, allow it to run as a program (chmod +x {file}), then add the folder again";
+            }
+            return null;
+        }
         static string FindFile(string tree, string name)
         {
             try { return Directory.GetFiles(tree, name, SearchOption.AllDirectories).Where(p => !Paths.Has(p, @"\deps\") && !Paths.Has(p, @"\build\CMakeFiles")).OrderBy(p => p.Length).FirstOrDefault(); } catch { return null; }
@@ -211,15 +227,26 @@ namespace Ltl
         {
             try
             {
+                if (Hustler.NotSetUp(tree) is string launcher) return $"this build isn't set up yet: it makes its game program from your own copy of the game. Open its launcher ({launcher}) once, let it set itself up, then add the folder again";
                 foreach (var p in ExesIn(tree ?? "").Where(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && new FileInfo(p).Length is > (1 << 20) and < (500L << 20)))
                 {
                     var s = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(p));
                     if (LaysOutMemory.All(s.Contains)) return $"its game program ({Path.GetFileName(p)}) is of a kind the Test Lab does not know how to start: it runs from the build's own launcher only";
                     if (s.Contains("--execute") && IsLauncherWindow(s)) return $"only the build's launcher ({Path.GetFileName(p)}) is there, not the game's program. Start the launcher once and let it get its files, then add the folder again";
                 }
+                return Directory.Exists(tree ?? "") ? NoGame(Directory.EnumerateFiles(tree, "*", SearchOption.AllDirectories).Select(Path.GetFileName)) : null;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             return null;
+        }
+        // The same of a folder with nothing of the kind, from the names of its files: a download still packed, or programs that are no
+        // game's. Null: neither.
+        internal static string NoGame(IEnumerable<string> files)
+        {
+            var all = files.ToList(); string[] of(string pattern) => all.Where(f => System.Text.RegularExpressions.Regex.IsMatch(f, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Distinct().ToArray();
+            var programs = of(@"\.exe$"); var packed = of(@"\.(zip|7z|rar|tar\.\w+|tgz)$");
+            if (programs.Length == 0 && packed.Length > 0) return $"the folder holds no program, only a packed download ({packed[0]}). Unpack it first and add the unpacked folder, or add that file itself";
+            return programs.Length == 0 ? null : $"none of its programs is one the Test Lab knows as a GTA VI build ({string.Join(", ", programs.Take(4))}{(programs.Length > 4 ? $" and {programs.Length - 4} more" : "")}). Add the game's own program with \"File...\", or check that the download is whole";
         }
         // A build may ship its program more than once, made for newer processors (larp-znver5.exe, larp-avx2.exe beside larp.exe).
         // Its launcher starts the one for this PC, so a test does too.
@@ -263,6 +290,39 @@ namespace Ltl
             if (Victory.Matches(tree)) return Victory;
             foreach (var e in All) if (e != Victory && e.Matches(tree)) return FindExe(tree, e) is string own && Hustler.Library(own) != null ? OfExe(own) : e;
             var f = FindExe(tree); return f != null ? OfExe(f) : Victory;
+        }
+        // The kind of a source folder that no pack and no VIctory name fits: a VIctory fork under a name of its own (RYUKI: apps\larp), whose
+        // package and program are named in the source itself. Until it is compiled its settings' names are not known; asked again after
+        // that, they are read from the program (Probe). Null: the folder's kind is known, or its program can't be told (SourcePrograms).
+        public static Engine OfSource(string tree, string target = null)
+        {
+            if (All.Any(e => e.Package != null && e.Matches(tree))) return null;
+            var programs = SourcePrograms(tree); if (programs.Length != 1) return null;
+            var (package, program) = programs[0]; var e = new Engine { Name = program.ToLowerInvariant(), Shown = program, Exe = program + ".exe", Exes = new[] { program + ".exe" }, Console = true, VictoryKin = true, Run = Victory.Run, Note = "A VIctory fork, named by its source code" };
+            if (Probe(e.Built(tree, target)) is { OwnProgram: false } known) { e = (Engine)known.MemberwiseClone(); e.Exe = program + ".exe"; }
+            e.Package = package; return e;
+        }
+        // The packages of a Rust source that make a program, with the program's name: those in apps\, else in crates\, else the source's own.
+        // Of several, the ones that run the game (`--execute`).
+        internal static (string Package, string Program)[] SourcePrograms(string tree)
+        {
+            try
+            {
+                (string, string)? of(string dir)
+                {
+                    var file = Path.Combine(dir, "Cargo.toml"); if (!File.Exists(file)) return null; var toml = File.ReadAllText(file);
+                    string named(string table) => Regex.Match(toml, @"(?ms)^\[" + table + @"\]\s*$(?:(?!^\[).)*?^name\s*=\s*""([\w-]+)""") is { Success: true } m ? m.Groups[1].Value : null;
+                    var bin = named(@"\[bin\]"); return named("package") is string p && (bin != null || File.Exists(Path.Combine(dir, "src", "main.rs"))) ? (p, bin ?? p) : null;
+                }
+                foreach (var dirs in new[] { "apps", "crates" }.Select(d => Path.Combine(tree, d)).Select(d => Directory.Exists(d) ? Directory.GetDirectories(d) : new string[0]).Append(new[] { tree }))
+                {
+                    var all = dirs.Select(d => (Dir: d, Made: of(d))).Where(x => x.Made != null).ToList(); if (all.Count == 0) continue;
+                    var run = all.Count == 1 ? all : all.Where(x => Directory.EnumerateFiles(x.Dir, "*.rs", SearchOption.AllDirectories).Any(f => Regex.IsMatch(File.ReadAllText(f), @"\bexecute\b"))).ToList();
+                    return (run.Count > 0 ? run : all).Select(x => x.Made.Value).ToArray();
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); }
+            return new (string, string)[0];
         }
         // Where a build keeps its own files (shader caches, saves of its own). Normally Data\Cache\<build>. An engine that
         // treats the game's folder as read-only (XCL) cannot load its files from inside it: when the Test Lab itself sits

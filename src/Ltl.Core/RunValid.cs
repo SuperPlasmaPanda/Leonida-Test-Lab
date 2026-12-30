@@ -78,16 +78,18 @@ namespace Ltl
             return run;
         }
         // (kept per run until its files change: the leaderboards read every run)
+        internal static void Forget(string dir) { lock (known) known.Remove(dir); }
         public static string Reason(object run, string dir)
         {
             var label = Json.S(run, "label") ?? "";
             try
             {
                 string check = Path.Combine(dir, "settings-check.json"), states = Path.Combine(dir, "states.csv");
-                var stamp = string.Join("|", new[] { Path.Combine(dir, "run.json"), check, states }.Select(f => File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks : 0));
+                string switches = Lab.R(label + "-switches.txt"), timing = Lab.R(label + "-timed.txt");
+                var stamp = string.Join("|", new[] { Path.Combine(dir, "run.json"), check, states, switches, timing }.Select(f => File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks : 0));
                 lock (known) if (known.TryGetValue(dir, out var k) && k.Item1 == stamp) return k.Item2;
-                var lines = U.Lines(Lab.R(label + "-switches.txt")).ToList();
-                var timed = U.Lines(Lab.R(label + "-timed.txt")); double? moved = null;
+                var lines = U.Lines(switches).ToList();
+                var timed = U.Lines(timing); double? moved = null;
                 if (File.Exists(states) && U.TryD(U.Key(timed, "from_s"), out var from) && U.TryD(U.Key(timed, "seconds"), out var secs))
                     moved = Moved(U.Csv(states), from, secs, (Json.S(run, "route") ?? "") != "" && U.Key(timed, "flight_only") == null);   // (flight_only: the window is the flight's own, its loading left out already: FlightTrim)
                 var why = Why(run, File.Exists(check) ? Json.Parse(U.Read(check)) : null, moved, lines);

@@ -97,7 +97,7 @@ namespace Ltl
                 if (column < 0 || c.Length <= column || !U.TryD(c[column], out var one) || one <= 0) continue;
                 ms += one; n++; if (ms >= 1000) { fps.Add(n * 1000 / ms); ms = 0; n = 0; }
             }
-            if (File.Exists(own) && start != from) { from = start; skip = fps.Count; }   // (what was recorded before this part is none of it)
+            if (File.Exists(own) && start != from) { from = start; double since = (DateTime.UtcNow - start.ToUniversalTime()).TotalSeconds; skip = Math.Max(0, fps.Count - (since > 0 && since <= seconds ? (int)since : 0)); }   // (what was recorded before this part is none of it, what came since it began is)
             return (start, seconds, fps.Skip(skip).ToList());
         }
     }

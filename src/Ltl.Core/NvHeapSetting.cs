@@ -35,6 +35,14 @@ namespace Ltl
             return (KindOf(b), ProfileName(b, Path.GetFileNameWithoutExtension(exe)));
         }
 
+        // The kind alone, kept until the program changes: a program is a few hundred MB, and the Play page asks again and again.
+        static readonly System.Collections.Generic.Dictionary<string, Kind> kinds = new System.Collections.Generic.Dictionary<string, Kind>();
+        public static Kind KindFor(string exe)
+        {
+            var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks; lock (kinds) if (kinds.TryGetValue(key, out var known)) return known;
+            var kind = Of(exe).Kind; lock (kinds) kinds[key] = kind; return kind;
+        }
+
         // The driver profile a build makes for itself, named as the build names it, so that its own command finds the one the Lab made.
         public const string BitProfile = "larp", LarpProfile = "Larp (shader heap)";
         // One that names none gets a profile of its program's name ("Hustler (shader heap)"), never Larp's: LMB sets 3072 MiB there, and this build's

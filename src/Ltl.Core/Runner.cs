@@ -85,7 +85,7 @@ namespace Ltl
             try { Directory.CreateDirectory(Lab.Results); one = new FileStream(Lab.R("runner.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException) { if (!toldOther) Event("another Test Lab program is already running this folder's tests: this one waits until it is done"); toldOther = true; return false; }
             toldOther = false; stop = false;
-            Os.OwnGames.Keep(Lab.R("runner-games.txt"));   // (games of an earlier window's run that still run are the runner's)
+            try { Os.OwnGames.Keep(Lab.R("runner-games.txt")); } catch { one.Dispose(); throw; }   // (games of an earlier window's run that still run are the runner's)
             thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; one.Dispose(); } }) { IsBackground = true, Name = "runner", CurrentCulture = System.Globalization.CultureInfo.InvariantCulture };   // (numbers and times as the Lab reads them back, whatever Windows' language: "3.4 GB", "14:05", not "3,4 GB", "14.05")
             thread.Start();
             if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
@@ -117,10 +117,11 @@ namespace Ltl
             // (a desktop shortcut's Play, from the moment the Test Lab was started with it until the game starts)
             var a = PlayAsked; if (a != null || File.Exists(Lab.R("play-request.txt"))) return $"{a ?? "a build"} is about to be played (a desktop shortcut)";
             var w = Warming; if (w != null) return $"{w}'s shaders are being warmed up (Warm up in Play)";
+            var g = Fetching; if (g != null) return $"{g}'s runtimes are being downloaded (Get runtimes in Play)";
             var f = U.ForeignGame(); return f == null ? null : $"a game the Test Lab did not start is running ({f})";
         }
         // The build whose shaders Play's Warm up is making now, or null: no test starts while it runs (it uses every core).
-        public static volatile string Warming, PlayAsked;
+        public static volatile string Warming, PlayAsked, Fetching;   // (Fetching: the build whose runtimes Get runtimes is copying into its folder)
         static string held;
         // why: what holds the tests, or null when nothing does (quiet: no "go on" line, as when the queue is empty).
         internal const string UntilClosed = ". They start when it is closed; the Test Lab never closes it", UntilAway = " (they run while you're away)";
@@ -152,7 +153,7 @@ namespace Ltl
         // Every 3 s while the runner is on, each new or changed file in queue\ (2 s after its last change, so a file
         // being written is left alone) is checked; the runner checks a file again when it takes it. A refused file
         // goes to queue-refused\ with an event line and "not run: queue file refused: ..." as its status.
-        static readonly object admitLock = new object();
+        internal static readonly object admitLock = new object();
         internal static volatile bool Cleaning; internal static volatile string CleaningFor = "Free up space";   // (or "the update": while it puts its files in place)
 
         // Reserve the runner between queue claims. The current file covers the short

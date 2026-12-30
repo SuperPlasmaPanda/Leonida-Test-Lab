@@ -25,7 +25,8 @@ namespace Ltl
                         var was = gone; gone = st.Where(x => !(bool)x["finished"] && NameInUse((string)x["label"]) == null).Select(x => (string)x["label"]).ToList();
                         nothing = st.All(x => (bool)x["finished"] || (string)x["status"] == RunRecovery.CutTwice || (was.Contains((string)x["label"]) && gone.Contains((string)x["label"])));
                     }
-                    if (nothing || DateTime.Now >= end || Stopped((int)Math.Min(5000, (end - DateTime.Now).TotalMilliseconds + 1))) break;
+                    var left = (end - DateTime.Now).TotalMilliseconds;
+                    if (nothing || left <= 0 || Stopped((int)Math.Min(5000, Math.Max(0, left)))) break;
                 }
                 var o = new D { ["all_finished"] = st.All(x => (bool)x["finished"]), ["runs"] = st, ["current_run"] = CurrentRun(), ["window_open"] = WindowOpen() };
                 var held = st.Where(x => (string)x["status"] == RunRecovery.CutTwice).Select(x => (string)x["label"]).ToList(); if (held.Count > 0) o["held"] = $"Cut off twice in a row (did the PC freeze or go off?): {string.Join(", ", held)}. {RunRecovery.Resume}";

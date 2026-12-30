@@ -47,13 +47,23 @@ namespace Ltl
             {
                 var d = Path.GetDirectoryName(exe);
                 if (!File.Exists(Path.Combine(d, "D3D12", "D3D12Core.dll"))) return true;
-                lock (asked) if (asked.Contains(exe)) return false;
+                lock (asked) if (asked.TryGetValue(exe, out var until) && DateTime.UtcNow < until) return false;
                 return LacksUpscaler(File.ReadAllText(ScriptOf(exe)), Roots(exe, ScriptOf(exe)), Os.Cards.Main()?.Vendor);
             }
             catch { return false; }
         }
 
-        static readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // (the builds whose download was run since the Lab opened)
+        // A build that brings its own DirectX 12 names its folder in its program (D3D12SDKPath). Without the file there some run on Windows' own,
+        // others get no graphics card and close (0x887E0003, issue #70: LMB 0.8.1 on Windows 10). wait: read the program now, if it must be.
+        public const string DirectXFile = @"D3D12\D3D12Core.dll";
+        public static bool LacksDirectX(string exe, bool wait = false)
+        {
+            try { return Os.Name == "Windows" && NoDirectXBeside(exe) && ExeWords.Has(exe, "D3D12SDKPath", wait) && ExeWords.Has(exe, @".\D3D12", wait); }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); return false; }
+        }
+        internal static bool NoDirectXBeside(string exe) => File.Exists(exe) && !File.Exists(Path.Combine(Path.GetDirectoryName(exe), "D3D12", "D3D12Core.dll"));
+
+        static readonly Dictionary<string, DateTime> asked = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);   // (the builds whose download was run since the Lab opened, and until when it isn't run again by itself: one that failed is tried again later)
 
         static readonly Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>> running = new Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>>(StringComparer.OrdinalIgnoreCase);
         // One download of a build at a time: whoever asks while it runs waits for it and gets its answer.
@@ -117,11 +127,14 @@ namespace Ltl
         public static string Ensure(string exe, string logPath = null, Action<string> onStatus = null, bool force = false)
         {
             var script = ScriptOf(exe);
-            return script == null ? null : Once(exe, () => !force && !Lacks(exe) ? null : Download(exe, script, logPath, onStatus));
+            return script == null ? null : Once(exe, () =>
+            {
+                if (!force && !Lacks(exe)) return null; var failed = Download(exe, script, logPath, onStatus);
+                lock (asked) asked[exe] = failed == null ? DateTime.MaxValue : DateTime.UtcNow.AddMinutes(10); return failed;
+            });
         }
         static string Download(string exe, string script, string logPath, Action<string> onStatus)
         {
-            lock (asked) asked.Add(exe);
             var root = Path.GetDirectoryName(Path.GetDirectoryName(script));
             var comps = ComponentsFor(Os.Cards.Main());
             onStatus?.Invoke($"Downloading runtimes ({comps})");

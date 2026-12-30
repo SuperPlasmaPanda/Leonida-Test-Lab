@@ -10,8 +10,8 @@ namespace Ltl
     // One published release of the Test Lab that this system can install.
     public sealed class LabRelease { public Version Version; public string Number, Page, Notes, Url, Sha256; }
 
-    // The releases on the Test Lab's GitHub page. All of them are looked through, never GitHub's "latest": that mark stays on 2.0.13,
-    // the one release a Lab before it can install, and which goes on to 3.x.
+    // The releases on the Test Lab's GitHub page. All of them are looked through, never GitHub's "latest" alone:
+    // that mark is set by hand and stayed on 2.0.13 until 4.0.0.
     public static class LabReleases
     {
         const int PerPage = 100;

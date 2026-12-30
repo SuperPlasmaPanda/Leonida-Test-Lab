@@ -34,9 +34,7 @@ namespace Ltl
         static void Write(string name, string file, bool renew)
         {
             if (File.Exists(file) && !renew) return;
-            byte[] bytes; using (var s = typeof(ShippedFiles).Assembly.GetManifestResourceStream("Ltl.shipped." + name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
-            if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllBytes(file + ".new", bytes); File.Move(file + ".new", file, true);
+            Sys.Unpack("shipped." + name, file);
         }
     }
 }

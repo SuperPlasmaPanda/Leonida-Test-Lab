@@ -99,6 +99,17 @@ namespace Ltl
                 Directory.CreateDirectory(Community.Sent); File.WriteAllText(Path.Combine(Community.Sent, r1 + ".json"), "{}"); ui.glanceFor = null; ui.Settle(); ui.Settle(); Has("Shared on the results website."); Not("Share my result");
                 ui.Follow(null, null); ui.Settle(); Has("Leaderboard");
             }));
+            step("the key in the game stops the test, and the tests that wait don't start", () => Bench(() =>
+            {
+                using var lab = new MadeUpLab(ui); Directory.CreateDirectory(Lab.Queue); string waits = Path.Combine(Lab.Queue, "tselftest-02.txt"), paused = Path.Combine(Lab.Paused, "tselftest-02.txt");
+                try
+                {
+                    File.WriteAllLines(waits, new[] { "ft-b-1.0-x-r1", "ft-b-1.0" }); Runner.Current = "ft-a-1.0-x-r1"; ui.StopTest("ft-a-1.0-x-r9"); if (!File.Exists(waits)) throw new Exception("a key of a run that is over stops the one after it");
+                    ui.StopTest("ft-a-1.0-x-r1"); if (File.Exists(waits) || !File.Exists(paused)) throw new Exception("the waiting test is not paused");
+                    ui.Follow("ft-b-1.0-x", "ft-b-1.0"); Runner.Current = "ft-b-1.0-x-warm"; ui.StopTest(Runner.Current); if (File.Exists(paused) || ui.Following.Name != null) throw new Exception("the first test's own runs still wait");
+                }
+                finally { Runner.Current = null; QueuePause.Off(); File.Delete(waits); File.Delete(paused); ui.Follow(null, null); }
+            }));
             step("first test: what went wrong, in plain words", () =>
             {
                 string W(string crash, string status, string issue = null) { var w = WentWrong("VODKA", crash, status, issue); return w.Head + " | " + w.Why; }

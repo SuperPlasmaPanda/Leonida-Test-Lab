@@ -20,9 +20,7 @@ namespace Ltl
         static string Unpacked()
         {
             var run = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"); var dir = string.IsNullOrEmpty(run) || !Directory.Exists(run) ? Path.Combine(Lab.AppDir, "Recorder") : Path.Combine(run, "leonida-test-lab"); Directory.CreateDirectory(dir); var f = Path.Combine(dir, Name);
-            byte[] bytes; using (var s = typeof(LinuxRecorder).Assembly.GetManifestResourceStream("Ltl." + Name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
-            if (File.Exists(f) && File.ReadAllBytes(f).AsSpan().SequenceEqual(bytes)) return f;
-            File.WriteAllBytes(f + ".new", bytes); if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(f + ".new", (UnixFileMode)0b111_101_101); File.Move(f + ".new", f, true); return f;
+            Sys.Unpack(Name, f, true); return f;
         }
 
         static string Answer(int ms) { var t = now.StandardOutput.ReadLineAsync(); if (!t.Wait(ms)) { End(); return "error: the recorder does not answer"; } return t.Result == null ? null : t.Result.StartsWith("error ") ? "error: " + t.Result.Substring(6) : t.Result; }
@@ -45,6 +43,8 @@ namespace Ltl
             }
         }
 
+        // What is being recorded, if anything, thrown away: its run was skipped, or never began.
+        public static string Cancel() { lock (one) return recording == null ? "ok" : Do(new[] { "cancel", recording }); }
         // The jobs, as the Windows helper's "wpr": start|game|stop|cancel, the recording's name, and for "game" its process.
         public static string Do(string[] l)
         {
@@ -59,7 +59,9 @@ namespace Ltl
                 if (recording != l[1] || now == null) return "error: that recording is not going on";
                 if (l[0] == "game") return Tell("game " + int.Parse(l[2]), 10000);
                 if (l[0] != "stop" && l[0] != "cancel") return "error: bad request";
-                recording = null; var end = Tell("stop", 60000); if (l[0] == "cancel") { File.Delete(file); return "ok"; }
+                // (one that did not stop is still going on: it stays the recording, so that it can be asked again)
+                var end = Tell("stop", 60000); if (!end.StartsWith("ok") && now != null && !now.HasExited) return end;
+                recording = null; if (l[0] == "cancel") { File.Delete(file); return "ok"; }
                 if (!end.StartsWith("ok")) return end; var said = end.Split(' ');
                 if (said.Length > 2 && said[2] != "0") Runner.Event($"{l[1]}: the recorder had to leave out {said[2]} events (the PC was too busy to write them)");
                 if (l.Length > 2 && l[2] == "csv") PerfData.Csv(file, Path.ChangeExtension(file, ".csv"));

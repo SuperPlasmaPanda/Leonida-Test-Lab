@@ -31,9 +31,7 @@ namespace Ltl
                 var dir = Path.Combine(Home, "vulkan", "explicit_layer.d"); Directory.CreateDirectory(dir);
                 foreach (var name in new[] { Library, Manifest, CardLibrary, CardManifest, FlightLibrary })
                 {
-                    byte[] bytes; using (var s = typeof(FrameLayer).Assembly.GetManifestResourceStream("Ltl." + name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
-                    var file = Path.Combine(dir, name); if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) continue;
-                    File.WriteAllBytes(file + ".new", bytes); File.Move(file + ".new", file, true);
+                    Sys.Unpack(name, Path.Combine(dir, name));
                 }
                 return unpacked = Path.Combine(dir, Library);
             }
@@ -71,7 +69,11 @@ namespace Ltl
             {
                 if (now != null && now.Watch.IsAlive) { if (now.Label != LiveLabel) return "error: a benchmark's frame timing is running"; End(); }
                 string csv = Lab.R(LiveLabel + "-presentmon.csv"), done = Lab.R(LiveLabel + "-presentmon.done"); File.Delete(csv); File.Delete(done); var r = new Recording { Label = LiveLabel };
-                r.Watch = new Thread(() => { FrameRing ring = null; while (!r.Stop && Os.Processes.Alive(pid) && (ring = FrameRing.Open(pid)) == null) Thread.Sleep(250); if (ring != null) Record(r, ring, pid, 7 * 24 * 3600, false, csv, done, 30); }) { IsBackground = true, Name = "frame timer, live" };
+                r.Watch = new Thread(() =>
+                {
+                    try { FrameRing ring = null; while (!r.Stop && Os.Processes.Alive(pid) && (ring = FrameRing.Open(pid)) == null) Thread.Sleep(250); if (ring != null) Record(r, ring, pid, 7 * 24 * 3600, false, csv, done, 30); }
+                    catch (Exception e) { Diagnostics.Log("overlay's frame timer", e); }   // (nothing may leave a thread of its own: it would end the Lab)
+                }) { IsBackground = true, Name = "frame timer, live" };
                 now = r; r.Watch.Start(); return "ok";
             }
         }
@@ -99,7 +101,7 @@ namespace Ltl
             {
                 using (ring) using (var person = ring.OnX11 ? InputTimes.Start(() => Os.Windows.FrontProcess() == (uint)pid) : null) using (var w = new StreamWriter(r.Label == LiveLabel ? new LiveFile(csv) : new FileStream(csv, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
                 {
-                    long n = 0, written = 0, lost = 0; var program = LinuxProcesses.NameOf(pid) ?? "game";
+                    long n = 0, written = 0, lost = 0; var program = U.CsvField(LinuxProcesses.NameOf(pid) ?? "game");
                     // (the card's stamps begin with the first frame after the Lab asks: asked a little earlier, the first timed frame has them)
                     ring.Ask(); Thread.Sleep(100); long start = FrameRing.Now(), stop = start + seconds * 1000000000L; start -= before_s * 1000000000L; ring.StartAt(start, ref n);
                     FrameRing.Frame before = default; bool have = false, more = true, headed = false, x = ring.OnX11; int shownBy = 0; long shownBefore = 0, begunBefore = 0; (long Any, long Click) unseen = default; bool tells = false;
@@ -132,7 +134,7 @@ namespace Ltl
                 }
             }
             catch (Exception e) { outcome = "the frame times could not be read: " + e.Message; }
-            U.Write(done, outcome);
+            try { U.Write(done, outcome); } catch (Exception e) { Diagnostics.Log("frame timer's last word (" + outcome + ")", e, r.Label); }   // (a full disk: the run is lost, the Lab is not)
         }
     }
 
@@ -280,7 +282,7 @@ namespace Ltl
                 case "live": return FrameLayer.Live(int.Parse(l[0]));
                 case "live_stop": return FrameLayer.LiveEnd();
                 case "time_end": return FrameLayer.End();
-                case "cancel_capture": FrameLayer.End(); return "ok";
+                case "cancel_capture": FrameLayer.End(); return LinuxRecorder.Cancel();
                 case "wpr": return LinuxRecorder.Do(l);
                 case "nvprofile": return "skip: a setting of NVIDIA's Windows driver";
                 default: throw LinuxPlatform.Not("the helper's job \"" + kind + "\"");

@@ -45,7 +45,7 @@ namespace Ltl
             if (r.Has("PREPARE=1") || r.Has("BUILD_ONLY=1") || r.Key("GET") != null) return result;
 
             var route = r.Key("ROUTE")?.Trim();
-            if (r.Has("COMMUNITY=1") && !IsWarmUp(r.Label) && Community.NotOnBoard((r.Key("ARGS") ?? "").Contains("series-s"), route, string.IsNullOrEmpty(route) ? Report.TimedSeconds(r.Key("TIMED")) : (double?)null, U.BuildName(r.Key("REPO")) is string named ? U.Pretty(named)[1] : null) is string never)
+            if (r.Has("COMMUNITY=1") && !IsWarmUp(r.Label) && Community.NotOnBoard((r.Key("ARGS") ?? "").Contains("series-s"), route, string.IsNullOrEmpty(route) ? Report.TimedSeconds(r.Key("TIMED")) : (double?)null, U.BuildName(r.Key("REPO")) is string named ? Community.VersionIn(named) : null) is string never)
                 result.Board = "This test's result will stay on this PC and not go on the Community board: " + never + ".";
             var save = BenchmarkSave(!string.IsNullOrEmpty(route));
             var tree = r.Key("REPO") ?? "";

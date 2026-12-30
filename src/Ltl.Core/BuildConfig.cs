@@ -27,6 +27,15 @@ namespace Ltl
         }
         // A test's own copy of it in `folder` (the game writes into the file it is given), without a frame cap for a window in
         // the background: a timed game often is one, as the Test Lab gives the keyboard back to the person.
+        // A launcher's own "--config <file>" with the copy's path in it. The arguments are taken apart at their spaces later on, so a
+        // path stands there as one word (Word) until they are (Said).
+        const string Word = "<ltl-config>";
+        internal static string InArgs(string args, Func<string, string> copy, out string with)
+        {
+            string to = null; var said = Regex.Replace(args ?? "", @"(?<=(?:^|\s)--config[ =])(?:""[^""]*""|\S+)", m => { var c = copy(m.Value.Trim('"')); if (c == null) return m.Value; to = c; return Word; });
+            with = to; return said;
+        }
+        internal static string Said(string arg, string with) => with == null ? arg : arg.Replace(Word, with.Contains(' ') ? U.Quote(with) : with);
         public static string CopyFor(string config, string folder)
         {
             Directory.CreateDirectory(folder); var to = Path.Combine(folder, Path.GetFileName(config));

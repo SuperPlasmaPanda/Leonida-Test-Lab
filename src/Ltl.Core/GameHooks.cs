@@ -29,13 +29,15 @@ namespace Ltl
             if (b.Length < 0x40) return res; int pe = BitConverter.ToInt32(b, 0x3C); if (pe < 0 || pe + 264 > b.Length || BitConverter.ToUInt32(b, pe) != 0x4550) return res;   // (not a whole Windows program)
             int nSec = BitConverter.ToUInt16(b, pe + 6), optSize = BitConverter.ToUInt16(b, pe + 20), opt = pe + 24;
             bool wide = BitConverter.ToUInt16(b, opt) == 0x20B; int dirs = opt + (wide ? 112 : 96);
+            if (dirs + 12 > b.Length) return res;
             uint impRva = BitConverter.ToUInt32(b, dirs + 8); if (impRva == 0) return res;
             int secs = opt + optSize;
             Func<uint, int> off = rva =>
             {
                 for (int i = 0; i < nSec; i++)
                 {
-                    int s = secs + i * 40; uint va = BitConverter.ToUInt32(b, s + 12), size = Math.Max(BitConverter.ToUInt32(b, s + 8), BitConverter.ToUInt32(b, s + 16)), raw = BitConverter.ToUInt32(b, s + 20);
+                    int s = secs + i * 40; if (s < 0 || s + 40 > b.Length) break;
+                    uint va = BitConverter.ToUInt32(b, s + 12), size = Math.Max(BitConverter.ToUInt32(b, s + 8), BitConverter.ToUInt32(b, s + 16)), raw = BitConverter.ToUInt32(b, s + 20);
                     if (rva >= va && rva < va + size) return (int)(rva - va + raw);
                 }
                 return -1;
@@ -45,12 +47,13 @@ namespace Ltl
             {
                 uint look = BitConverter.ToUInt32(b, d), nameRva = BitConverter.ToUInt32(b, d + 12), first = BitConverter.ToUInt32(b, d + 16);
                 if (nameRva == 0) break;
-                string dll = cstr(off(nameRva)).ToLowerInvariant(); int t = off(look != 0 ? look : first); if (t < 0) continue;
+                int nameOff = off(nameRva); if (nameOff < 0 || nameOff >= b.Length) continue;
+                string dll = cstr(nameOff).ToLowerInvariant(); int t = off(look != 0 ? look : first); if (t < 0) continue;
                 for (; t + (wide ? 8 : 4) <= b.Length; t += wide ? 8 : 4)
                 {
                     ulong v = wide ? BitConverter.ToUInt64(b, t) : BitConverter.ToUInt32(b, t); if (v == 0) break;
                     if ((wide ? v >> 63 : v >> 31) != 0) continue;   // by ordinal
-                    int n = off((uint)v); if (n > 0) res.Add(dll + "!" + cstr(n + 2));
+                    int n = off((uint)v); if (n > 0 && n + 2 < b.Length) res.Add(dll + "!" + cstr(n + 2));
                 }
             }
             return res;

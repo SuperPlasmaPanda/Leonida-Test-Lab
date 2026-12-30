@@ -41,7 +41,7 @@ namespace Ltl
             using (var p = Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(exe) }))
             {
                 var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(60000)) { p.Kill(true); return "it did not end within a minute"; }
+                if (!p.WaitForExit(60000)) { try { p.Kill(true); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } return "it did not end within a minute"; }
                 ended = true;
                 var words = (o.Result + " " + e.Result).Replace('\0', ' ').Replace("\r", "").Replace('\n', ' ').Trim(); return (p.ExitCode == 0 ? "" : "code " + p.ExitCode + ", ") + (words.Length > 300 ? words.Substring(words.Length - 300) : words);
             }

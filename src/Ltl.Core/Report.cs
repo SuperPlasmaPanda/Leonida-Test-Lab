@@ -75,7 +75,7 @@ namespace Ltl
 
     public static class Report
     {
-        public const string Version = "4.0.0";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
+        public const string Version = "4.0.1";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
         // A test copy (built with -p:TestCopy=true, never by the release scripts; Program sets this first): opens beside the Test
         // Lab in use, sends nothing (BugReport.RelayOk, which all sending asks first) and offers no update.
         public static bool TestCopy;
@@ -130,13 +130,16 @@ namespace Ltl
             string bdir = Path.Combine(Lab.Export, b);
             List<string> bmd = null;
             if (x.Rejection != null) U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {x.Rejection}");   // (one list of runs not counted, with the rule that refused each)
-            RunExport.Replace(Path.Combine(bdir, rn), label, dir => bmd = WriteRun(x, dir));
+            var folder = Path.Combine(bdir, rn); var after = new List<Action>();
+            RunExport.Replace(folder, label, dir => bmd = WriteRun(x, dir, folder, after));
+            // (only now: a report that could not be finished is made again, and would be told twice)
+            foreach (var a in after) a();
             // (the lists over all runs are made anew after every run: one that a spreadsheet holds open does not undo this run's report)
             try { WriteBuildReport(bdir, bmd); WriteLabReport(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Log("the lists of all runs", e, label); }
         }
 
-        static List<string> WriteRun(RunFacts x, string dir)
+        static List<string> WriteRun(RunFacts x, string dir, string folder, List<Action> after)
         {
             string label = x.Label, b = BuildName(label), rn = RunName(label);
             Func<string, string> In = s => Lab.R(label + s);
@@ -228,7 +231,8 @@ namespace Ltl
                 n = Regex.Replace(n, "^shot-t0*(\\d+)", "at-$1s"); n = Regex.Replace(n, "^shot-end", "end"); n = Regex.Replace(n, "^burst-", "end-burst-"); n = Regex.Replace(n, "^shot-world", "in-world");
                 File.Copy(sh, Path.Combine(dir, "screenshot-" + n), true);
             }
-            try { PartPictures.Move(label, dir); } catch (Exception e) { Diagnostics.Log("part pictures", e, label); }
+            try { PartPictures.Copy(label, dir, folder); } catch (Exception e) { Diagnostics.Log("part pictures", e, label); }
+            after.Add(() => { try { PartPictures.Copied(label, folder); } catch (Exception e) { Diagnostics.Log("part pictures", e, label); } });
             var warn = new List<string>();
             string shaderReplaceInfo = null;
             bool nvProfileDenied = false;
@@ -245,7 +249,7 @@ namespace Ltl
                         var sm = Regex.Match(l, @"usable=(\d+).*?refused=(\d+)");
                         if (sm.Success) shaderReplaceInfo = $"{sm.Groups[1].Value} usable, {sm.Groups[2].Value} refused";
                     }
-                    if (!nvProfileDenied && HeapNote.LogSaysMissing(l)) nvProfileDenied = true;
+                    if (!nvProfileDenied && HeapNote.Missing(l, x.ShaderHeap != null)) nvProfileDenied = true;
                     if (l.Contains("bench route:") && !l.Contains("bench route: places ")) routeZones.Add(Regex.Replace(l, @"^\S+Z\s+\w+\s+\S+:\s*", "").Trim());
                 }
                 warn = lines.Where(l => Regex.IsMatch(l, @"\b(WARN|ERROR)\b|panicked|unhandled exception|^Error:|refusing"))
@@ -263,11 +267,12 @@ namespace Ltl
                 U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {invalid}"); Runner.Event($"{label}: not counted: {invalid}");
             }
             if (!Trial.Is(x.Lines))   // (a trial's faults are its own, nobody else's to hear of)
-            {
-            BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), b, x.Exe, BugReport.AskedOf(label), Path.Combine(dir, "game-log.txt"));   // (only when the person turned bug reports on)
-            Stats.FromRun(dir, label, U.BuildName(x.Tree) ?? b, x.Rejection);   // (only when the person turned anonymous stats on)
-            if (rn != "warm") Community.FromRun(dir, label);   // (only a fair Community test, and only once the person said yes to sharing)
-            }
+                after.Add(() =>
+                {
+                    BugReport.FromCheck(check, b, x.Exe); BugReport.FromCrash(Path.Combine(folder, "crash.txt"), b, x.Exe, BugReport.AskedOf(label), Path.Combine(folder, "game-log.txt"));   // (only when the person turned bug reports on)
+                    Stats.FromRun(folder, label, U.BuildName(x.Tree) ?? b, x.Rejection);   // (only when the person turned anonymous stats on)
+                    if (rn != "warm") Community.FromRun(folder, label);   // (only a fair Community test, and only once the person said yes to sharing)
+                });
             if (routeZones.Count == 0 && File.Exists(In("-route.txt")))
             {
                 foreach (var l in U.Lines(In("-route.txt")))
@@ -307,8 +312,9 @@ namespace Ltl
             var bmd = new List<string> { "# " + b, "", "- Source: " + src, "- Commit: " + commit, $"- Started by: {run["launcher"]} {run["launcher_arguments"]}", "", "## Settings its launcher gives the game", "" };
             bmd.AddRange(x.LaunchLines.Select(l => "- " + l));
             Analysis.Write(dir);
-            if (Json.Parse(File.ReadAllText(Path.Combine(dir, "analysis.json"))) == null)
-                throw new InvalidDataException("Incomplete analysis for " + label);
+            // (read by a strict reader: the Lab's own takes a file that was cut off)
+            try { using (System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "analysis.json")))) { } }
+            catch (System.Text.Json.JsonException e) { throw new InvalidDataException("Incomplete analysis for " + label, e); }
             return bmd;
         }
 
@@ -404,14 +410,14 @@ namespace Ltl
                 "- Each run's frames.md has every number " + FrameTimer.Name + " gives with what it means, a second-by-second table, every stutter and the PC's activity.", "",
                 "## Builds", "", "One table per set of capture tools the runs used (each has its own leaderboard: captures cost frames, so only like is compared with like)." });
             var comparable = runs.Where(r => Json.B(r, "counted") && !SetOf(r).Contains(RunTools.GenFrames) && Json.At(r, "frames") != null && Json.S(r, "method") != "RouteBench" && string.IsNullOrEmpty(Json.S(r, "route"))).ToList();
-            foreach (var group in comparable.GroupBy(r => new { Tools = SetOf(r), Key = Json.S(Json.At(r, "measurement"), "key") ??
+            foreach (var group in comparable.GroupBy(r => new { Tools = SetOf(r), Title = Json.S(r, "method") == "Window title", Key = Json.S(Json.At(r, "measurement"), "key") ??
                 (Json.At(r, "measurement") == null ? "legacy" : "unknown/" + Json.S(r, "label")) }).OrderBy(g => g.Key.Tools))
             {
                 var ts = group.Key.Tools;
                 var example = Json.At(group.First(), "measurement");
                 var workload = example == null ? "legacy timing" : Json.S(example, "trigger") + " / " + Json.S(example, "requested_seconds") + " s";
                 var script = Json.S(example, "input_sha256") ?? "";
-                if (script.Length > 0) workload += " / input " + script.Substring(0, Math.Min(10, script.Length));
+                if (group.Key.Title) workload += " / timed from the window's title"; if (script.Length > 0) workload += " / input " + script.Substring(0, Math.Min(10, script.Length));
                 md.AddRange(new[] { "", "### " + RunTools.Shown(ts) + " / " + workload, "", "| Build | Console | Counted runs | Median fps | Average fps | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
                     "|---|---|---|---|---|---|---|---|---|---|---|---|---|" });
                 foreach (var g in group.GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))

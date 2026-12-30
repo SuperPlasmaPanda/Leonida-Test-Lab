@@ -29,8 +29,7 @@ using System.Text.RegularExpressions;
 static class Pack
 {
     const string Name = "Leonida Test Lab", Exe = Name + ".exe";
-    // The one release that keeps GitHub's "Latest" mark: a Lab before 2.0.13 asks GitHub for that one alone, and can install no 3.x.
-    const string Bridge = "v2.0.13", Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
+    const string Repo = "SuperPlasmaPanda/Leonida-Test-Lab";
 
     static int Main(string[] args)
     {
@@ -128,28 +127,27 @@ static class Pack
             }
             if (!Regex.IsMatch(File.ReadAllText(Path.Combine(root, "CHANGELOG.md")), @"(?m)^## " + Regex.Escape(release))) throw new Exception($"CHANGELOG.md has no section for {release}");
             if (m.Groups[2].Success) { Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\n\nA preview: hand it over yourself, never publish it."); return; }
-            Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\n\nPublish it with \"Set as the latest release\" OFF (API: \"make_latest\": \"false\"): {Bridge} keeps that mark.\nThen run: pack-windows published");
+            Console.WriteLine($"OK: {zip}\n{new FileInfo(zip).Length} bytes, SHA-256 {Sha(zip)}\n\nPublish it with \"Set as the latest release\" ON (API: \"make_latest\": \"true\").\nThen run: pack-windows published");
         }
         finally { try { Directory.Delete(to, true); } catch { } }
     }
 
-    // After publishing, on GitHub as everyone sees it: Bridge has the "Latest" mark, and the newest release has both downloads.
+    // After publishing, on GitHub as everyone sees it: the newest release has the "Latest" mark and both downloads.
     static void Published()
     {
         using var web = new HttpClient(); web.DefaultRequestHeaders.UserAgent.ParseAdd("Leonida-Test-Lab");
         JsonElement Ask(string what) => JsonDocument.Parse(web.GetStringAsync($"https://api.github.com/repos/{Repo}/releases{what}").Result).RootElement;
         var latest = Ask("/latest").GetProperty("tag_name").GetString();
-        if (latest != Bridge) throw new Exception($"GitHub's \"Latest\" is {latest}, it must be {Bridge}: a Lab before 2.0.13 sees that one alone and can install no 3.x. Edit {Bridge} on GitHub and tick \"Set as the latest release\"");
         var newest = Ask("?per_page=100").EnumerateArray().Where(r => !r.GetProperty("draft").GetBoolean() && !r.GetProperty("prerelease").GetBoolean() && Regex.IsMatch(r.GetProperty("tag_name").GetString(), @"^v\d+(\.\d+){1,3}$"))
             .OrderByDescending(r => Version.Parse(r.GetProperty("tag_name").GetString().Substring(1))).First();
         var tag = newest.GetProperty("tag_name").GetString(); var files = newest.GetProperty("assets").EnumerateArray().ToList();
-        if (tag == Bridge) throw new Exception($"no release newer than {Bridge} is published");
+        if (latest != tag) throw new Exception($"GitHub's \"Latest\" is {latest}, the newest release is {tag}. Edit {tag} on GitHub and tick \"Set as the latest release\"");
         var both = new[] { $"Leonida-Test-Lab-{tag.Substring(1)}.zip", $"leonida-test-lab-{tag.Substring(1)}-linux-x64.tar.gz" };
         // (the program alone is put in a draft for a virus scan: it must not stay in the release)
         var extra = files.Select(f => f.GetProperty("name").GetString()).Except(both).ToList(); if (extra.Count > 0) throw new Exception($"{tag} has files that are no download: {string.Join(", ", extra)}. Delete them from the release");
         foreach (var name in both)
             if (!files.Any(f => f.GetProperty("name").GetString() == name && f.TryGetProperty("digest", out var d) && (d.GetString() ?? "").StartsWith("sha256:"))) throw new Exception($"{tag} has no {name} with a checksum: the Update button on that system does not offer it");
-        Console.WriteLine($"OK: \"Latest\" is {Bridge}, and the newest release is {tag} with both downloads.");
+        Console.WriteLine($"OK: \"Latest\" is {tag}, the newest release, with both downloads.");
     }
 
     static string Sha(string file) { using var f = File.OpenRead(file); return Convert.ToHexString(SHA256.HashData(f)); }

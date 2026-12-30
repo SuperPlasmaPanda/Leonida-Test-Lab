@@ -284,20 +284,22 @@ namespace Ltl
             try { Directory.Delete(before, true); if (Report.Preview) File.Delete(Path.Combine(here, "PREVIEW, READ THIS FIRST.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (its note no longer holds)
             return null;
         }
-        // The files beside the program that an update replaces (as CopyParts), copied to "kept" and, when it fails, back again:
-        // else the version in use went on with some of the new version's parts.
+        // The files beside the program that an update replaces (as CopyParts), copied to "kept" and, when it fails, back again, and
+        // those it brought new taken away (Brought): else the version in use went on with some of the new version's parts.
+        const string Brought = "new-files.txt";
         internal static void KeepParts(string from, string here, string kept)
         {
-            if (Directory.Exists(kept)) Directory.Delete(kept, true); Directory.CreateDirectory(kept); var app = Path.Combine(from, "Data", "App");
-            foreach (var f in Directory.GetFiles(from).Where(f => Path.GetFileName(f) != Updates.Program).Concat(Directory.Exists(app) ? Directory.GetFiles(app, "*", SearchOption.AllDirectories) : new string[0]))
+            if (Directory.Exists(kept)) Directory.Delete(kept, true); Directory.CreateDirectory(kept);
+            foreach (var name in PartsOf(from))
             {
-                var name = Path.GetRelativePath(from, f); var old = Path.Combine(here, name); if (!File.Exists(old)) continue;
+                var old = Path.Combine(here, name); if (!File.Exists(old)) { U.Append(Path.Combine(kept, Brought), name); continue; }
                 var to = Path.Combine(kept, name); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(old, to, true);
             }
         }
         internal static void PutBack(string kept, string here)
         {
-            foreach (var f in Directory.GetFiles(kept, "*", SearchOption.AllDirectories)) try { File.Copy(f, Path.Combine(here, Path.GetRelativePath(kept, f)), true); } catch (Exception e) { Diagnostics.Log("put a file back after an update that failed", e); }
+            foreach (var name in U.Lines(Path.Combine(kept, Brought)).Where(l => l != "")) try { File.Delete(Path.Combine(here, name)); } catch (DirectoryNotFoundException) { } catch (Exception e) { Diagnostics.Log("take a new file away after an update that failed", e); }
+            foreach (var f in Directory.GetFiles(kept, "*", SearchOption.AllDirectories).Where(f => Path.GetRelativePath(kept, f) != Brought)) try { File.Copy(f, Path.Combine(here, Path.GetRelativePath(kept, f)), true); } catch (Exception e) { Diagnostics.Log("put a file back after an update that failed", e); }
         }
     }
 }

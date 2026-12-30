@@ -131,6 +131,7 @@ namespace Ltl
                 var same = vals.GroupBy(named, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1); if (same != null) return $"Nothing queued: {string.Join(" and ", same)} would have the same name ({same.Key}).";
                 var used = vals.Select(named).FirstOrDefault(Data.NameUsed); if (used != null) return $"Nothing queued: the name '{used}' was used before. Pick another name.";
                 // (a value another one starts with goes first: with "on-high" queued, "on" would count as a name in use)
+                Directory.CreateDirectory(Lab.R("explorations")); File.WriteAllLines(Lab.R(Path.Combine("explorations", bas + ".txt")), vals.Select(named));   // (which setups are part of it: another one's name can begin the same)
                 foreach (var v in vals.OrderBy(v => vals.Count(o => o != v && named(v).StartsWith(named(o) + "-", StringComparison.OrdinalIgnoreCase))))
                 {
                     var set = new D(); if (Json.At(a, "settings") is D more) foreach (var kv in more) set[kv.Key] = kv.Value; set[key] = v;
@@ -144,7 +145,7 @@ namespace Ltl
             Add("explore_result", "The result of explore_setting: the fps of each value side by side, the best one, and whether the differences are real or noise. For a resolution or upscaler-scale setting it also says what holds the game back: if fewer pixels give hardly more fps the CPU is the limit, if they give much more the graphics card is.",
                 new[] { "name:string:The exploration's name (as explore_setting answered)" }, new[] { "name" }, a =>
             {
-                string bas = S(a, "name"); var mine = RunsTable().Where(r => !r.Warm && r.Fps > 0 && r.Setup.StartsWith(bas + "-")).ToList();
+                string bas = S(a, "name"); var its = U.Lines(Lab.R(Path.Combine("explorations", Safe(bas) + ".txt"))).Where(l => l != "").ToHashSet(StringComparer.OrdinalIgnoreCase); var mine = RunsTable().Where(r => !r.Warm && r.Fps > 0 && r.Setup.StartsWith(bas + "-") && (its.Count == 0 || its.Contains(r.Setup))).ToList();
                 var made = mine.Where(r => r.ToolSet.Contains(RunTools.GenFrames)).Select(r => r.Label).ToList(); var groups = mine.Where(r => !made.Contains(r.Label)).GroupBy(r => r.Setup).ToList();   // (frames partly made up: no real fps to compare)
                 string leftOut = made.Count == 0 ? null : "Frame generation was on, so their fps are not real frames: " + string.Join(", ", made);
                 if (groups.Count < 2) return (leftOut == null ? "" : leftOut + ". ") + $"Fewer than two finished setups start with '{bas}-'. wait_for_runs first; list_runs with setup \"{bas}\" shows what there is.";
@@ -158,6 +159,7 @@ namespace Ltl
                     verdict["parts"] = m1.Keys.Where(m2.ContainsKey).Where(k => Math.Max(m1[k], m2[k]) >= 0.2).OrderByDescending(k => Math.Max(m1[k], m2[k])).Select(k => (object)new D { ["part"] = k, ["ms_at_" + v1] = Math.Round(m1[k], 2), ["ms_at_" + v2] = Math.Round(m2[k], 2), ["verdict"] = Math.Abs(m2[k] - m1[k]) < 0.05 * Math.Max(m1[k], m2[k]) || Math.Abs(m2[k] - m1[k]) < 0.2 ? "the same at both: does not care about this setting" : $"{100 * Math.Abs(m2[k] - m1[k]) / Math.Max(m1[k], m2[k]):0}% {(m2[k] > m1[k] ? "more" : "less")} at {v2}" }).ToList();
                 } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (leftOut != null) verdict["left_out"] = leftOut;
+                if (RunKind.Differ(groups.SelectMany(g => g).Select(r => RunKind.Of(r.Label, SavedResult.ReadReport(r.Label), r.TimedBy, r.ToolSet))) is string odd) verdict["not_like_for_like"] = "Don't go by the verdict: " + odd + ".";
                 return verdict;
             });
 

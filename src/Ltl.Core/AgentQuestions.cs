@@ -34,7 +34,7 @@ namespace Ltl
             {
                 var every = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build)).ToList(); var rows = every.Where(r => r.ToolSet == RunTools.Plain).ToList();
                 var arch = Data.Archived(); rows = rows.Where(r => !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup)).ToList();   // (setups hidden from the leaderboard stay out)
-                rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();   // (only the newest version of each build)
+                var past = BuildVersion.Past(rows.Select(r => r.Build)); rows = rows.Where(r => !past.Contains(r.Build)).ToList();   // (only the newest version of each build)
                 rows = OneTest(rows, S(a, "build")); NewestMetrics(rows, every, out var data, out var used);
                 if (data.Count < 2) return "Fewer than two builds have a plain timed run with an analysis.";
                 string me = S(a, "build") ?? used.OrderByDescending(u => u.Value.Item2).First().Key; if (!data.ContainsKey(me)) return $"The build '{me}' has no plain timed run among these: {string.Join(", ", data.Keys)}.";
@@ -86,7 +86,7 @@ namespace Ltl
             {
                 var arch = Data.Archived(); var only = Json.L(a, "builds").Select(x => Convert.ToString(x, U.Inv)).ToList();
                 var rows = RunsTable().Where(r => !r.Warm && r.Fps > 0 && !string.IsNullOrEmpty(r.Build) && r.ToolSet == RunTools.Plain && !arch.Contains("X|" + r.Setup) && !arch.Contains("S|" + r.Setup) && (only.Count == 0 || only.Contains(r.Build, StringComparer.OrdinalIgnoreCase))).ToList();
-                rows = rows.Where(r => !rows.Any(o => BuildVersion.Newer(o.Build, r.Build))).ToList();
+                var past = BuildVersion.Past(rows.Select(r => r.Build)); rows = rows.Where(r => !past.Contains(r.Build)).ToList();
                 var list = new List<D>();
                 foreach (var g in rows.GroupBy(r => r.Build))
                     foreach (var r in g.Reverse())
@@ -94,9 +94,9 @@ namespace Ltl
                         var dir = ExportDir(r.Label); var mem = U.Csv(Path.Combine(dir, "memory.csv")); var pc = U.Csv(Path.Combine(dir, "pc-activity.csv"));
                         if (mem.Count == 0 || pc.Count == 0) continue;
                         Func<string, double> pcMean = k => { var v = pc.Where(x => x.ContainsKey(k) && x[k] != "").Select(x => U.D(x[k])).ToList(); return v.Count == 0 ? double.NaN : v.Average(); };
-                        var end = mem.Last(); double committed = U.D(end["game_committed_mb"]), inRam = U.D(end["game_in_ram_mb"]);
+                        var end = mem.Last(); double committed = U.D(end.Get("game_committed_mb")), inRam = U.D(end.Get("game_in_ram_mb"));
                         list.Add(new D { ["build"] = g.Key, ["run"] = r.Label, ["fps"] = r.Fps, ["committed_mb"] = Math.Round(committed), ["in_ram_mb"] = Math.Round(inRam), ["reserved_not_in_ram_mb"] = Math.Round(Math.Max(0, committed - inRam)),
-                            ["on_card_mb"] = Math.Round(pcMean("game_vram_mb")), ["card_data_in_pc_ram_mb"] = Math.Round(pcMean("game_shared_gpu_mb")), ["free_ram_end_mb"] = Math.Round(U.D(end["ram_free_mb"])) });
+                            ["on_card_mb"] = Math.Round(pcMean("game_vram_mb")), ["card_data_in_pc_ram_mb"] = Math.Round(pcMean("game_shared_gpu_mb")), ["free_ram_end_mb"] = Math.Round(U.D(end.Get("ram_free_mb"))) });
                         break;
                     }
                 if (list.Count == 0) return "No plain timed run with memory records.";
@@ -113,18 +113,20 @@ namespace Ltl
                 Func<string, RunRow> pick = n => all.LastOrDefault(r => r.Label == n) ?? NewestOf(all, n);
                 var o = pick(S(a, "old")); var nw = pick(S(a, "new"));
                 // (builds asked for by name: their newest runs of a test both were in)
-                if (o != null && nw != null && TestOf(o) != TestOf(nw))
+                // (and taken in the same way: recordings and another frame timer cost frames of their own)
+                string Way(RunRow r) => TestOf(r) + "|" + r.ToolSet + "|" + r.TimedBy;
+                if (o != null && nw != null && Way(o) != Way(nw))
                 {
                     var of = NewestFirst(all.Where(r => r.Label == S(a, "old") || string.Equals(r.Build, S(a, "old"), StringComparison.OrdinalIgnoreCase)).ToList()).ToList(); var now = all.Where(r => r.Label == S(a, "new") || string.Equals(r.Build, S(a, "new"), StringComparison.OrdinalIgnoreCase)).ToList();
-                    nw = NewestFirst(now).FirstOrDefault(n => of.Any(x => TestOf(x) == TestOf(n))); if (nw == null) return "These two were never in the same test, so nothing can be said of the update. Run the same test with both.";
-                    o = of.First(x => TestOf(x) == TestOf(nw));
+                    nw = NewestFirst(now).FirstOrDefault(n => of.Any(x => Way(x) == Way(n))); if (nw == null) return "These two were never in the same test, taken in the same way, so nothing can be said of the update. Run the same test with both.";
+                    o = of.First(x => Way(x) == Way(nw));
                 }
                 if (o == null || nw == null) return $"No timed run found for '{(o == null ? S(a, "old") : S(a, "new"))}' (a build's folder name or a run's name; list_runs shows them).";
                 var om = BuildMap.Metrics(ExportDir(o.Label)); var nm = BuildMap.Metrics(ExportDir(nw.Label)); if (om.Count == 0 || nm.Count == 0) return "One of the two runs has no analysis yet (a run gets it when it ends).";
                 string notes = S(a, "notes"); var nf = Path.Combine(Lab.Builds, nw.Build ?? "", "release-notes.txt"); if (notes == null && File.Exists(nf)) notes = U.Read(nf);
                 var ch = BuildMap.Changes(om, nm, notes?.Split('\n')); var dir = Path.Combine(Lab.Export, "Comparisons"); Directory.CreateDirectory(dir); var page = Path.Combine(dir, $"update-{Safe(o.Label)}-to-{Safe(nw.Label)}.md");
                 File.WriteAllLines(page, BuildMap.ChangesPage(o.Label, nw.Label, o.Fps, nw.Fps, ch, notes != null));
-                return new D { ["old_run"] = o.Label, ["new_run"] = nw.Label, ["fps_before"] = o.Fps, ["fps_now"] = nw.Fps, ["page"] = page, ["release_notes_used"] = notes != null,
+                return new D { ["old_run"] = o.Label, ["new_run"] = nw.Label, ["fps_before"] = o.Fps, ["fps_now"] = nw.Fps, ["timed_with"] = nw.TimedBy, ["tools"] = RunTools.Shown(nw.ToolSet), ["page"] = page, ["release_notes_used"] = notes != null,
                     ["changes"] = ch.Select(c => (object)new D { ["part"] = c.Metric, ["before_ms"] = Math.Round(c.OldMs, 2), ["now_ms"] = Math.Round(c.NewMs, 2), ["change_ms"] = Math.Round(c.ChangeMs, 2), ["release_says"] = c.Notes }).ToList() };
             });
 

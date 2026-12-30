@@ -97,10 +97,10 @@ namespace Ltl
                 var labels = files.Select(f => f[0]).ToList();
                 var res = new D { ["queued"] = B(a, "dry_run") ? null : labels, ["order"] = labels, ["files"] = names, ["test_lines"] = files[0], ["reference_lines"] = files[1], ["notes"] = notes.Distinct().ToList() };
                 if (B(a, "dry_run")) { res["dry_run"] = true; return res; }
-                for (int i = 0; i < files.Count; i++) Data.Enqueue(names[i], files[i]);
                 var setFile = Lab.R(Path.Combine("ab-sets", stem + ".json"));
                 U.Write(setFile, Json.Write(new D { ["stem"] = stem, ["queued"] = DateTime.Now.ToString("s"), ["order"] = labels, ["tests"] = labels.Where(l => !l.StartsWith("ref-")).ToList(), ["references"] = labels.Where(l => l.StartsWith("ref-")).ToList(),
                     ["change"] = change, ["change_keys"] = change.Select(QueueCheck.Key).ToList(), ["base"] = baseLines, ["switch_check"] = S(a, "switch_check"), ["why"] = why }));
+                try { Data.EnqueueAll(names, files); } catch { File.Delete(setFile); throw; }
                 res["set_file"] = setFile; res["window_open"] = WindowOpen(); res["queue_length"] = QueueFiles().Length;
                 res["note"] = $"About {SpinLength.MinutesOf(files[0]):0.#} minutes a run. Follow with wait_for_runs (these labels), then ab_summary {{\"stem\":\"{stem}\"}}.";
                 return res;

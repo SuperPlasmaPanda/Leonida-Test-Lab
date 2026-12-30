@@ -15,14 +15,41 @@ namespace Ltl
         static bool Same(BoardRow x, BoardRow y) => x != null && y != null && x.Key == y.Key && x.Mode == y.Mode && x.Build == y.Build && (x.Tools ?? "") == (y.Tools ?? "");
         void SetSlot(int i, BoardRow row)
         {
-            if (Same(cmp[i], row)) cmp[i] = null; else { if (Same(cmp[1 - i], row)) cmp[1 - i] = null; cmp[i] = row; }
+            if (Same(cmp[i], row)) cmp[i] = null; else { if (Same(cmp[1 - i], row)) cmp[1 - i] = null; cmp[i] = Ticked(row); }
         }
         void ToggleRow(BoardRow row)
         {
             if (Same(cmp[0], row)) cmp[0] = null;
             else if (Same(cmp[1], row)) cmp[1] = null;
-            else if (cmp[0] == null) cmp[0] = row;
-            else cmp[1] = row;
+            else if (cmp[0] == null) cmp[0] = Ticked(row);
+            else cmp[1] = Ticked(row);
+        }
+
+        // Which runs of a build Compare takes: every run under its row has a box. By the build's line on the leaderboard, the runs ticked
+        // there; none kept: those of the setup that was marked, as always. Not saved: the next start compares everything again.
+        readonly Dictionary<string, HashSet<string>> ticks = new Dictionary<string, HashSet<string>>();
+        // A run's box: whether it is in (without a pick: all that count in the build's number).
+        bool IsTicked(BuildLine ln, string label) => ticks.TryGetValue(Series + ln.Line, out var on) ? on.Contains(label) : ln.Setups.SelectMany(Timed).Contains(label);
+        void Tick(BuildLine ln, string label, bool on)
+        {
+            var usual = ln.Setups.SelectMany(Timed).ToHashSet(); var now = ticks.TryGetValue(Series + ln.Line, out var kept) ? kept : new HashSet<string>(usual);
+            if (on) now.Add(label); else now.Remove(label);
+            if (now.Count == 0 || now.SetEquals(usual)) ticks.Remove(Series + ln.Line); else ticks[Series + ln.Line] = now;   // (none left would compare nothing: all of them again)
+            for (int i = 0; i < 2; i++) if (cmp[i]?.Line == ln.Line && cmp[i].Mode == Series) cmp[i] = Ticked(AllRows().FirstOrDefault(x => Same(x, cmp[i]))) ?? cmp[i];
+            benchSig = null; ShowBench();
+        }
+        // A row as Compare takes it: with the ticked runs of its build alone.
+        BoardRow Ticked(BoardRow row)
+        {
+            if (row == null || !ticks.TryGetValue(row.Mode + row.Line, out var on)) return row;
+            var runs = (this.runs ?? new List<Row>()).Where(r => on.Contains(r.Label)).GroupBy(r => r.Label).Select(g => g.Last()).ToList(); if (runs.Count == 0) return row;
+            var fps = runs.Select(r => r.Fps).ToList(); var lows = runs.Where(r => r.Low != null).Select(r => r.Low.Value).ToList(); var methods = runs.Select(r => r.Method).Distinct().ToList();
+            return new BoardRow
+            {
+                Key = row.Key, Mode = row.Mode, Build = row.Build, Tools = row.Tools, Spin = row.Spin, Size = row.Size, Upscaler = row.Upscaler, Rank = row.Rank, Older = row.Older, Name = row.Name, Note = row.Note, Archived = row.Archived, Tip = row.Tip,
+                Labels = string.Join("|", runs.Select(r => r.Label)), Picture = string.Join("|", runs.Select(r => r.Label).Where(Data.Index().ContainsKey).Reverse()), Runs = runs.Count, Method = methods.Count == 1 ? methods[0] : "mixed timers",
+                Med = Data.OfRuns(fps), Fps = U.F(Data.OfRuns(fps), "0.0"), Low = lows.Count > 0 ? U.F(Data.OfRuns(lows), "0.0") : "-", Samples = fps.ToArray(), Noise = Data.Sd(fps) ?? typicalNoise, NoiseKnown = Data.Sd(fps) != null
+            };
         }
 
         List<RunFrames> TestFrames(BoardRow row) => row == null ? new List<RunFrames>() : row.Labels.Split('|').Where(l => l != "" && !l.EndsWith("-warm")).Select(Data.FramesOf).Where(f => f != null).ToList();

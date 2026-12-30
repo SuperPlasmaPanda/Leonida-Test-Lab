@@ -68,14 +68,17 @@ namespace Ltl
                 Is(ShotCrop.Shown(new Painted((x, y) => Grey(y >= 30 + 192 && y < 30 + 192 + 1152 ? 90 : 0)), window, wide), new System.Drawing.Rectangle(8, 222, 2048, 1152));
                 Is(ShotCrop.Shown(new Painted((x, y) => Grey(0)), window, new System.Drawing.Size(1600, 1200)), window);
             });
-            step("pictures of the parts: moved into the run's folder, the newest run's are shown, the oldest go when there are too many", () =>
+            step("pictures of the parts: copied into the run's folder and only then taken away, a second report keeps them, the newest run's are shown, the oldest go when there are too many", () =>
             {
                 var id = "selftest-parts-" + Guid.NewGuid().ToString("N").Substring(0, 8); string a = id + "-r1", b = id + "-r2", c = id + "-r3"; string Folder(string l) => Path.Combine(Lab.Export, Report.BuildName(l), Report.RunName(l));
                 try
                 {
                     foreach (var l in new[] { a, b, c }) Directory.CreateDirectory(Folder(l));
                     foreach (var l in new[] { a, b }) foreach (var p in new[] { "2-night", "1-downtown" }) File.WriteAllText(Lab.R($"{l}-part-{p}.png"), l);
-                    PartPictures.Move(a, Folder(a)); PartPictures.Move(b, Folder(b)); PartPictures.Move(c, Folder(c));
+                    string failed = Path.Combine(Folder(a), "failed"), second = Path.Combine(Folder(a), "second"); Directory.CreateDirectory(failed); Directory.CreateDirectory(second);
+                    PartPictures.Copy(a, failed, Folder(a)); Directory.Delete(failed, true); Is(File.Exists(Lab.R(a + "-part-1-downtown.png")), true);   // (a report that was not finished)
+                    foreach (var l in new[] { a, b, c }) { PartPictures.Copy(l, Folder(l), Folder(l) + "-none"); PartPictures.Copied(l, Folder(l)); }
+                    PartPictures.Copy(a, second, Folder(a)); Is(Directory.GetFiles(second).Length, 2); Directory.Delete(second, true);
                     var of = PartPictures.Of($"{a}|{b}|{c}"); Is(string.Join(" ", of.Select(p => p.Name)), "City Night"); Is(File.ReadAllText(of[0].File), b); Is(PartPictures.Of(c).Count, 0); Is(File.Exists(Lab.R(a + "-part-1-downtown.png")), false);
                     File.WriteAllText(Lab.R(c + "-part-1-downtown.png.bmp"), ""); PartPictures.Forget(b, Folder(b)); Is(File.Exists(Lab.R(c + "-part-1-downtown.png.bmp")), false); Is(PartPictures.Of(b).Count, 0); Is(PartPictures.Of(a).Count, 2);
                     var day = new DateTime(2026, 12, 28); Is(string.Join(" ", PartPictures.TooMany(new[] { ("old", 5L, day), ("new", 5L, day.AddDays(2)), ("mid", 5L, day.AddDays(1)) }, 10)), "old");

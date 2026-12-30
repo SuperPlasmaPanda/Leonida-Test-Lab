@@ -13,6 +13,7 @@ namespace Ltl
     public class BoardRow : Setup
     {
         public SpinKind Spin { get; set; }   // (how long its deck spins were timed, and whether they were locked: LockedTest.cs)
+        public string Size { get; set; } public string Upscaler { get; set; }   // (the picture of its runs, where known: BoardFacts.Picture)
         public bool Older { get; set; }   // (of the older version of the test, on a board that has locked results: it has no place among those)
         public int Rank { get; set; } public string Tip { get; set; }
         public string Picture { get; set; }   // (its runs that have pictures, newest first, joined by |)

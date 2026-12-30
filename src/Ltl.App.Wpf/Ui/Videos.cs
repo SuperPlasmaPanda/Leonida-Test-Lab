@@ -42,7 +42,7 @@ namespace Ltl
                     if (!fresh)
                     {
                         if (NoVideoNow != null) continue; Directory.CreateDirectory(CardPicDir); using var video = Os.Videos.Open(v.File, StillWidth); video.Seek(v.Parts[0].From); IVideoPicture pic = null;
-                        for (var next = video.Next(); next != null && (pic == null || next.At <= v.Parts[0].From); next = video.Next()) { pic?.Dispose(); pic = next; }
+                        while (video.Next() is { } next) { if (pic != null && next.At > v.Parts[0].From) { next.Dispose(); break; } pic?.Dispose(); pic = next; }
                         if (pic == null) continue; var px = new int[video.Width * video.Height]; using (pic) pic.CopyTo(px); Paint.SavePng(Paint.Of(px, video.Width), kept);
                     }
                     now[v.File] = Paint.Picture(kept);

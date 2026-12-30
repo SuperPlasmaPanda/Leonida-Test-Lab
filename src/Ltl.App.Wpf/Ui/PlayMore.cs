@@ -14,7 +14,7 @@ using System.Windows.Media;
 
 namespace Ltl
 {
-    public class PlaySession { public string Build, System; public DateTime Start; public int Secs, Code; public string End; public bool Ok => PlayRecord.NormalEnd(Code); }
+    public class PlaySession { public string Build, System; public DateTime Start; public int Secs, Code; public string End; string Os => System == "linux" ? "Linux" : "Windows"; public bool Ok => PlayRecord.NoCrash(Code, End, Os); public bool NotStarted => Ok && !PlayRecord.NormalEnd(Code, Os); }
 
     public partial class MainUi
     {
@@ -126,9 +126,10 @@ namespace Ltl
                     var last = mine[0];
                     playMeta.Inlines.Add(new Run($"Last played {Ago(last.Start)}  ·  {Dur(mine.Sum(s => s.Secs))} in all  ·  "));
                     if (!last.Ok) playMeta.Inlines.Add(new Run($"crashed after {last.Secs / 60}:{last.Secs % 60:00} last time") { Foreground = Brush(BadC), FontWeight = FontWeights.SemiBold });
-                    else { int run = mine.TakeWhile(s => s.Ok).Count(); playMeta.Inlines.Add(new Run(run == 1 ? "closed normally last time" : $"stable, {run} sessions") { Foreground = Brush(GoodC) }); }
+                    else if (last.NotStarted) playMeta.Inlines.Add(new Run("the build called off its own start last time") { Foreground = Brush(WarnC) });
+                    else { int run = mine.TakeWhile(s => s.Ok && !s.NotStarted).Count(); playMeta.Inlines.Add(new Run(run == 1 ? "closed normally last time" : $"stable, {run} sessions") { Foreground = Brush(GoodC) }); }
                     if (PlayRecord.CrashRate(mine.Count(s => !s.Ok), mine.Sum(s => (long)s.Secs)) is string rate) playMeta.Inlines.Add(new Run("  ·  " + rate));
-                    playMeta.ToolTip = "Sessions started with Play:\n" + string.Join("\n", mine.Take(8).Select(s => $"{s.Start:d MMM HH:mm}   {(s.System == "linux" ? "Linux" : "Windows")}   {Dur(s.Secs)}   {(s.Ok ? "closed normally" : s.End)}"));
+                    playMeta.ToolTip = "Sessions started with Play:\n" + string.Join("\n", mine.Take(8).Select(s => $"{s.Start:d MMM HH:mm}   {(s.System == "linux" ? "Linux" : "Windows")}   {Dur(s.Secs)}   {(s.Ok && !s.NotStarted ? "closed normally" : s.End)}"));
                 }
                 // the check before Play (never blocks it)
                 var warn = PreLaunch(k); playWarn.Text = warn.Count == 0 ? "" : "⚠ " + string.Join("  ·  ", warn.Select(w => w.Item1));
@@ -307,7 +308,10 @@ namespace Ltl
                 if (!string.IsNullOrEmpty(drive)) { var di = new DriveInfo(drive); if (di.IsReady && di.AvailableFreeSpace < 5L << 30) w.Add(Tuple.Create($"{Bytes(di.AvailableFreeSpace)} free on {drive.TrimEnd('\\')}", $"Low disk space on {drive}: shader caches and saves need room")); }
                 var heavy = Process.GetProcesses().Where(p => { try { return p.Id != Process.GetCurrentProcess().Id && p.WorkingSet64 > 1.5 * (1L << 30) && !Engine.ProcNames.Contains(p.ProcessName); } catch { return false; } }).Select(p => p.ProcessName).Distinct().Take(3).ToList();
                 if (heavy.Count > 0) w.Add(Tuple.Create("heavy programs open", "Using more than 1.5 GB of RAM each: " + string.Join(", ", heavy)));
-                var nvf = k != null ? (Lab.Get("NvFix:" + k.Name, "") ?? "").Split('|')[0] : ""; if (nvf != "" && CurrentDriver() != null && nvf != CurrentDriver()) w.Add(Tuple.Create("re-apply NVIDIA fix", $"The NVIDIA crash fix was applied on driver {nvf}; the driver is {CurrentDriver()} now and may have reset it (Helpers menu)"));
+                if (k != null && Runtimes.LacksDirectX(k.Exe)) w.Add(Tuple.Create("its DirectX file is missing", $"{Runtimes.DirectXFile} is not beside this build's program. Some builds run without it, others close at the start. The build's own launcher or its whole download brings it"));
+                var heap = k != null ? Os.Cards.ShaderHeap(k.Exe) : null;
+                if (heap?.StartsWith("missing") == true) w.Add(Tuple.Create("NVIDIA shader memory not raised", "This build asks NVIDIA's driver for more shader memory than it has now, and may crash without it. To set it: Helpers, \"Fix NVIDIA crash (shader heap)\". A driver update can take it back"));
+                var nvf = k != null && heap == null ? (Lab.Get("NvFix:" + k.Name, "") ?? "").Split('|')[0] : ""; if (nvf != "" && CurrentDriver() != null && nvf != CurrentDriver()) w.Add(Tuple.Create("re-apply NVIDIA fix", $"The NVIDIA crash fix was applied on driver {nvf}; the driver is {CurrentDriver()} now and may have reset it (Helpers menu)"));
                 var drv = CurrentDriver(); var last = LastTestedDriver(ran);
                 if (drv != null && !string.IsNullOrEmpty(driverWin) && last != null && driverWin != last)
                     w.Add(Tuple.Create("driver changed", $"The graphics driver is {drv} now; the newest test used {(driverMaker == "nvidia" ? NvVersion(last) ?? last : last)}. Results may differ"));
@@ -356,6 +360,10 @@ namespace Ltl
         }
         // (--play from a shortcut: the window plays it once it is up; a second start hands it over through a file)
         internal static string PlayArg; string pendingPlay;
+        // One Test Lab is open at a time, whatever folder it is in; beside that, the open one holds its folder's own name. A request
+        // written in another folder than the open one's would lie there and start its game some other day.
+        internal static string FolderName { get { using (var sha = System.Security.Cryptography.SHA256.Create()) return "LeonidaTestLab.Folder." + Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(Os.Name == "Linux" ? Paths.Bare(Lab.Root) : Paths.Bare(Lab.Root).ToLowerInvariant())), 0, 8); } }
+        internal const string OtherOpen = "Another Leonida Test Lab is open, from another folder. Close it first, then start this one again.";
         static string PlayRequestFile => Lab.R("play-request.txt");
         internal static void RequestPlay(string build) { try { U.Write(PlayRequestFile, build); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         void PlayRequests()
@@ -364,7 +372,7 @@ namespace Ltl
             if (!ListsIn) return;   // (just started: the builds are being read)
             string b = pendingPlay;
             if (b == null && PlayArg != null) { b = PlayArg; PlayArg = null; }
-            else if (b == null && File.Exists(PlayRequestFile)) { try { b = U.Read(PlayRequestFile).Trim(); Runner.PlayAsked = b; File.Delete(PlayRequestFile); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+            else if (b == null && File.Exists(PlayRequestFile)) { try { b = U.Read(PlayRequestFile).Trim(); Runner.PlayAsked = b == "" ? null : b; File.Delete(PlayRequestFile); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             if (string.IsNullOrEmpty(b)) return;
             if (FindBuild(b) == null) { pendingPlay = Runner.PlayAsked = null; Toast("Shortcut: build not found", b, BadC, null); return; }
             if (pendingPlay == null) { if (!playMode) E<RadioButton>("ModePlay").IsChecked = true; playPick = b; playPicked = true; ShowBest(); }

@@ -29,13 +29,14 @@ namespace Ltl
         // whether what has it is on another screen.
         public struct Sight { public IntPtr Window; public bool Minimized, HasKeyboard, OtherScreen; public double X, Y, Width, Height; }
 
-        readonly Window w; readonly int pid; readonly Action pressed; bool keyOn; FrameworkElement body;
-        public OverGame(Window w, int pid, Action pressed)
+        readonly Window w; readonly int pid; readonly Action pressed; readonly string fixedKey; volatile bool keyOn; IntPtr hwnd; FrameworkElement body;
+        // fixedKey: the key that calls pressed; null: the overlay's own, from Settings.
+        public OverGame(Window w, int pid, Action pressed, string fixedKey = null)
         {
-            this.w = w; this.pid = pid; this.pressed = pressed;
+            this.w = w; this.pid = pid; this.pressed = pressed; this.fixedKey = fixedKey;
             w.SourceInitialized += (s, e) =>
             {
-                var h = Handle; Behind.Overlay = h; Raise();   // (made while the Lab's windows stay behind, it starts at the very back)
+                var h = Handle; hwnd = h; Behind.Overlay = h; Raise();   // (made while the Lab's windows stay behind, it starts at the very back)
                 SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE);
                 HwndSource.FromHwnd(h).AddHook((IntPtr hw, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
                 {
@@ -58,12 +59,13 @@ namespace Ltl
             at.X = p.X; at.Y = p.Y; at.Width = r.R - r.L; at.Height = r.B - r.T; return at;
         }
         bool keyTold;
-        // The overlay's key, taken from every program while on.
+        public bool KeyWorks => keyOn;
+        // The key, taken from every program while on.
         public void Key(bool on)
         {
             if (on == keyOn) return;
             if (keyOn) { UnregisterHotKey(Handle, HotId); keyOn = false; }
-            else if (OverlayKey.Parse(OverlayKey.InUse(), out var mods, out var vk)) { keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk); if (!keyOn && !keyTold) { keyTold = true; Runner.Event("overlay: its key (" + OverlayKey.InUse() + ") does nothing in the game: another program has it. Settings, Overlay key, takes another"); } }
+            else if (OverlayKey.Parse(fixedKey ?? OverlayKey.InUse(), out var mods, out var vk)) { keyOn = RegisterHotKey(Handle, HotId, mods | 0x4000, vk); if (!keyOn && !keyTold) { keyTold = true; Runner.Event(fixedKey != null ? $"{fixedKey} does not stop the test: another program has that key" : "overlay: its key (" + OverlayKey.InUse() + ") does nothing in the game: another program has it. Settings, Overlay key, takes another"); } }
         }
         // The overlay's panel, and how high it may be: a higher one is shrunk.
         public UIElement Body(FrameworkElement panel) => body = panel;
@@ -74,6 +76,6 @@ namespace Ltl
             body.LayoutTransform = f < 1 ? new ScaleTransform(f, f) : Transform.Identity;
         }
         public void Raise() => SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // (topmost; no move, size or focus)
-        public void Dispose() { if (keyOn) UnregisterHotKey(Handle, HotId); keyOn = false; }
+        public void Dispose() { var h = hwnd != IntPtr.Zero ? hwnd : Handle; if (keyOn && h != IntPtr.Zero) UnregisterHotKey(h, HotId); keyOn = false; if (hwnd != IntPtr.Zero && Behind.Overlay == hwnd) Behind.Overlay = IntPtr.Zero; }
     }
 }

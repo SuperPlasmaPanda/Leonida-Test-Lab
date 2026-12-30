@@ -90,6 +90,14 @@ namespace Ltl
         // Every name the picks can go by in this build: what "each build's own" takes back.
         public static List<string> Keys(Setting s, Build b) => new[] { Key(s, b), s.Id == "rr" ? RrIn(b) : null }.Where(k => k != null).ToList();
 
+        // What a test takes of a build's own Play settings: its picture (size, upscaler, scale, Ray Reconstruction, HDR), as far as had
+        // doesn't say it already. An empty value means Play passes none.
+        public static List<KeyValuePair<string, string>> FromPlay(IDictionary<string, string> play, Build b, IEnumerable<string> had)
+        {
+            var taken = new HashSet<string>(had, StringComparer.OrdinalIgnoreCase);
+            return All.Where(s => s.Tests).SelectMany(s => Keys(s, b)).Where(k => !taken.Contains(k) && play.TryGetValue(k, out var v) && v.Trim() != "").Distinct().Select(k => new KeyValuePair<string, string>(k, play[k].Trim())).ToList();
+        }
+
         // What tests start from (Settings.txt, SameForTests=resolution=2560x1440;hdr=off). Empty: each test as its build has it.
         public static Dictionary<string, string> Read(string kept) => (kept ?? "").Split(';').Select(x => x.Split(new[] { '=' }, 2)).Where(p => p.Length == 2 && p[1].Trim() != "" && All.Any(s => s.Id == p[0].Trim()))
             .GroupBy(p => p[0].Trim()).ToDictionary(g => g.Key, g => g.Last()[1].Trim());

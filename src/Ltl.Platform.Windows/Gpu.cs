@@ -307,8 +307,9 @@ namespace Ltl
             static IntPtr ctx; static readonly object gate = new object(); static long askAgain; static int pause;
             static readonly Dictionary<int, int> byBus = new Dictionary<int, int>(); static readonly Dictionary<int, int> odVersion = new Dictionary<int, int>(); static readonly Dictionary<int, bool> inside = new Dictionary<int, bool>();
             public static string Problem;   // (why AMD's library could not be used, for the run's events)
-            public static readonly Dictionary<int, string> Diag = new Dictionary<int, string>();   // (per PCI bus: Overdrive version, and what each of its two ways to ask gave)
+            static readonly Dictionary<int, string> Diag = new Dictionary<int, string>();   // (per PCI bus: Overdrive version, and what each of its two ways to ask gave)
             // What it refused for this card; null: it answers. (its sensors' values are not kept: they change every time)
+            internal static string Said(int bus) { lock (gate) return Diag.TryGetValue(bus, out var d) ? d : null; }
             internal static string Refused(int bus) { lock (gate) return Problem ?? (Diag.TryGetValue(bus, out var d) && (d.Contains("_rc=") || d.Contains("not in ADL") || d == "od=0") ? "AMD's display library: " + Regex.Replace(d, @"=\[[^\]]*\]", "=answers") : null); }
             // Ready to ask about this card. Asked again after a while when it is not: a driver that is being updated or restarted comes back.
             static bool Ready(int bus)
@@ -514,7 +515,8 @@ namespace Ltl
             internal sealed class Last { public double Time, GpuJ, CardJ, Busy, Render; public bool HasGpuJ, HasCardJ, HasBusy, HasRender; }
             static readonly Dictionary<IntPtr, Last> last = new Dictionary<IntPtr, Last>();
             public static string Problem;   // (why Intel's library could not be used, for the run's events)
-            public static readonly Dictionary<string, string> Diag = new Dictionary<string, string>();   // (per card LUID: what the library gave)
+            static readonly Dictionary<string, string> Diag = new Dictionary<string, string>();   // (per card LUID: what the library gave)
+            internal static string Said(string luid) { lock (gate) return Diag.TryGetValue(luid, out var d) ? d : null; }
 
             static bool Ready()
             {
@@ -591,7 +593,8 @@ namespace Ltl
                     if (Marshal.ReadByte(t, at) == 0) return null;
                     int type = Marshal.ReadInt32(t, at + 8);
                     if (type == TypeDouble) return BitConverter.Int64BitsToDouble(Marshal.ReadInt64(t, at + 16));
-                    if (type == TypeInt64 || type == TypeUInt64) return (double)(ulong)Marshal.ReadInt64(t, at + 16);
+                    if (type == TypeInt64) return (double)Marshal.ReadInt64(t, at + 16);
+                    if (type == TypeUInt64) return (double)(ulong)Marshal.ReadInt64(t, at + 16);
                     return null;
                 }
                 double? time = item(TimeStamp); now.Time = time ?? 0;
@@ -660,8 +663,8 @@ namespace Ltl
                     ["driver_windows"] = c.Driver, ["driver"] = c.DriverShown, ["vram_mb"] = Math.Round(c.VramMb), ["in_processor"] = c.Integrated,
                     ["now"] = new Dictionary<string, object> { ["power_w"] = r.PowerW, ["power_kind"] = r.PowerKind, ["power_share_pct"] = r.PowerShare, ["temperature_c"] = r.Temp, ["hotspot_c"] = r.Hotspot,
                         ["memory_c"] = r.MemTemp, ["core_mhz"] = r.CoreMhz, ["memory_mhz"] = r.MemMhz, ["busy_pct"] = r.Busy, ["memory_used_mb"] = r.MemUsedMb == null ? null : (object)Math.Round(r.MemUsedMb.Value), ["fan_pct"] = r.FanPct, ["fan_rpm"] = r.FanRpm, ["volts"] = r.Volts, ["throttle"] = r.Throttle },
-                    ["amd_adl"] = c.Vendor == "amd" && Adl.Diag.TryGetValue(c.Bus, out var dg) ? dg : null,
-                    ["intel_igcl"] = c.Vendor == "intel" && Igcl.Diag.TryGetValue(c.Luid, out var ig) ? ig : null,
+                    ["amd_adl"] = c.Vendor == "amd" && Adl.Said(c.Bus) is string dg ? dg : null,
+                    ["intel_igcl"] = c.Vendor == "intel" && Igcl.Said(c.Luid) is string ig ? ig : null,
                 });
             }
             if (Adl.Problem != null && Cards().Any(c => c.Vendor == "amd")) o.Add(new Dictionary<string, object> { ["note"] = Adl.Problem });

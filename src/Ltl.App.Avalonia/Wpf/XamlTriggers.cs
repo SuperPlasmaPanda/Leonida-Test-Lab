@@ -97,10 +97,10 @@ namespace Ltl
 
             void Watch(int i, One t, StyledElement e)
             {
-                if (t.Row) { e.AttachedToLogicalTree += (s, a) => Is(i, Look.RowOf((UIElement)e)); return; }
+                if (t.Row) { EventHandler<Avalonia.LogicalTree.LogicalTreeAttachmentEventArgs> placed = (s, a) => Is(i, Look.RowOf((UIElement)e)); e.AttachedToLogicalTree += placed; ends.Add(() => e.AttachedToLogicalTree -= placed); return; }
                 if (t.Data != null)
                 {
-                    var probe = Look.Probe(e); e.Bind(probe, t.Data.Make(b, e, BindingPriority.LocalValue)); Follow(i, e, () => e.GetValue(probe), probe); return;
+                    var probe = Look.Probe(e); var bound = e.Bind(probe, t.Data.Make(b, e, BindingPriority.LocalValue)); Follow(i, e, () => e.GetValue(probe), probe); ends.Add(() => { bound.Dispose(); Look.Release(e, probe); }); return;
                 }
                 switch (t.Property)
                 {

@@ -17,7 +17,7 @@ namespace Ltl
 
         // ---------------- the results ----------------
         // A run on the leaderboards or in the recent tests.
-        class Row { public string Label, Mode, Build, Why, When, Pic, Method, Board, ToolSet = ""; public double Fps; public double? Low; public SpinKind Spin; public bool Ext, OffSpot; public DateTime Started;
+        class Row { public string Label, Mode, Build, Why, When, Pic, Method, Board, ToolSet = ""; public double Fps; public double? Low; public SpinKind Spin; public bool Ext, OffSpot; public DateTime Started; public (string Size, string Upscaler) Picture;
             // The test and the settings it ran with: only runs where both are the same tell that a build got slower. Null: a run that does not say.
             public string Test; }
         // The runs as last read, the results they were read from, and that no leaderboard was made of them yet; resultsIn: the first read is over (resultsWrong: why it failed).
@@ -55,7 +55,7 @@ namespace Ltl
                 bool external = r.Result.Contains("external:");
                 bool offSpot = r.Result.Contains("deck was not recognised") || (external && !r.Result.Contains("from the deck") && Regex.IsMatch(r.Label, @"^xcl|-(warm|auto)$"));
                 rows.Add(new Row { Label = r.Label, Started = r.Started, Board = boardName, ToolSet = r.Tools, Fps = r.Fps, Low = r.Low, Spin = r.Spin, Test = TestOf(r, boardName),
-                    Method = r.Method, Mode = r.Mode, Build = r.Build, Why = r.Why, When = r.When, Ext = external, OffSpot = offSpot,
+                    Method = r.Method, Mode = r.Mode, Build = r.Build, Picture = r.Picture, Why = r.Why, When = r.When, Ext = external, OffSpot = offSpot,
                     Pic = vis.TryGetValue(r.Label, out var pv) ? pv : null });
             }
             rows = InOrder(rows);
@@ -80,11 +80,11 @@ namespace Ltl
             return (rows, repeats, $"{took.ElapsedMilliseconds} ms, {rows.Count} runs, {kept.Opened} files opened, {kept.Unchanged} unchanged since the last time");
         }
 
-        // The runs in the order they were made: one copied in later (from Linux) stands last in the list of results. One that does not say when stays behind the one before it.
+        // The runs in the order they were made: one copied in later (from Linux) stands last in the list of results. One that does not say which day ("14:05" alone would be read as today) stays behind the one before it.
         static List<Row> InOrder(IEnumerable<Row> rows)
         {
             var at = DateTime.MinValue;
-            return rows.Select(r => (Run: r, At: at = r.Started != DateTime.MinValue ? r.Started : DateTime.TryParse(r.When, U.Inv, System.Globalization.DateTimeStyles.None, out var when) ? when : at)).OrderBy(r => r.At).Select(r => r.Run).ToList();
+            return rows.Select(r => (Run: r, At: at = r.Started != DateTime.MinValue ? r.Started : Regex.IsMatch(r.When ?? "", @"\d{4}") && DateTime.TryParse(r.When, U.Inv, System.Globalization.DateTimeStyles.None, out var when) ? when : at)).OrderBy(r => r.At).Select(r => r.Run).ToList();
         }
         static string TestOf(SavedResult r, string board)
         {
@@ -118,28 +118,34 @@ namespace Ltl
             else if (gone || (chosenSet == NoBenchmark && boardable.Any(r => IsBenchmarkBoard(r.Board)))) win.Dispatcher.BeginInvoke(new Action(() => ShowKind(IsBenchmarkBoard(chosenSet) || NewestSeparate == null)));
             // (a deck spin leaderboard without a run, while another one has some)
             else if (!IsFlightBoard(chosenSet) && !HasRuns(chosenSet) && boardable.Count > 0) win.Dispatcher.BeginInvoke(new Action(() => { if (BoardSet == chosenSet) ShowKind(NewestSeparate == null); }));
+            // (a build shows its results of one length and version of the test and of one picture, for each system: the newest version's, and of that its
+            //  newest test's. The others stand under its runs, not counted in its number. What a run doesn't say of its picture is taken to be as in the newest that does)
+            var archived = Data.Archived(); var kinds = boardable.Where(r => OnBoard(r.Board, chosenSet) && !archived.Contains(r.Mode + "|" + Data.GroupKey(r.Label))).GroupBy(r => (r.Mode, r.Build, Linux: RunTools.OnLinux(r.ToolSet))).ToDictionary(g => g.Key, g =>
+            {
+                var spin = g.GroupBy(r => r.Spin.Age).MinBy(a => a.Key).Last().Spin; var like = g.Where(r => r.Spin == spin).ToList();
+                return (Spin: spin, Size: like.LastOrDefault(r => r.Picture.Size != null)?.Picture.Size, Upscaler: like.LastOrDefault(r => r.Picture.Upscaler != null)?.Picture.Upscaler);
+            });
+            (string Size, string Upscaler) pictureOf(Row r) => kinds.TryGetValue((r.Mode, r.Build, RunTools.OnLinux(r.ToolSet)), out var k) ? (r.Picture.Size ?? k.Size, r.Picture.Upscaler ?? k.Upscaler) : r.Picture;
             var board = boardable.Where(r => OnBoard(r.Board, chosenSet))
-                .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label) + "|" + r.Spin + "|" + RunTools.OnLinux(r.ToolSet) + "|" + r.Build)   // (runs of one name can be of two builds: another program, path tracing)
+                .GroupBy(r => r.Mode + "|" + Data.GroupKey(r.Label) + "|" + r.Spin + "|" + pictureOf(r) + "|" + RunTools.OnLinux(r.ToolSet) + "|" + r.Build)   // (runs of one name can be of two builds: another program, path tracing)
                 .Select(g =>
                 {
                     var lows = g.Where(x => x.Low != null).Select(x => x.Low.Value).ToList(); var methods = g.Select(x => x.Method).Distinct().ToList(); var first = g.First();
-                    return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? Data.OfRuns(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, first.ToolSet, first.Spin, Key = Data.GroupKey(first.Label), first.Build, Med = Data.OfRuns(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Test = g.Select(x => x.Test).Distinct().Count() == 1 ? first.Test : null, Labels = g.Select(x => x.Label).ToList() };
+                    return new { Why = g.Select(x => x.Why ?? "").LastOrDefault(x => x != "") ?? "", Low = lows.Count > 0 ? Data.OfRuns(lows) : (double?)null, Method = methods.Count == 1 ? methods[0] : "mixed timers", first.Mode, first.ToolSet, first.Spin, Picture = pictureOf(first), Key = Data.GroupKey(first.Label), first.Build, Med = Data.OfRuns(g.Select(x => x.Fps)), Sd = Data.Sd(g.Select(x => x.Fps)), Fpss = g.Select(x => x.Fps).ToList(), N = g.Count(), first.Ext, Test = g.Select(x => x.Test).Distinct().Count() == 1 ? first.Test : null, Labels = g.Select(x => x.Label).ToList() };
                 }).ToList();
             Mark("  board groups");
             // Noise: how much a setup's own runs differ; the usual of all setups stands in for one with a single run.
-            var notes = Data.Notes(); var arch = Data.Archived();
+            var notes = Data.Notes(); var arch = archived;
             var sds = board.Where(b => b.Sd != null).Select(b => b.Sd.Value).ToList(); typicalNoise = sds.Count >= 3 ? Math.Max(0.2, U.Median(sds)) : 0.5;
             Func<string, string, string> noteOf = (m0, k0) => notes.TryGetValue(m0 + "|" + k0, out var nn) ? nn : "";
             foreach (var m in new[] { "S", "X" })
             {
-                // (a build shows its results of one length and version of the test, for each system: the newest version's, and of that its newest test's. The others stand under its runs, not counted in its number)
-                var kinds = boardable.Where(r => OnBoard(r.Board, chosenSet) && r.Mode == m && !arch.Contains(m + "|" + Data.GroupKey(r.Label))).GroupBy(r => (r.Build, Linux: RunTools.OnLinux(r.ToolSet))).ToDictionary(g => g.Key, g => g.GroupBy(r => r.Spin.Age).MinBy(a => a.Key).Last().Spin);
-                bool Aside(string build, SpinKind kind, string tools) => kinds.TryGetValue((build, RunTools.OnLinux(tools)), out var now) && now != kind;
-                otherLength[m] = board.Where(b => b.Mode == m && Aside(b.Build, b.Spin, b.ToolSet)).Select(b => new BoardRow { Key = b.Key, Mode = m, Build = b.Build, Tools = b.ToolSet, Spin = b.Spin, Labels = string.Join("|", b.Labels) }).ToList();
-                var every = board.Where(b => b.Mode == m && !Aside(b.Build, b.Spin, b.ToolSet)).OrderBy(b => b.Spin.Age).ThenByDescending(b => b.Med).ToList();
+                bool Aside(string build, SpinKind kind, (string Size, string Upscaler) picture, string tools) => kinds.TryGetValue((m, build, RunTools.OnLinux(tools)), out var now) && now != (kind, picture.Size, picture.Upscaler);
+                otherLength[m] = board.Where(b => b.Mode == m && Aside(b.Build, b.Spin, b.Picture, b.ToolSet)).Select(b => new BoardRow { Key = b.Key, Mode = m, Build = b.Build, Tools = b.ToolSet, Spin = b.Spin, Size = b.Picture.Size, Upscaler = b.Picture.Upscaler, Labels = string.Join("|", b.Labels) }).ToList();
+                var every = board.Where(b => b.Mode == m && !Aside(b.Build, b.Spin, b.Picture, b.ToolSet)).OrderBy(b => b.Spin.Age).ThenByDescending(b => b.Med).ToList();
                 boardEvery[m] = every.Select(b => Tuple.Create(b.Build, b.Med, b.Test)).ToList();
                 // (only the newest version of each build is shown, unless the switch above the leaderboard asks for all: an older one goes with the archived, kept, not deleted)
-                var builds = every.Select(b => b.Build).Distinct().ToList(); var past = new HashSet<string>(builds.Where(b => builds.Any(o => BuildVersion.Newer(o, b))));
+                var builds = every.Select(b => b.Build).Distinct().ToList(); var past = BuildVersion.Past(builds);
                 var older = new HashSet<string>(every.Where(b => past.Contains(b.Build)).Select(b => b.Key));
                 hasOlder[m] = every.Any(b => older.Contains(b.Key) && !arch.Contains(m + "|" + b.Key));
                 var list = every.Where(b => !(arch.Contains(m + "|" + b.Key) || !OlderVersions && older.Contains(b.Key))).ToList();   // (all of them, whatever the search says: a build's average and place, its Play card and the agents' lists are made from these rows)
@@ -148,7 +154,7 @@ namespace Ltl
                     var note = noteOf(m, b.Key);
                     return new BoardRow
                     {
-                        Rank = b.Spin.Age > newest ? 0 : ++i, Older = b.Spin.Age > newest, Name = Shown(b.Key), Key = b.Key, Mode = m, Build = b.Build, Tools = b.ToolSet, Spin = b.Spin, Method = b.Method, Runs = b.N, Labels = string.Join("|", b.Labels), Note = note, Archived = arch.Contains(m + "|" + b.Key),
+                        Rank = b.Spin.Age > newest ? 0 : ++i, Older = b.Spin.Age > newest, Name = Shown(b.Key), Key = b.Key, Mode = m, Build = b.Build, Tools = b.ToolSet, Spin = b.Spin, Size = b.Picture.Size, Upscaler = b.Picture.Upscaler, Method = b.Method, Runs = b.N, Labels = string.Join("|", b.Labels), Note = note, Archived = arch.Contains(m + "|" + b.Key),
                         Fps = U.F(b.Med, "0.0"), Med = b.Med, Low = b.Low != null ? U.F(b.Low.Value, "0.0") : "-", Samples = b.Fpss.ToArray(), Noise = b.Sd ?? typicalNoise, NoiseKnown = b.Sd != null,
                         Picture = string.Join("|", b.Labels.Where(idx.ContainsKey).Reverse()),
                         Tip = $"{b.Key}\n{b.Build} · {b.N} run{(b.N != 1 ? "s" : "")}{(b.Method != "PresentMon" ? " · " + b.Method : "")}" + (b.Why != "" ? "\n" + b.Why : "") + (note != "" ? "\nNote: " + note : "") + (b.Sd != null ? $"\nIts runs differ by about ±{U.F(b.Sd.Value, "0.0")} fps" : "\nOne run: how much it varies is not known yet") + "\n\nClick: compare. Right-click: more."
@@ -162,7 +168,7 @@ namespace Ltl
             var groups = new List<List<Row>>();
             foreach (var r in rows.Skip(Math.Max(0, rows.Count - 120)))
             {
-                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && groups[groups.Count - 1][0].Board == r.Board && groups[groups.Count - 1][0].Spin == r.Spin && groups[groups.Count - 1][0].Build == r.Build && RunTools.OnLinux(groups[groups.Count - 1][0].ToolSet) == RunTools.OnLinux(r.ToolSet) && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
+                if (groups.Count > 0 && groups[groups.Count - 1][0].Mode == r.Mode && groups[groups.Count - 1][0].Board == r.Board && groups[groups.Count - 1][0].Spin == r.Spin && groups[groups.Count - 1][0].Picture == r.Picture && groups[groups.Count - 1][0].Build == r.Build && RunTools.OnLinux(groups[groups.Count - 1][0].ToolSet) == RunTools.OnLinux(r.ToolSet) && Data.GroupKey(groups[groups.Count - 1][0].Label) == Data.GroupKey(r.Label)) groups[groups.Count - 1].Add(r);
                 else groups.Add(new List<Row> { r });
             }
             recentTests = groups.Skip(Math.Max(0, groups.Count - 30)).Select(g =>
@@ -173,7 +179,7 @@ namespace Ltl
             }).Reverse().ToList();
             Mark("  recent");
             // New results: A, B and C in Compare follow their setups.
-            for (int ci = 0; ci < 2; ci++) if (cmp[ci] != null) cmp[ci] = AllRows().FirstOrDefault(x => Same(x, cmp[ci])) ?? cmp[ci];
+            for (int ci = 0; ci < 2; ci++) if (cmp[ci] != null) cmp[ci] = Ticked(AllRows().FirstOrDefault(x => Same(x, cmp[ci]))) ?? cmp[ci];
             if (cmpC != null) { var nc = AllRows().FirstOrDefault(x => Same(x, cmpC)); if (nc != null && !ReferenceEquals(nc, cmpC)) { cmpC = nc; benchSig = null; } }
             measured = rows.Count;
         }

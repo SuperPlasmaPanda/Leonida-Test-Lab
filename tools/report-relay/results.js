@@ -106,7 +106,7 @@ export function checkParts(r) {
   }
   // (each number is kept to a tenth, so the average of the parts can be a tenth off)
   for (const k of ["fps_median", "low_1"]) if (Math.abs(out.reduce((a, p) => a + p[k], 0) / out.length - r[k]) > 0.11) return k + " isn't the average of the parts";
-  if (r.low_01 != null && (out.some(p => p.low_01 == null) || Math.abs(out.reduce((a, p) => a + p.low_01, 0) / out.length - r.low_01) > 0.11)) return "low_01 isn't the average of the parts";
+  if (r.low_01 != null && out.every(p => framesOf(p.frame_hist) >= LOW01_FRAMES) && (out.some(p => p.low_01 == null) || Math.abs(out.reduce((a, p) => a + p.low_01, 0) / out.length - r.low_01) > 0.11)) return "low_01 isn't the average of the parts";
   if (Math.abs(out.reduce((a, p) => a + p.seconds, 0) - r.seconds) > 1 + out.length * 0.1) return "seconds aren't those of the parts";
   return out;
 }
@@ -235,6 +235,7 @@ export function pcRows(rows) {
 
 // Hidden PCs (hidden: short pc codes the owner hid) leave the board; a new outlier waits: a PC much faster (over 35%) than the
 // other PCs with the same card, build and picture setting, with no other PC near it (within 10%), is "unconfirmed" until one is.
+// PCs with another processor say what is usual only where their card was the limit: a faster processor explains the rest.
 // The website and the Lab show unconfirmed rows apart and never count them.
 export const OUTLIER = 1.35;
 // What a client is sent of the board: a Lab before 3.0, and any client that does not ask for every system, knows no Linux
@@ -249,9 +250,9 @@ export function vet(rows, hidden = []) {
   const by = new Map(); for (const r of shown) { const k = peerKey(r); (by.get(k) || by.set(k, []).get(k)).push(r); }
   for (const like of by.values()) { const least = Math.min(...like.map(x => x.fps_median)); for (const r of like) {
     if (!(r.fps_median > least * OUTLIER)) { r.unconfirmed = false; continue; }   // (the middle of the others is no lower than the lowest: no need to look)
-    const others = like.filter(x => x.pc !== r.pc);
-    const mid = median(others.map(x => x.fps_median));
-    r.unconfirmed = others.length > 0 && r.fps_median > mid * OUTLIER && !others.some(x => Math.abs(x.fps_median - r.fps_median) <= r.fps_median * 0.1);
+    const others = like.filter(x => x.pc !== r.pc), usual = others.filter(x => x.cpu === r.cpu || ["GPU", null].includes(limitedBy(x.cpu_busy_ms, x.gpu_busy_ms)));
+    const mid = median(usual.map(x => x.fps_median));
+    r.unconfirmed = usual.length > 0 && r.fps_median > mid * OUTLIER && !others.some(x => Math.abs(x.fps_median - r.fps_median) <= r.fps_median * 0.1);
   } }
   return shown;
 }

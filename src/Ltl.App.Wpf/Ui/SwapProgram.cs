@@ -66,10 +66,11 @@ namespace Ltl
         internal static void CopyParts(string from, string here = null)
         {
             here ??= AppDomain.CurrentDomain.BaseDirectory;
-            foreach (var f in new[] { "CHANGELOG.md", "README.txt", "AGENTS.md" }.Select(n => Path.Combine(from, n)).Where(File.Exists).Concat(Directory.GetFiles(from, "*LICENSE.txt"))) File.Copy(f, Path.Combine(here, Path.GetFileName(f)), true);
-            var fonts = Path.Combine(from, "font-licenses"); if (Directory.Exists(fonts)) U.CopyDir(fonts, Path.Combine(here, "font-licenses"));
-            var app = Path.Combine(from, "Data", "App"); if (Directory.Exists(app)) U.CopyDir(app, Path.Combine(here, "Data", "App"));
+            foreach (var name in PartsOf(from)) { var to = Path.Combine(here, name); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(Path.Combine(from, name), to, true); }
         }
+        // Those files, by their place in the folder (KeepParts keeps the old ones of the same).
+        static List<string> PartsOf(string from) => new[] { "CHANGELOG.md", "README.txt", "AGENTS.md" }.Select(n => Path.Combine(from, n)).Where(File.Exists).Concat(Directory.GetFiles(from, "*LICENSE.txt"))
+            .Concat(new[] { "font-licenses", Path.Combine("Data", "App") }.Select(d => Path.Combine(from, d)).Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*", SearchOption.AllDirectories))).Select(f => Path.GetRelativePath(from, f)).ToList();
         // At the start: the download an update came from (about 150 MB) is deleted. When this version came from it, its parts are
         // copied once more first: an update cut off after the program was swapped (a power cut) left the version before's.
         // (never in a preview: a download with its number is the finished version, not yet put in place)

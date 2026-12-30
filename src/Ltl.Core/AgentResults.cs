@@ -85,10 +85,14 @@ namespace Ltl
                 return flights.GroupBy(x => new { x.Board, x.Row.Console }).Select(g => new D
                 {
                     ["board"] = g.Key.Board, ["console"] = g.Key.Console,
-                    ["setups"] = g.Select(x => x.Row).GroupBy(r => new { r.Build, r.Setup }).Select(s => new D
+                    ["setups"] = g.Select(x => x.Row).GroupBy(r => new { r.Build, r.Setup }).Select(s =>
                     {
-                        ["build"] = s.Key.Build, ["setup"] = s.Key.Setup, ["median_fps"] = Data.OfRuns(s.Select(r => r.Fps)),
-                        ["low"] = Data.OfRuns(s.Select(r => r.Low.Value)), ["runs"] = s.Count(), ["labels"] = s.Select(r => r.Label).ToArray()
+                        var lo = s.Where(r => r.Low != null).Select(r => r.Low.Value).ToList();
+                        return new D
+                        {
+                            ["build"] = s.Key.Build, ["setup"] = s.Key.Setup, ["median_fps"] = Data.OfRuns(s.Select(r => r.Fps)),
+                            ["low"] = lo.Count > 0 ? (object)Data.OfRuns(lo) : null, ["runs"] = s.Count(), ["labels"] = s.Select(r => r.Label).ToArray()
+                        };
                     }).OrderByDescending(s => (double)s["median_fps"]).ToArray()
                 }).ToArray();
             });
@@ -106,10 +110,10 @@ namespace Ltl
                 foreach (var m in new[] { "series-x", "series-s" })
                 {
                     if (c != "all" && c != m) continue;
-                    o[m] = rows.Where(r => r.Console == m).GroupBy(r => r.ToolSet + "|" + r.Setup + "|" + r.Spin).Select(g =>
+                    o[m] = rows.Where(r => r.Console == m).GroupBy(r => r.ToolSet + "|" + r.Setup + "|" + r.Spin + "|" + r.Picture).Select(g =>
                     {
                         var lo = g.Where(r => r.Low != null).Select(r => r.Low.Value).ToList();
-                        return new D { ["setup"] = g.First().Setup, ["test"] = "deck spin", ["tool_set"] = RunTools.Shown(g.First().ToolSet), ["build"] = g.First().Build, ["median_fps"] = Math.Round(Data.OfRuns(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
+                        return new D { ["setup"] = g.First().Setup, ["test"] = "deck spin", ["tool_set"] = RunTools.Shown(g.First().ToolSet), ["build"] = g.First().Build, ["picture_size"] = g.First().Picture.Size, ["upscaler"] = g.First().Picture.Upscaler, ["median_fps"] = Math.Round(Data.OfRuns(g.Select(r => r.Fps)), 2), ["best_fps"] = g.Max(r => r.Fps),
                             ["median_1pct_low"] = lo.Count > 0 ? (object)Math.Round(Data.OfRuns(lo), 2) : null, ["runs"] = g.Count(), ["timed_seconds"] = g.First().Spin.Seconds, ["locked"] = g.First().Spin.Locked, ["motion_blur_off"] = !g.First().Spin.MayBlur, ["labels"] = g.Select(r => r.Label).ToList(), ["timed_by"] = g.First().TimedBy,
                             ["noise_fps"] = Data.Sd(g.Select(r => r.Fps)) is double sd ? (object)Math.Round(sd, 2) : null, ["note"] = notes.TryGetValue((m == "series-s" ? "S|" : "X|") + g.First().Setup, out var nt) ? nt : null, ["archived"] = arch.Contains((m == "series-s" ? "S|" : "X|") + g.First().Setup) };
                     }).Where(d => (all || !(bool)d["archived"]) && (find == null || ((string)d["setup"] + " " + d["build"] + " " + d["note"]).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).OrderByDescending(d => (bool)d["locked"]).ThenByDescending(d => (bool)d["motion_blur_off"]).ThenByDescending(d => (double)d["median_fps"]).Take(lim).ToList();
@@ -149,20 +153,22 @@ namespace Ltl
             Add("compare", "Two setups (or two runs) side by side: every number of each (fps, lows, frame times, stutters, CPU and GPU busy, PC activity), the difference in %, which is better, and the settings that differ. Names as on the leaderboard, or run names.", new[] { "a:string:First setup or run", "b:string:Second setup or run" }, new[] { "a", "b" }, a =>
             {
                 var left = RowOf(S(a, "a")); var right = RowOf(S(a, "b"));
-                string sa = left == null ? null : CompareExport.Spec(S(a, "a"), left.Mode, left.Labels);
-                string sb = right == null ? null : CompareExport.Spec(S(a, "b"), right.Mode, right.Labels);
+                // (the numbers, the settings and the verdict are all of the same runs: those of their newest fair A/B test, where there is one)
+                Setup one = left, two = right; bool fair = left != null && right != null && Setups.Judged(ref one, ref two);
+                string sa = left == null ? null : CompareExport.Spec(S(a, "a"), left.Mode, one.Labels);
+                string sb = right == null ? null : CompareExport.Spec(S(a, "b"), right.Mode, two.Labels);
                 if (sa == null || sb == null) return $"Not found: {string.Join(", ", new[] { sa == null ? S(a, "a") : null, sb == null ? S(a, "b") : null }.Where(x => x != null))} (use leaderboard or list_runs for names).";
-                var mismatch = Setups.ComparisonMismatch(left, right);
+                var mismatch = Setups.ComparisonMismatch(one, two);
                 var x = CompareExport.Load(sa); var y = CompareExport.Load(sb);
                 var nums = CompareExport.Rows.Select(d => CompareExport.Row(x, y, d, mismatch == null)).Where(r => r != null).Select(r => (object)new D { ["number"] = r[0], ["a"] = r[1], ["b"] = r[2], ["b_vs_a"] = r[3], ["better"] = r[4] }).ToList();
                 var keys = x.Settings.Keys.Concat(y.Settings.Keys).Distinct().OrderBy(k => k);
                 Func<Dictionary<string, string>, string, string> g = (d, k) => d.TryGetValue(k, out var v) ? v : null;
                 return new D { ["a"] = S(a, "a"), ["b"] = S(a, "b"), ["a_runs"] = x.Runs.Select(r => r.Label).ToList(), ["b_runs"] = y.Runs.Select(r => r.Label).ToList(), ["numbers"] = nums,
                     ["settings_that_differ"] = keys.Where(k => g(x.Settings, k) != g(y.Settings, k)).Select(k => (object)new D { ["setting"] = k, ["a"] = g(x.Settings, k), ["b"] = g(y.Settings, k) }).ToList(),
-                    ["settings_that_differ_in_the_game"] = HeldSettings.Between(left.Labels, right.Labels, out var unread).Select(o => (object)new D { ["setting"] = o.Name, ["a"] = o.A, ["b"] = o.B }).ToList(), ["game_settings_not_read"] = unread,
+                    ["settings_that_differ_in_the_game"] = HeldSettings.Between(one.Labels, two.Labels, out var unread).Select(o => (object)new D { ["setting"] = o.Name, ["a"] = o.A, ["b"] = o.B }).ToList(), ["game_settings_not_read"] = unread,
                     ["verdict"] = Setups.VerdictOf(left, right, out var realGap),
                     ["tool_sets"] = new D { ["a"] = RunTools.Shown(left.Tools), ["b"] = RunTools.Shown(right.Tools) },
-                    ["like_for_like"] = mismatch == null,
+                    ["like_for_like"] = mismatch == null, ["only_the_fair_ab_runs"] = fair,
                     ["note"] = "Confidence uses the mean of repeated run medians. Allow at least three independent runs per setup. Use fair_ab_test to alternate runs." };
             });
 
@@ -177,7 +183,11 @@ namespace Ltl
                     {
                         var j = Json.Parse(U.Read(Path.Combine(rd, "analysis.json"))); object pick = j;
                         if (cat != null) pick = Json.L(j, "categories").FirstOrDefault(c => string.Equals(Json.S(c, "category"), cat, StringComparison.OrdinalIgnoreCase)) ?? (object)"No such category in this run.";
-                        outp = pick is string ps ? ps : Json.Write(pick);
+                        if (pick is string ps) return ps;
+                        // (data as data: never cut in the middle. Too much at once: by category)
+                        bool whole = Json.Write(pick).Length <= max;
+                        return new D { ["analysis"] = whole ? pick : null, ["too_long"] = whole ? null : "Longer than max_chars. Ask for one category, or a larger max_chars.", ["categories"] = Json.L(j, "categories").Select(c => (object)Json.S(c, "category")).ToList(),
+                            ["folder"] = rd, ["files"] = "analysis.md, analysis.json, analysis-*.png, frame-parts.csv, log-metrics.csv, thread-waits.csv, memory.csv, pc-activity.csv, frametimes.csv" };
                     }
                     else
                     {

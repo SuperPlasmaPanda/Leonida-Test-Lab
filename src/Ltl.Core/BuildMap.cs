@@ -28,11 +28,14 @@ namespace Ltl
                     if (U.TryD(Json.S(fr, k[0]), out var v) && v > 0) m[k[1]] = v;
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            var own = new List<(string Name, string Line, int N, double Ms)>();
             foreach (var r in U.Csv(Path.Combine(runDir, "log-metrics.csv")))
             {
                 string line = r.Get("line") ?? ""; if (!int.TryParse(r.Get("number"), out var n) || !U.TryD(r.Get("median"), out var med) || !int.TryParse(r.Get("occurrences"), out var occ) || occ < 5) continue;
-                var name = NumberName(line, n); if (name != null) m[name] = med;
+                var name = NumberName(line, n); if (name != null) own.Add((name, line, n, med));
             }
+            // (two numbers of one short name: each by its whole line, never one in the other's place)
+            foreach (var g in own.GroupBy(o => o.Name)) foreach (var o in g) m[g.Count() == 1 ? o.Name : $"{o.Name} [{o.Line.Trim()}, number {o.N}]"] = o.Ms;
             // The build's own timer of each pass on the card (CARDTIMES=1): every pass as a part of the frame
             foreach (var r in U.Csv(Path.Combine(runDir, "card-times.csv"))) if (U.TryD(r.Get("ms_per_frame"), out var cm) && cm > 0) m["card: " + r.Get("pass")] = cm;
             return m;
@@ -140,7 +143,7 @@ namespace Ltl
         // generation, the shader compiler, SDL, DirectX's Agility SDK and so on), by file name.
         public static Dictionary<string, string> Bundled(string tree)
         {
-            var res = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(tree)) return new Dictionary<string, string>();
+            var res = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); if (!Directory.Exists(tree)) return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in Directory.EnumerateFiles(tree, "*.dll", SearchOption.AllDirectories))
             {
                 if (Regex.IsMatch(Paths.Inside(tree, f), @"(?i)[\\/](target|\.git|linux|tools)[\\/]")) continue;
@@ -152,7 +155,7 @@ namespace Ltl
                 var m = LinuxLibrary.Match(Path.GetFileName(f)); if (!m.Success || !m.Groups[2].Success || Paths.Has(Paths.Inside(tree, f), @"\target\") || Paths.Has(Paths.Inside(tree, f), @"\.git\")) continue;
                 string n = m.Groups[1].Value, ver = m.Groups[2].Value; if (!res.TryGetValue(n, out var had) || had.Length < ver.Length) res[n] = ver;
             }
-            return new Dictionary<string, string>(res);
+            return new Dictionary<string, string>(res, StringComparer.OrdinalIgnoreCase);
         }
         // How a build's program was made, as far as the program and its source say: the compiler's version (stored in the
         // program as text), and the release settings in the source where it ships (optimisation level, CPU target, ...).

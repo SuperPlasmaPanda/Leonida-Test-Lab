@@ -1,5 +1,51 @@
 # Changes
 
+## 4.0.1
+
+- nativ64: the upscaler list on the Play page offers DLSS
+- Linux: adding PengVIn without pengvin-run says which file is missing and where to get it. A program that isn't allowed to run says that, with what to do, instead of only "Permission denied"
+- Deleting a build that you added from a folder of your own put that folder into the recycle bin. The Lab now only takes such a build off its list ("Remove build...") and never touches the folder. Adding it again, or "Show hidden builds", brings it back. "Delete build..." is only for builds in the Lab's own Builds folder
+- A test uses the picture you set on the build's Play page: size, upscaler, render scale, Ray Reconstruction and HDR. Before, only "Settings of all builds" counted, and the build ran at its own size. The Benchmark window says the size it was given
+- Runs at different picture sizes or upscaler settings are no longer averaged together. A build's number is that of its newest settings, the other runs stand below it, marked. When the builds on the leaderboard have different sizes, each shows its own
+- A build you renamed was refused by the results website for having no version. It keeps its version now, and a version in the name you type counts too
+- "Share result" on a test's page, and "Share its newest result..." with a right-click on the leaderboard, send a finished result by hand
+- One key, click or touch of the mouse no longer throws the whole benchmark away: its camera doesn't follow them. Only more than 5 seconds with one end the run, and an opened menu still does
+- Compare: open a build's runs and tick the ones to compare. Without a pick it takes the build's fastest test, with all its counted runs
+- Builds from source with C++ or shaders of their own, such as RYUKI, couldn't be compiled on a PC without Visual Studio. The Lab now gets Microsoft's whole compiler into its own folder when one needs it (about 1 GB, once)
+- No build could be compiled where the Lab had to get Microsoft's compiler files first: Microsoft publishes a wrong checksum for its own list of them, and the Lab took that for a bad download and said "Rust could not be installed"
+- A fork with a name of its own (RYUKI, whose program is larp) couldn't be compiled from its source: the Lab asked for a program called victory. It now reads the name from the source
+- When a build can't be compiled, the Lab says the compiler's own reason. When a folder has no game in it, it says what is there instead, such as a download that is still packed, or a build whose own launcher has to set it up first (Bloody)
+- The Lab remembers how much memory a program's shader warm-up really took, and uses more threads the next time if they fit
+- A build that asks for a file before it starts (Beer: texpack.bin) and isn't given one ends itself. The Lab called that a crash and sent it as one. It now shows the build's own words for why it didn't start (#69)
+- Play says beforehand when a build asks NVIDIA's driver for more shader memory than it has, and where to set it. The Lab only sets it for tests, yet sent a bug report when it was missing in Play. A test that had it is no longer marked as one without because of a second setting named in the same line (Tequila) (#49, #71, #72)
+- A build without its own DirectX file (D3D12\D3D12Core.dll) is named as that before Play and after it closes, instead of an unexplained crash that is sent as a report (#70)
+- The pictures of a benchmark's parts were lost when its report couldn't be finished the first time, or was made a second time. They are kept now
+- An update that failed left some of the new version's files behind. It now puts everything back
+- A build's settings file wasn't copied for a test when its folder's name has a space, so the test wrote into your own one
+- Adding a release that only has files for another system or processor says so, instead of failing later
+- Motion blur chosen for one build could end up with the build shown before it
+- Starting a Lab from a second folder while another is open says so, instead of bringing up the other one without a word
+- Runs recorded with WPR or RGP can't be shared: recording makes them slower
+- PengVIn's tests run full screen, also when you didn't set that. Its small window's results can't be compared with those
+- Several builds in one folder of yours, each in a folder with the name of its program (GTAVI\beer, GTAVI\tequila), were all taken for one build with that folder's name, and a new one took the name of the one before. Each has its own name now. One that went wrong: add it again (#68)
+- Results of builds that say "DLSS made in 144 ms: 1712x960 to 2560x1440" (skodar's Hustler 2.1) couldn't be shared, because the Lab didn't read the DLSS mode from it. It does now
+- Results of a build whose own launcher sets a very long value (Visix 1.0.4) couldn't be shared either. Only values you changed yourself are held to the length the results website takes
+- Very old tests that don't say which day they were made stood at the top of Recent tests, some without a name. They stand at their own place again, with the test's name
+- A build whose program only starts the game as a second one and stays open beside it (Tequila 0.8.2's native game) couldn't be tested on Windows: the Lab watched the small starter, saw no frames and ended the run. It follows the game now, also when the build isn't in the Lab's Builds folder, and its camera flight starts there. A test whose camera flight can't start in a game ends after 10 minutes with the reason, instead of waiting on
+- A graphics level chosen in a build's own launcher (nativ64 on "high") is marked as changed on the results website, so such a result is no longer averaged there with those at the build's normal level
+- A shader warm-up that ended because the disk was full said "Shaders warmed". It now says that the disk is full and how many shaders are made
+- The "shaders ready" sound no longer plays when the warm-up failed
+- A build whose program lies in a folder "files" was named "files". It gets the name of the folder above
+- A build that already made its own game program (Bloody) no longer has a second one made when it is added
+- Pictures you share of older results no longer name the parts this PC has now
+- The analysis shows both screenshots of a comparison, and one run that was only partly recorded no longer stops the whole analysis
+- Compare (A/B) summaries read both of a run's log files, and the lines for power and temperature stand at the right second
+- The Benchmark window fits on low screens: its options scroll and the buttons stay in reach
+- A test that was refused because the disk is full gives its name back, so you can queue it again under it
+- The place of the keyboard is visible on more buttons
+- The Lab uses less memory after it has read a build's program
+- Linux: a full disk while a run is timed no longer closes the Lab, and a comma in the name of the game's file no longer mixes up the readings
+
 ## 4.0.0
 
 One benchmark

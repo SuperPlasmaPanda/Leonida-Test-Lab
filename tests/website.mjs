@@ -10,7 +10,7 @@ import path from "node:path";
 
 const load = createRequire(import.meta.url), here = f => new URL(f, import.meta.url);
 let chromium;
-try { ({ chromium } = load("playwright")); } catch { ({ chromium } = load(path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "playwright"))); }
+try { ({ chromium } = load("playwright")); } catch { ({ chromium } = load(path.join(execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["root", "-g"], { encoding: "utf8", shell: process.platform === "win32" }).trim(), "playwright"))); }
 const page_ = readFileSync(here("../site/index.html"), "utf8"), made = JSON.parse(readFileSync(here("../tools/report-relay/fixtures/board.json"), "utf8"));
 // (the site shows the benchmark alone: the made-up results are taken as such, for a page with much on it, except one build's. That one must be on no page)
 const LEFT_OUT = "Many"; for (const r of made.rows) if (r.build_name === LEFT_OUT) assert.notEqual(r.test, "benchmark"); else if (r.test === "deck-spin" && r.spin === 44) r.test = "benchmark";

@@ -30,7 +30,7 @@ const order = new Intl.Collator("en", { numeric: true }), newestFirst = (a, b) =
 // rows as stored, newest first; hidden: short codes of PCs the owner hid; ours: which systems (or all) the client asked for
 export function board(stored, hidden = [], ours = () => true) {
   // (a PC much faster than the others is judged by its middle run, as before: one odd run says nothing about it)
-  const rows = vet(pcRuns(stored, r => spinOf(r) ?? "").map(g => ({ ...pcRow(g), spin: spinOf(g[0]), names: partNames(g[0]), fps_median: r2(median(g.map(x => x.fps_median))) })), hidden).filter(ours);
+  const rows = vet(pcRuns(stored, r => spinOf(r) ?? "").map(g => ({ ...pcRow(g), spin: spinOf(g[0]), names: partNames(g[0]), ...Object.fromEntries(["fps_median", "cpu_busy_ms", "gpu_busy_ms"].map(k => [k, r2(median(g.map(x => x[k])))])) })), hidden).filter(ours);
   const by = new Map();
   rows.forEach((r, i) => {
     for (const k of NUMBERS) r[k] = average(r.all.map(x => x[k]));

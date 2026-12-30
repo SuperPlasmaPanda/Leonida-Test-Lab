@@ -115,13 +115,13 @@ namespace Ltl
             catch (Exception ex) { Diagnostics.Log("stats", ex, label); }
         }
         // After a Play session: how long, how it ended, the settings it was given.
-        public static void FromPlay(string dir, string build, IList<string> settings, int secs, int code, SettingsCheck.Result check)
+        public static void FromPlay(string dir, string build, IList<string> settings, int secs, int code, string end, SettingsCheck.Result check)
         {
             if (!On) return;
             try
             {
                 var d = Knobs(settings);
-                d["seconds"] = secs; d["end"] = PlayRecord.NormalEnd(code) ? "normal" : "crash";
+                d["seconds"] = secs; d["end"] = PlayRecord.NoCrash(code, end) ? "normal" : "crash";
                 if (check != null) d["settings applied"] = check.Ok == null ? "unknown" : check.Ok == true ? "yes" : "no";
                 Add("play", build, d);
                 Crashed("play", dir, null, build, settings);
@@ -168,7 +168,7 @@ namespace Ltl
                     var req = (HttpWebRequest)WebRequest.Create(url); req.Method = "POST"; req.ContentType = "application/json"; req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                     bool refused = false;
                     try { using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length); using (req.GetResponse()) { } }
-                    catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode == 400) { refused = true; }   // (refused for good: not tried again)
+                    catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode == 400) { using (hr) { } refused = true; }   // (refused for good: not tried again)
                     var day = DateTime.Now.ToString("yyyy-MM-dd");
                     File.AppendAllLines(SentLog, events.Select(e => Json.Write(new Dictionary<string, object> { ["sent"] = day + (refused ? " refused" : ""), ["event"] = e }, false)));
                     foreach (var f in files) try { File.Delete(f); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }

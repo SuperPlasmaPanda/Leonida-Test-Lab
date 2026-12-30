@@ -43,15 +43,26 @@ namespace Ltl
             t == null || seconds <= 0 || framesShown <= 0 || t.Unknown > 0 || t.Real + t.Generated < framesShown ? (double?)null : t.Real / seconds;
         // The share of frames shown whose type is not known (unknown, or none written), in %.
         public static double UnknownPct(Types t, int framesShown) => t == null || framesShown <= 0 ? 0 : 100.0 * Math.Max(0, framesShown - t.Real - t.Generated) / framesShown;
+        // What a FrameType says, read the same way everywhere (the reports and the overlay).
+        public enum Kind { NotSaid, Real, Unknown, Generated }
+        public static Kind KindOf(string frameType) => (frameType ?? "").Trim().ToLowerInvariant() switch
+        {
+            "" or "na" => Kind.NotSaid,
+            "application" or "notset" or "not set" or "repeated" or "0" => Kind.Real,
+            "unknown" => Kind.Unknown,
+            _ => Kind.Generated,
+        };
         public static Types Classify(IEnumerable<string> frameTypes)
         {
             var t = new Types();
             foreach (var s0 in frameTypes)
             {
-                var s = (s0 ?? "").Trim(); if (s == "" || s == "NA") continue;
-                if (Regex.IsMatch(s, "(?i)^(application|notset|not set|repeated|0)$")) t.Real++;
-                else if (Regex.IsMatch(s, "(?i)^unknown$")) t.Unknown++;
-                else { t.Generated++; t.Generators[s] = (t.Generators.TryGetValue(s, out var n) ? n : 0) + 1; }
+                switch (KindOf(s0))
+                {
+                    case Kind.Real: t.Real++; break;
+                    case Kind.Unknown: t.Unknown++; break;
+                    case Kind.Generated: var s = s0.Trim(); t.Generated++; t.Generators[s] = (t.Generators.TryGetValue(s, out var n) ? n : 0) + 1; break;
+                }
             }
             return t;
         }

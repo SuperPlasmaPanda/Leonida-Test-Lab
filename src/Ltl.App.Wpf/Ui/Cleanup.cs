@@ -133,7 +133,7 @@ namespace Ltl
                 });
                 var buildNames = picked.Where(j => j.Dirs == otherBuilds).SelectMany(j => j.Targets).Where(d => Path.GetDirectoryName(d) == Lab.Builds).Select(d => Path.GetFileName(d));
                 var buildWarning = buildNames.Any() ? "\n\nBuilds to remove: " + string.Join(", ", buildNames) : "";
-                if (!Box($"Delete {Size(selected.Sum(x => x.Item.Plans[x.Path].Bytes))} for good?\n\n{string.Join("\n", picked.Select(j => "· " + j.Name))}{buildWarning}\n\nThis cannot be undone.", "Free up space", "Delete", true)) return;
+                if (!Box($"Delete {Size(selected.Sum(x => x.Item.Plans[x.Path].Bytes))} for good?\n\n{string.Join("\n", picked.Select(j => "· " + j.Name))}{buildWarning}\n\nThis cannot be undone.", "Free up space", "Delete", true, owner: d)) return;
                 // (a test or a game may have started while this was open: never delete under it; and no test starts while deleting)
                 if (Runner.Current != null || U.GameRunning()) { info.Text = "A test or the game is running now: delete when it ends."; return; }
                 if (Runner.GameHold() != null || !Runner.BeginCleanup()) { info.Text = "The Test Lab is busy. Try again in a moment."; return; }

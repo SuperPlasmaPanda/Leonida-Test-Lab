@@ -35,10 +35,12 @@ namespace Ltl
         // Older versions of a build stand on the leaderboard too, each in its own place (off: only the newest). hasOlder, by console: there are any.
         static bool OlderVersions => Lab.Get("OlderVersions", "0") == "1"; readonly Dictionary<string, bool> hasOlder = new Dictionary<string, bool>();
         void ShowOlderVersions(bool on) { Lab.Set("OlderVersions", on ? "1" : "0"); benchSig = cardsSig = null; refChanged = true; SafeRefresh(); }
+        bool sizesDiffer;   // (the board shows builds with pictures of different sizes: each says its own)
+        const string SizeTip = "The size of the picture on the screen in its runs. A bigger one costs fps in every build, so compare it with builds of the same size only";
         bool lengthsDiffer;   // (the board shows builds timed for different lengths: each says its own)
         static string LengthTip(int seconds) => $"Its deck spin was timed for {seconds} s" + (seconds >= SpinLength.Default ? "" : seconds < SpinLength.Turn ? $", less than one full turn of the camera ({SpinLength.Turn} s)" : "") + ". Compare it with tests of the same length only";
         static string LockedTip(SpinKind of) => of.Age == 0 ? "Cars, people, wind, clouds, time and the starting moment are the same in every run of this test, and motion blur is off"
-            : of.Flight && !SingleTests ? "The cars, people, wind and clouds were different in every run: they can't be held the same in this build or on this system yet. So it has no place among the others, and is never averaged with them"
+            : of.Flight && !SingleTests ? "The cars and people were different in this run. That's a bug we're fixing. So it has no place among the others, and is never averaged with them"
             : "Timed with the older version of this test: " + (of.Locked ? "" : "cars, people, wind and clouds were different in every run" + (of.MayBlur ? ", and " : "")) + (of.MayBlur ? "motion blur was on or isn't known" : "") + ". It is never ranked or averaged with results of the version of today";
         // A build's number, the same on every page: the average of all its counted runs on the board, each run once. (Older: all of
         // them are of the older version of the test.) Best: its best setup, for what belongs to one setup.
@@ -144,7 +146,7 @@ namespace Ltl
             f.RunDir = dir;
             // (what the game was really given, and its frames where the log is silent: as the check saved with the run)
             var whole = File.ReadAllLines(logPath);
-            var r = SettingsCheck.Run(SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), U.Lines(Lab.R(label + "-pack-settings.txt"))), SettingsCheck.Window(whole), Measured.OfRun(dir, label, whole));
+            var r = SettingsCheck.Run(SettingsCheck.AsGiven(U.Lines(Lab.R(label + "-switches.txt")), U.Lines(Lab.R(label + "-uncapped.txt")), U.Lines(Lab.R(label + "-pack-settings.txt"))), SettingsCheck.Window(whole), Measured.OfRun(dir, label, whole), null, SettingsCheck.HeapInRun(dir));
             foreach (var i in r.Items)
             {
                 if (i.Asked.Count > 0) { f.State[i.Name] = i.Ok; f.Said[i.Name] = i.Said; }
@@ -157,7 +159,7 @@ namespace Ltl
         // A run's files (PresentMon, telemetry, memory, conditions, the game's log) are never read on the window's thread: asked
         // there, a run not read yet answers "not yet", is read in the background (all of it at once), and the view is drawn
         // again when every run asked for is in. Data.Defer is this; asked on another thread, the reads happen as before.
-        readonly HashSet<string> readAsked = new HashSet<string>(); int readPending;
+        readonly Dictionary<string, object> readAsked = new Dictionary<string, object>(); int readPending;   // (each asking has a mark of its own: one overtaken by ForgetRun keeps nothing of the run's earlier attempt)
         // (a card of a page that has nothing to show yet: still being read is not "there is none")
         string OrReading(string none) => Runner.Current != null ? "Read when the test that is running is over." : readPending > 0 ? "Reading\u2026" : none;
         string Pending() => readPending > 0 ? "…" : "–";   // (still being read, or read and not there: older runs have no PresentMon file)
@@ -171,20 +173,21 @@ namespace Ltl
         {
             if (string.IsNullOrEmpty(label) || !win.Dispatcher.CheckAccess()) return false;
             if (Runner.Current != null) return true;
-            lock (readAsked) if (!readAsked.Add(label)) return true;   // (asked already: in the background, or read and not kept as the run is not finished)
+            object mine = new object(); lock (readAsked) if (!readAsked.TryAdd(label, mine)) return true;   // (asked already: in the background, or read and not kept as the run is not finished)
             System.Threading.Interlocked.Increment(ref readPending);
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
-                    if (Runner.Current != null) { lock (readAsked) readAsked.Remove(label); return; }   // (a test started first: asked again when it is over, never left empty)
+                    bool Newest() { lock (readAsked) return readAsked.TryGetValue(label, out var its) && its == mine; }
+                    if (Runner.Current != null) { lock (readAsked) if (Newest()) readAsked.Remove(label); return; }   // (a test started first: asked again when it is over, never left empty)
                     try { Data.FramesOf(label); } catch (Exception ex) { Diagnostics.Log("read frames", ex, label); }
                     try { DeepView.DeepOf(label); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     try { MemOf(label); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     try { CondOf(label); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     // (a run with no status file is not under way: its files were moved out, so there is nothing to check)
                     if (FairCached(label) == null && !Data.Done(label) && !File.Exists(Lab.R(label + "-status.txt"))) lock (fairs) fairs[label] = new Fair { Why = "Not checked: this run's files are not in the results any more." };
-                    if (FairCached(label) == null && Data.Done(label)) { Fair f; try { f = FairOf(label); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; } lock (fairs) fairs[label] = f; }
+                    if (FairCached(label) == null && Data.Done(label)) { Fair f; try { f = FairOf(label); } catch (Exception e) { f = new Fair { Why = "Not checked: its log could not be read (" + e.Message + ")." }; } lock (fairs) if (Newest()) fairs[label] = f; }
                 }
                 catch (Exception ex) { Diagnostics.Log("read benchmark details", ex, label); }
                 finally
@@ -269,6 +272,7 @@ namespace Ltl
             var of = Flat("Open folder", "\uE838", () => { if (dir != null) Os.Desktop.OpenFolder(dir); }); of.IsEnabled = dir != null; acts.Children.Add(of);
             var logF = dir == null ? null : Path.Combine(dir, "game-log.txt");
             var ol = Flat("Open log", "\uE7C3", () => { if (logF != null && File.Exists(logF)) Os.Desktop.OpenText(logF); }); ol.IsEnabled = logF != null && File.Exists(logF); acts.Children.Add(ol);
+            if (!Report.Preview && ri != null) { var at = Community.WhereItIs(label); var send = Flat(at == null ? "Share result" : "Shared", "\uE774", () => ShareResult(label)); send.IsEnabled = at?.StartsWith("Shared") != true; send.ToolTip = at ?? "Send this result to the results website. You see what is sent first"; acts.Children.Add(send); }
             acts.Children.Add(Flat("Diagnostic bundle", "\uE8B7", () => DiagnosticDialog(label)));
             acts.Children.Add(Flat("Analysis", "\uE9D9", () => ShowAnalysis(Report.BuildName(label), Report.RunName(label)), null, true));
             bar.Children.Add(acts);

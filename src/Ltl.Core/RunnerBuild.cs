@@ -57,8 +57,8 @@ namespace Ltl
             if ((r.Has("AUTO=1") || r.Has("PREBUILT=1")) && !there && Hustler.Maker(r.Tree) is { } maker)
             {
                 r.Progress("Making the build's program from your game", 3);
-                var (made, why) = Hustler.Make(r.Tree, maker); if (made == null) { r.Done("not run: " + why); return null; }
-                Event($"{r.Label}: made {Path.GetFileName(made)} from your own copy of the game, as the build's own setup does");
+                var before = DateTime.UtcNow.AddSeconds(-2); var (made, why) = Hustler.Make(r.Tree, maker); if (made == null) { r.Done("not run: " + why); return null; }
+                Event($"{r.Label}: " + (File.GetLastWriteTimeUtc(made) < before ? $"{Path.GetFileName(made)}, made from your own copy of the game, is there already" : $"made {Path.GetFileName(made)} from your own copy of the game, as the build's own setup does"));
                 r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + made); r.Tree = Path.GetDirectoryName(made);
             }
             else if (r.Has("AUTO=1"))
@@ -86,7 +86,10 @@ namespace Ltl
             }
             // (the first build of its kind: only the pack that just came names its program, so it is looked for once more)
             if (r.Has("AUTO=1") && !hasSource && !prebuilt && TakeReadyProgram(r)) { CurrentBuild = U.BuildName(Data.TreeOf(r.Tree)); prebuilt = true; exeLine = r.Key("EXE"); }
+            if (!hasSource && Engine.NoStarter(r.Tree, Engine.All.Concat(Packs.Index())) is string starter) { r.Done("not run: " + starter); return null; }
             var eng = Engine.OfTree(r.Tree, r.Key("KIND"), exeLine);
+            string targetNamed = r.Key("TARGET") != null ? Path.Combine(r.Tree, Regex.Replace(r.Key("TARGET"), "[^A-Za-z0-9_-]", "")) : null;
+            bool bySource = hasSource && !prebuilt && Engine.Named(r.Key("KIND")) == null; if (bySource) eng = Engine.OfSource(r.Tree, targetNamed) ?? eng;
             if (!hasSource && !(prebuilt && (File.Exists(eng.Built(r.Tree)) || File.Exists(exeLine))))
             {
                 bool cmake = File.Exists(Path.Combine(r.Tree, "CMakeLists.txt"));
@@ -100,7 +103,7 @@ namespace Ltl
             // A pack is found by its exe, so every fork that shares it (larp.exe: dilih, larp-winner, GIMZZY...) matches the same
             // pack: name the pack only for its own build, else the family, never another build's name.
             if (eng != Engine.Victory) Event($"{r.Label}: " + (CurrentBuild.IndexOf(eng.Name, StringComparison.OrdinalIgnoreCase) >= 0 || Engine.All.Count(e => e.Exes.Intersect(eng.Exes, StringComparer.OrdinalIgnoreCase).Any()) == 1
-                ? $"this build is {eng.Shown}" : $"a {Path.GetFileNameWithoutExtension(eng.Exe)} fork ({eng.Exe}, {eng.Env} settings)"));
+                ? $"this build is {eng.Shown}" : $"a {Path.GetFileNameWithoutExtension(eng.Exe)} fork ({eng.Exe}{(string.IsNullOrEmpty(eng.Env) ? "" : ", " + eng.Env + " settings")})"));
 
             // 2. Build it.
             // DEEP=1: everything the run can record at once (a run to learn why, not to time: the recording costs frames):
@@ -109,7 +112,7 @@ namespace Ltl
             // The tools this run uses: the queue file's own keys, else what Settings has on (ToolOn.<id>; TOOLS=0: not
             // Settings).
             var plan = PlanTools(r);
-            string target = r.Key("TARGET") != null ? Path.Combine(r.Tree, Regex.Replace(r.Key("TARGET"), "[^A-Za-z0-9_-]", "")) : null;
+            string target = targetNamed;
             if (deep && target == null && !prebuilt) target = Path.Combine(r.Tree, "target-deep");
             var buildLog = Lab.R(r.Label + "-build.txt");
             // Compiling: only when it is needed (never built, or its source code or features changed since
@@ -150,18 +153,29 @@ namespace Ltl
                 }
                 else
                 {
+                    if (bySource && (eng.Package == null || eng == Engine.Victory && !eng.Matches(r.Tree)))
+                    {
+                        var several = Engine.SourcePrograms(r.Tree).Select(p => p.Program).ToArray();
+                        r.Done("not run: this source code " + (several.Length == 0 ? "has no program in it that the Test Lab could compile" : "makes several programs (" + string.Join(", ", several) + "), and none of them is known as the game's") + ". Add the build's ready download instead"); return null;
+                    }
                     Event($"{r.Label}: compiling ({need})");
                     if (Os.Name == "Linux" && (r.Has("PORTABLE_CPP=1") || r.Has("MINIMAL_CPP=1"))) Event($"{r.Label}: PORTABLE_CPP and MINIMAL_CPP choose which of Microsoft's compiler files a Windows build uses; on Linux the system's own C compiler is used, so they change nothing here");
                     if (!Toolchain.Ensure(s => r.Progress(s, 3), Event, r.Has("PORTABLE_CPP=1"), false, r.Has("MINIMAL_CPP=1"))) { r.Done("not run: " + Toolchain.Why); return null; }
                     Toolchain.RustFor(r.Tree);
                     var cargoArgs = "build --release -p " + eng.Package + (features != "" ? " --features " + features : "");
                     int rc = Cargo(cargoArgs, r.Tree, target, buildLog, r);
-                    if (rc != 0) { r.Done("build failed"); Event($"done: {r.Label} (build failed: see its build log)"); return null; }
+                    if (rc != 0 && Toolchain.LacksWhole(U.Lines(buildLog)))
+                    {
+                        Event($"{r.Label}: this source needs Microsoft's whole C++ compiler and Windows SDK, which this PC has not");
+                        if (Toolchain.EnsureWhole(s => r.Progress(s, 3), Event)) rc = Cargo(cargoArgs, r.Tree, target, buildLog, r);
+                    }
+                    if (rc != 0) { var said = CompilerSays(U.Lines(buildLog)); r.Done("build failed" + (said == null ? "" : ": " + said)); Event($"done: {r.Label} (build failed: {said ?? "see its build log"})"); return null; }
                     // (so "nothing changed" holds from now: the built game is at least as new as its source)
                     try { if (File.Exists(builtExe)) { File.SetLastWriteTimeUtc(builtExe, DateTime.UtcNow); U.Write(builtNote, features); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
             }
 
+            if (bySource) eng = Engine.OfSource(r.Tree, target) ?? eng;   // (just compiled: now its settings' names can be read)
             // The pack's own extra build steps (Kelvaroq's engine, for one), once: when they are done a note is left.
             if (eng.Steps.Length > 0 && hasSource && (Lab.Get("Compile", "0") == "1" || r.Has("COMPILE=1")) && !r.Has("COMPILE=0"))
             {

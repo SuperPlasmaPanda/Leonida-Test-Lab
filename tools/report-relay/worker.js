@@ -6,7 +6,7 @@
 // of its own, labelled user-bug or user-request, with their recent logs folded under it.
 // The GitHub token is a Worker secret (GITHUB_TOKEN); nobody's PC holds it.
 
-import { validateResult, scrubVersion, pcRows, vet, forClient, wants, RESULTS_PER_DAY } from "./results.js";
+import { validateResult, scrubVersion, pcRows, SETUP, vet, forClient, wants, RESULTS_PER_DAY } from "./results.js";
 import { board } from "./board.js";
 import { validateStats, STATS_PER_DAY } from "./stats.js";
 
@@ -237,7 +237,12 @@ async function postStats(req, env) {
   return json({ ok: true, stored: v.length });
 }
 
-// GET /board: the newest 20000 runs, cached 5 minutes. With ?groups=1 the leaderboard ready to show (board.js); without it one
+// The runs the board is made of: each PC's newest 40 of each setup (results.js pcRuns takes its newest 20, and tells a few more
+// setups apart than this does), so that one busy PC or an old build's thousands push nobody off it.
+export const BOARD_RUNS = `SELECT * FROM results WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (
+  PARTITION BY pc, ${SETUP.join(", ")}, changes, timing, CASE WHEN test = 'deck-spin' THEN ROUND(seconds + 0.1) END ORDER BY id DESC) AS nth FROM results) WHERE nth <= 40) ORDER BY id DESC LIMIT 50000`;
+
+// GET /board: those runs, cached 5 minutes. With ?groups=1 the leaderboard ready to show (board.js); without it one
 // row per PC and setup (results.js pcRows), which a Lab up to 3.0.2 and a website of its time average themselves.
 async function getBoard(req, env, ctx) {
   if (!env.RESULTS_DB) return json({ ok: false, error: "results are not set up" }, 503, OPEN);
@@ -246,7 +251,7 @@ async function getBoard(req, env, ctx) {
   const { origin, searchParams: q } = new URL(req.url), groups = q.get("groups") === "1";
   const said = [q.get("systems") === "all" && "systems=all", groups && "groups=1", q.get("locked") === "1" && "locked=1"].filter(Boolean).join("&"), name = origin + "/board" + (said && "?" + said);
   const hit = cache && await cache.match(name); if (hit) return hit;
-  const { results } = await env.RESULTS_DB.prepare("SELECT * FROM results ORDER BY id DESC LIMIT 20000").all();
+  const { results } = await env.RESULTS_DB.prepare(BOARD_RUNS).all();
   const hidden = env.REPORTS_KV ? JSON.parse(await env.REPORTS_KV.get("hidden-pcs") || "[]") : [];
   const rows = groups ? board(results || [], hidden, wants(req.url)) : { rows: forClient(vet(pcRows(results || []), hidden), req.url) };
   const res = json({ ok: true, made: new Date().toISOString(), ...rows }, 200, { ...OPEN, "Cache-Control": "public, max-age=300" });
