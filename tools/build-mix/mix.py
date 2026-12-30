@@ -49,17 +49,18 @@ class LabDir:
         q=s.root+'/Data/Results/Internal/queue'; os.makedirs(q,exist_ok=True); open('%s/0-add-%04d.txt'%(q,s.n),'w').write('\r\n'.join(l)+'\r\n'); s.where.append((where,rel,progs,how,typed))
     taken=set(); where=[]
 def main():
-    a=argparse.ArgumentParser(); a.add_argument('ltl'); a.add_argument('--from',dest='old',action='append',default=[]); a.add_argument('--seeds',type=int,default=3); a.add_argument('--keep',action='store_true'); o=a.parse_args(); bad=0
+    a=argparse.ArgumentParser(); a.add_argument('ltl'); a.add_argument('--from',dest='old',action='append',default=[]); a.add_argument('--seeds',type=int,default=3); a.add_argument('--only',default='',help='only the builds whose folder has this in it'); a.add_argument('--keep',action='store_true'); o=a.parse_args(); bad=0
     for old in [None]+o.old:
         for seed in range(o.seeds):
             top=tempfile.mkdtemp(prefix='mix-'); rnd=random.Random(seed); game=top+'/thegame'; os.makedirs(game); open(game+'/game_scarlett_master.exe','w').write('x')
-            games=top+'/Games'; all_=KNOWN+SAME; make(games,all_); before=snapshot(games); lab=LabDir(top+'/Lab',game); lab.taken=set(); lab.where=[]; lab.rnd=rnd; lab.old=old
+            games=top+'/Games'; all_=[b for b in KNOWN+SAME if o.only in b[0]]; make(games,all_); before=snapshot(games); lab=LabDir(top+'/Lab',game); lab.taken=set(); lab.where=[]; lab.rnd=rnd; lab.old=old
             order=all_[:]; rnd.shuffle(order)
             for rel,progs in order: lab.queue(rel,progs,rnd.choice(['folder','folder','program','zip']),games)
             out=lab.ltl(old or o.ltl,'run'); res=lab.root+'/Data/Results/Internal'
-            if old: out+=lab.ltl(o.ltl,'run')
+            if old: sets=play_settings(lab,old); out+=lab.ltl(o.ltl,'run')
             said=[json.loads(l) for l in lab.ltl(o.ltl,'builds').splitlines() if l.startswith('{')]
-            faults=check(lab,said,out,res); 
+            faults=check(lab,said,out,res)
+            if old: faults+=settings_kept(lab,said,sets)
             if snapshot(games)!=before: faults.append('a build folder was changed')
             print(('ok   ' if not faults else 'BAD  ')+('update from %s'%old if old else 'new Lab')+', order %d: %d added'%(seed,len(all_)));
             for f in faults: print('     '+f)
@@ -67,6 +68,25 @@ def main():
             if o.keep or faults: print('     '+top)
             else: shutil.rmtree(top)
     sys.exit(bad>0)
+# Play settings saved in the older Lab, one file for each name: they must go with the build. A name that several builds had can't tell whose they were
+def play_file(lab,name): return lab.root+'/Data/PlaySettings/'+re.sub(r'[\\/:*?"<>|]','_',name)+'.txt'
+def play_settings(lab,old):
+    had={}; os.makedirs(lab.root+'/Data/PlaySettings',exist_ok=True)
+    for l in lab.ltl(old,'builds').splitlines():
+        if l.startswith('{') and json.loads(l).get('exe'): b=json.loads(l); had.setdefault(b['name'],set()).add(os.path.realpath(b['exe']))
+    for n in had: open(play_file(lab,n),'w').write('KEPT_FOR=%s\r\n'%n)
+    return had
+def settings_kept(lab,said,had):
+    now={os.path.realpath(b['exe']):b['name'] for b in said if b.get('exe')}; faults=[]; whole=shared=0
+    for n,exes in had.items():
+        names={now.get(e) for e in exes}
+        bare=re.sub(r' \([^()]*\)$','',n)
+        if len({made_for(e) for m,es in had.items() if re.sub(r' \([^()]*\)$','',m)==bare for e in es})>1: shared+=1; continue
+        for new in names:
+            f=play_file(lab,new) if new else None
+            if f and os.path.exists(f) and open(f).read().strip()=='KEPT_FOR='+n: whole+=1
+            else: faults.append('Play settings lost: %s, now %s'%(n,new))
+    print('     Play settings: %d kept, %d names that several builds had'%(whole,shared)); return faults
 def made_for(exe):
     t=open(exe,'rb').read().rstrip(b'\0').rsplit(b'\0',1)[1].decode(); return t[:-len(max((p for r,ps in KNOWN+SAME for p in ps if t.endswith(p) and (r+p)==t),key=len))]
 def alone(lab,rel,progs): return not re.search('native|engine|game|nerr/|build|GTAVI|fork|larp$',rel+'/'+progs[0].rsplit('/',1)[0])

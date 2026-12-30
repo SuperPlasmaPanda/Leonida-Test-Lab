@@ -432,11 +432,12 @@ namespace Ltl
             Data.Forget(r.Label);
             var prevFront = Os.Windows.Front();
             start.OwnProgram(exe, cacheDir, ConsoleArg(extraArgs), PlaySets.Of(U.BuildName(r.Tree)));
-            if (!eng.Console) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (a VIctory-only argument)
+            if (!ForkTakes.Console(eng, exe)) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (an argument not every kind of build knows)
             var gameArgs = eng.Args(r.Key("RUN"), StraightIn.PastVideos(eng, exe, extraArgs));   // (no opening videos in a test, as in Play)
             if (SaveLayout.Make(eng, exe, data) is string noSave) { r.Done("not run: the benchmark save could not be given to this build"); Event($"{r.Label}: the benchmark save could not be put into this build's own layout: {noSave}"); return null; }
             string exactScreen = null;   // (the screen the pack's settings name to the game)
             start.ForBuild(data, uncapped, Runtimes.Folders(exe, eng.Env), size => exactScreen = U.Key(r.Lines, "SCREEN") is { Length: > 0 } chosen ? chosen : size.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var sw) && int.TryParse(wh[1], out var sh) ? Os.Desktop.ScreenOfSize(sw, sh) : null);
+            ForkTakes.Home(eng, exe, env, data, userHome ? null : cacheDir);
             facts.AskedScreen = exactScreen;
             if (exactScreen != null) Event($"{r.Label}: the game is asked to open on {exactScreen}, {(U.Key(r.Lines, "SCREEN") == exactScreen ? "the screen this test names" : exactScreen == Engine.MainScreen() ? "the main screen, or the largest where the desktop marks none" : "a screen of exactly the picture's size")} (SCREEN=<name> in a test names another)");
             start.NoBlur(name => ExeWords.Names(exe, name, true));

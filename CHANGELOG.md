@@ -1,5 +1,9 @@
 # Changes
 
+## 4.0.3
+
+- EngineHook closed right away when started from the Lab, because the Lab gave it a start option and a save folder setting it doesn't know. The Lab now asks a build which options it knows. EngineHook keeps its own saves when you play, and tests use a copy of the benchmark save
+
 ## 4.0.2
 
 - A build the whole Benchmark worked in once keeps it, whatever fails later. Before, one crash at the start, which the Lab tries again by itself, could be enough to leave only the deck. Closing the game yourself doesn't count as a failed start any more either. Builds that lost it that way have it back
