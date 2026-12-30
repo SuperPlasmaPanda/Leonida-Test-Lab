@@ -24,7 +24,7 @@ namespace Ltl
         const string UwAtWork = @"^uw: (patched the game|game code differs)|ultrawide on res=", UwSilent = "no line of the add-on changing the game";
         const string FgAtWork = @"\bwhat=fg_(created|active|frames)\b|\b[1-5] generated to each frame\b|\bdispatched its first generated frame\b|\bframe generation by \w+ at the start, [1-5] generated\b|\b(DLSS|FSR|XeSS) frame generation: on, [1-5] generated\b";   // (a build's line of frame generation at work)
         const string PtAtWork = @"\bPT: first live dispatch succeeded", PtLeftOut = @"\bPT:? (suspended|unavailable|hooks were not installed)";
-        const string SizeRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|drawn at \d+\s*[x×]\s*\d+|\bupscale=\d+x\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+|" + Upscale.MadeFor;
+        const string SizeRx = @"output\s*=\s*\d+x\d+|^\s*display\s{2,}|\bthe picture: \d+x\d+|\bupscale=\d+x\d+|\bgpu\.swapchain\s.*\bextent=\d+x\d+|" + Upscale.Feature;   // (not "drawn at": that is the size before the upscaler)
         public static readonly CheckRule[] All =
         {
             new CheckRule { Name = "Upscaler / RR", KeyRx = @"^(?!.*(_MODE|_SCALE|_QUALITY|_PRESET|_FG(_[A-Z]+)*)$).*(UPSCAL|DLSS|_RR\b|RAY_?RECON|FSR|XESS)", LogRx = @"ray_?reconstruction\s*=|ray reconstruction|^\s*upscaling\s{2,}|upscal(er|ing)\s*[=:]|\bbackend=[^,)]*\b(DLSS|FSR|XeSS)\b|" + Upscale.Feature, Not = @"shader|replac|ray reconstruction: to be had|\boptions set:", Prefer = @"ray_?reconstruction\s*=\s*true", ThenPrefer = Upscale.Feature,
@@ -255,11 +255,14 @@ namespace Ltl
         static readonly Regex named = new Regex(@"\b(?:upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality(?:_value)?)\s*[=:]\s*""?([a-z_-]+)", RegexOptions.IgnoreCase);
         // A DLSS creation record gives the render size followed by the output. Ignore earlier "at most" limits.
         public const string MadeFor = @"\b(?:(?:DLSS|Ray Reconstruction): made for|DLSS made in \d+ ms:) \[?(\d{3,4})(?:,\s*|x)(\d{3,4})\]? to \[?(\d{3,4})(?:,\s*|x)(\d{3,4})\]?";
-        public const string Feature = MadeFor + @"|\bDLSS: feature made render=\d{3,4}x\d{3,4} output=\d{3,4}x\d{3,4}\b";
+        // The same as a sentence: "the world is drawn at 1712x960, and DLSS makes 2560x1440 of it" (Warp).
+        const string Makes = @"\bdrawn at (\d{3,4})x(\d{3,4}), and (DLSS|XeSS|FSR|Ray Reconstruction)\b\D{0,30}? makes (\d{3,4})x(\d{3,4})\b";
+        public const string Feature = MadeFor + "|" + Makes + @"|\bDLSS: feature made render=\d{3,4}x\d{3,4} output=\d{3,4}x\d{3,4}\b";
         // Such a record in the words of the other ("made for [a, b] to [c, d]", "DLSS made in 144 ms: axb to cxd" as "feature made render=axb output=cxd"); any other line as it is.
         public static string LabelSizes(string line) => line.Contains("made for [", StringComparison.OrdinalIgnoreCase) || line.Contains("DLSS made in ", StringComparison.OrdinalIgnoreCase)
-            ? Regex.Replace(line, MadeFor, "DLSS: feature made render=$1x$2 output=$3x$4", RegexOptions.IgnoreCase) : line;
-        public const string LineRx = MadeFor + @"|(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
+            ? Regex.Replace(line, MadeFor, "DLSS: feature made render=$1x$2 output=$3x$4", RegexOptions.IgnoreCase)
+            : line.Contains("drawn at ") ? Regex.Replace(line, Makes, "$3: feature made render=$1x$2 output=$4x$5", RegexOptions.IgnoreCase) : line;
+        public const string LineRx = MadeFor + "|" + Makes + @"|(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
         // nativ64's lines of the upscaler really drawing. Its earlier line (what=sr_active present=) counts from the window's size,
         // which is not the picture's: that is drawn at the size set and then fitted into the window (21 Dec 2026).
         public const string AtWork = @"\bwhat=rr_live\b|\bdlss_first_dispatch=1\b";
@@ -385,7 +388,7 @@ namespace Ltl
         const string LabsOwn = "   (the Lab's own)";   // (generated frames and motion blur kept off by the Lab: a log that shows them on is told, one that says nothing leaves no doubt about what the test asked)
         // The part of a log a check reads: its first 5000 lines and its last 400, and from between them the first lines that tell of a
         // setting at work (the world, and the upscaler and the cap with it, can start far into a log).
-        static readonly Regex tells = new Regex(@"^(resolution|frame rate|settings|dlss)\s{2,}|feature made|\bupscaler=""|Ray Reconstruction|\bray_reconstruction=|on DLSS's picture|frame generation: on|DLSS: made for \[|frame interval: applied |" + Upscale.AtWork);
+        static readonly Regex tells = new Regex(@"^(resolution|frame rate|settings|dlss)\s{2,}|feature made|\bupscaler=""|Ray Reconstruction|\bray_reconstruction=|on DLSS's picture|\bdrawn at \d+x\d+, and |frame generation: on|DLSS: made for \[|frame interval: applied |" + Upscale.AtWork);
         public static string[] Window(string[] whole) => whole.Length <= 5400 ? whole
             : whole.Take(5000).Concat(whole.Skip(5000).Take(whole.Length - 5400).Where(l => l.Length < 1000 && tells.IsMatch(l)).Take(60)).Concat(whole.Skip(whole.Length - 400)).ToArray();
         internal static string Val(List<string> a) => string.Join(" ", a.Select(l => l.Substring(l.IndexOf('=') + 1).Trim().ToLowerInvariant()));

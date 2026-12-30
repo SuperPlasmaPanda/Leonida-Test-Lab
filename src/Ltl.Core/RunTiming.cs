@@ -54,6 +54,9 @@ namespace Ltl
         // Does the timing start now? 5 s after the deck. In the world: when nothing is being compiled any more (30 s in the world at least, so a full
         // turn has been seen). Still writing after 3 min: timed anyway, and the result says so. Neither seen: at a fixed second, but not in the middle of a warm-up's work.
         bool warmWaits;
+        // Until when the game itself wasn't open: a build that makes its shaders in a window of its own first (EngineHook, a minute and more
+        // at some starts) was timed at 240 s before the game was there. The fixed second and the limit count from then on, an hour at most.
+        double opened; public void NotOpen(double secs) => opened = Math.Min(secs, 3600);
         public bool StartsNow(double secs, RunWatching w, ShaderReading shaders, out string say)
         {
             say = null; if (Timed) return false; bool ready = false;
@@ -63,7 +66,7 @@ namespace Ltl
                 if (inWorld >= Math.Min(WorldWait, 30) && settled) { ready = true; say = $"{label}: nothing is being compiled {(int)inWorld} s after reaching the world: timing starts"; }
                 else if (inWorld >= Math.Max(WorldWait, 180)) { ready = Unsettled = true; say = $"{label}: still writing to disk {(int)inWorld} s after reaching the world ({w.Game.MedianWrite(secs - 20, secs):0.0} MB/s): timed anyway"; }
             }
-            bool late = secs >= FixedAt && w.World == null;
+            bool late = secs >= FixedAt + (DeckTest ? opened : 0) && w.World == null;
             if (late && WarmUp && Runner.StillMaking(shaders.Watching, shaders.Quiet, w.Game.State))
             {
                 late = false;
@@ -86,7 +89,7 @@ namespace Ltl
         double busyAt = -1; bool limitTold;
         public string PastLimit(double secs, ShaderReading shaders, string state, out string say)
         {
-            say = null; if (secs < Limit || Timed) return null; if (!Patient) return $"stopped after {Limit} s";
+            say = null; double Limit = this.Limit + (int)opened; if (secs < Limit || Timed) return null; if (!Patient) return $"stopped after {Limit} s";
             if (shaders.Watching) { if (shaders.Quiet != null) busyAt = Math.Max(busyAt, secs - shaders.Quiet.Value); }
             else if (state == "compiling" || state.EndsWith("still compiling")) busyAt = secs;
             if (!limitTold) { limitTold = true; say = $"{label}: past its {Limit} s limit; " + (WarmUp ? "a warm-up" : "queued by an agent") + ", so it goes on while the game is still " + (shaders.Watching ? "making shaders (files written in its shader caches)" : "compiling"); }

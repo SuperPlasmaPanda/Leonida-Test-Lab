@@ -23,15 +23,17 @@ namespace Ltl
         // which is what VODKA's launcher does for "Skip intro videos". Also for a build with a switch of its own: past its start screens the game asks
         // to be started again with this word, LMB 0.8.1 does so in a new process, and the end of the first one was taken for the game closing.
         public const string Argument = "-skipToIIS";
+        // (how a program's own help says so: VIctory and most forks, then EngineHook 3.2, whose first start ended in its restart too)
+        static readonly string[] HandsOn = { "Arguments for the title, after `--`", "The title's own arguments, after `--`" };
         static readonly string[] Switches = { "SKIP_BINK", "SKIP_INTRO" };
         // (first the one its pack uses in tests: what the pack starts can be a script, which names no settings)
         internal static string Switch(string exe, Engine kind) => kind.InTests.Where(l => l.EndsWith("=1")).Select(l => l.Substring(0, l.Length - 2)).FirstOrDefault(n => Switches.Any(s => n == kind.Env + s))
             ?? new[] { "VICTORY_", kind.Env }.Where(p => !string.IsNullOrEmpty(p)).SelectMany(p => Switches.Select(s => p + s)).FirstOrDefault(n => ExeWords.Names(exe, n, true));
-        // args: what the build is started with, before Engine.Args puts it into the whole line. Added to at the end, where the game's own are.
+        // args: what the build is started with, before Engine.Args puts it into the whole line. The game's own come after `--`, and it knows this one as its first only (EngineHook's source).
         internal static List<string> PastVideos(Engine kind, string exe, List<string> args)
         {
-            if (!(kind == Engine.Victory || kind.VictoryKin) || args.Contains(Argument) || !ExeWords.Has(exe, "Arguments for the title, after `--`", true)) return args;
-            if (!args.Contains("--")) args.Add("--"); args.Add(Argument); return args;
+            if (!(kind == Engine.Victory || kind.VictoryKin) || args.Contains(Argument) || !HandsOn.Any(w => ExeWords.Has(exe, w, true))) return args;
+            if (!args.Contains("--")) args.Add("--"); args.Insert(args.IndexOf("--") + 1, Argument); return args;
         }
 
         public enum Do { Nothing, Enter, Space, Done }

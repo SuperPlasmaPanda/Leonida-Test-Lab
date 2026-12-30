@@ -133,6 +133,17 @@ namespace Ltl
                 lock (asked) asked[exe] = failed == null ? DateTime.MaxValue : DateTime.UtcNow.AddMinutes(10); return failed;
             });
         }
+        // What PowerShell is told to do. As a command, not with -File: that hands "D3D12,DLSS" over as one word, which a script with a list of the
+        // names it knows refuses (Tequila 1.0.0). A script that takes one text gets one. The exit code is 1 when the script fails or refuses.
+        // text: the script's own, to see what it takes.
+        internal static string Command(string text, string script, string comps)
+        {
+            var names = comps.Split(','); var takes = Regex.Match(text ?? "", @"((?:\[[^\r\n]*\]\s*)*)\$Components\b", RegexOptions.IgnoreCase).Groups[1].Value;
+            // (a part its list doesn't have would be refused with all the others)
+            if (Regex.Match(takes, @"\[ValidateSet\(([^)]*)\)", RegexOptions.IgnoreCase) is { Success: true } set) names = names.Where(n => Regex.IsMatch(set.Groups[1].Value, $@"['""]{n}['""]", RegexOptions.IgnoreCase)).ToArray();
+            string all = Regex.IsMatch(takes, @"\[string\]", RegexOptions.IgnoreCase) ? $"'{string.Join(",", names)}'" : string.Join(",", names.Select(n => $"'{n}'"));
+            return $"& '{script.Replace("'", "''")}' -Components {all}; if (-not $?) {{ exit 1 }}";
+        }
         static string Download(string exe, string script, string logPath, Action<string> onStatus)
         {
             var root = Path.GetDirectoryName(Path.GetDirectoryName(script));
@@ -140,11 +151,12 @@ namespace Ltl
             onStatus?.Invoke($"Downloading runtimes ({comps})");
             try
             {
-                var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File {U.Quote(script)} -Components {comps}")
+                var psi = new ProcessStartInfo("powershell.exe")
                 {
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                     WorkingDirectory = root
                 };
+                foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", Command(File.ReadAllText(script), script, comps) }) psi.ArgumentList.Add(a);
                 var sb = new StringBuilder();
                 using (var p = Process.Start(psi))
                 {

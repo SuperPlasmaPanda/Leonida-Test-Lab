@@ -40,7 +40,12 @@ namespace Ltl
         {
             if (Runner.Current != label) return; Runner.Event($"{label}: stopped with {StopKey}");
             QueuePause.On(); int wait = MoveAll(Lab.Queue, Lab.Paused).Count;
-            if (Following.Name is string first && label.StartsWith(first + "-")) StopFirstTest(first);
+            if (Following.Name is string first && label.StartsWith(first + "-"))
+            {
+                // (its page goes with it: without a word the test looked lost, a tester, 30 Dec 2026)
+                var build = U.Pretty(Following.Build)[0]; StopFirstTest(first);
+                Toast("Test stopped", $"{build} is still in your builds. Nothing was counted: start its test again when you like", Txt2C, null);
+            }
             else { Skip(); SafeRefresh(); Toast("Test stopped", wait == 0 ? "Nothing else is waiting" : $"{wait} waiting {(wait == 1 ? "test is" : "tests are")} paused: \"Resume\" goes on", Txt2C, null); }
             if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal; win.Activate();
         }

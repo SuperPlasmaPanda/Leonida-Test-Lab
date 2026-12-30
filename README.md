@@ -5,7 +5,7 @@
 <p align="center"><img src="docs/img/main.png" width="760" alt="The Play page: one card per build"></p>
 
 <p align="center">
-  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.5"><b>Download 4.0.5</b></a> ·
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.6"><b>Download 4.0.6</b></a> ·
   <a href="docs/USER-GUIDE.md"><b>How to use it</b></a> ·
   <a href="#new-in-40">New in 4.0</a> ·
   <a href="#first-benchmark">First benchmark</a> ·
@@ -111,17 +111,17 @@ Every change is in the [changelog](CHANGELOG.md).
 
 ## Download
 
-Get the file for your system from the [4.0.5 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.5).
+Get the file for your system from the [4.0.6 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.6).
 
 **Windows 10 or 11**
 
-1. Download `Leonida-Test-Lab-4.0.5.zip`.
+1. Download `Leonida-Test-Lab-4.0.6.zip`.
 2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
 3. The first start asks where your game is (your own dump; no game files are in here).
 
 **Linux (64-bit)**
 
-1. Download `leonida-test-lab-4.0.5-linux-x64.tar.gz`.
+1. Download `leonida-test-lab-4.0.6-linux-x64.tar.gz`.
 2. Unpack it anywhere and start `leonida-test-lab`. It is one file with everything inside.
 3. The first start asks where your game is.
 

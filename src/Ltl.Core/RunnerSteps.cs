@@ -349,18 +349,17 @@ namespace Ltl
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Event($"{r.Label}: the build's own settings file could not be passed on: {ex.Message}"); }
             // Every timed benchmark runs uncapped (the owner, 20 Dec 2026): the build's no-cap lines (Community.NoCapLines: frame rate
             // unlimited, V-sync and frame pacing off, by what its program knows) over its launcher's, and a launcher's other cap
-            // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). Not for a warm-up (<setup>-warm),
-            // which is there to make shaders.
+            // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). A warm-up (<setup>-warm) too: it
+            // flies the same way with the same overlay, and Vodka Continued's 60 there was taken for the test's (a tester, 30 Dec 2026).
             var uncapped = Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, env);
             // (a build with its cap in a file of its own: a copy of it without a cap, unless the test names a file itself)
-            if (!IsWarmUp(r.Label))
-                try
-                {
-                    string px = own ?? "VICTORY_", program = exeLine != "" ? exeLine : rtExe; bool named = r.Lines.Skip(1).Any(l => l.StartsWith(px + "GRAPHICS_FILE=", StringComparison.OrdinalIgnoreCase));
-                    string theirs = null; if (!named && env.Remove(px + "GRAPHICS_FILE", out var its) && File.Exists(its)) theirs = its;
-                    if (CapFile.Give(px, w => !string.IsNullOrEmpty(program) && File.Exists(program) && ExeWords.Has(program, w, true), env, cacheDir, test: true, theirs) is { } write) { write(); Event($"{r.Label}: the build's frame cap is set in a copy of its own settings file"); }
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Event($"{r.Label}: the copy of the build's own settings file could not be written: {ex.Message}"); }
+            try
+            {
+                string px = own ?? "VICTORY_", program = exeLine != "" ? exeLine : rtExe; bool named = r.Lines.Skip(1).Any(l => l.StartsWith(px + "GRAPHICS_FILE=", StringComparison.OrdinalIgnoreCase));
+                string theirs = null; if (!named && env.Remove(px + "GRAPHICS_FILE", out var its) && File.Exists(its)) theirs = its;
+                if (CapFile.Give(px, w => !string.IsNullOrEmpty(program) && File.Exists(program) && ExeWords.Has(program, w, true), env, cacheDir, test: true, theirs) is { } write) { write(); Event($"{r.Label}: the build's frame cap is set in a copy of its own settings file"); }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Event($"{r.Label}: the copy of the build's own settings file could not be written: {ex.Message}"); }
             // No generated frames in a test (nor in its warm-up, so both make the same shaders), whatever the build or its launcher
             // chose: Thanos ships with FSR 2x on (23 Dec 2026). Kept with the no-cap lines: the Lab's own, over the launcher's.
             {
@@ -451,7 +450,7 @@ namespace Ltl
             if (SaveLayout.Make(eng, exe, data) is string noSave) { r.Done("not run: the benchmark save could not be given to this build"); Event($"{r.Label}: the benchmark save could not be put into this build's own layout: {noSave}"); return null; }
             string exactScreen = null;   // (the screen the pack's settings name to the game)
             start.ForBuild(data, uncapped, Runtimes.Folders(exe, eng.Env), size => exactScreen = U.Key(r.Lines, "SCREEN") is { Length: > 0 } chosen ? chosen : size.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var sw) && int.TryParse(wh[1], out var sh) ? Os.Desktop.ScreenOfSize(sw, sh) : null);
-            ForkTakes.Home(eng, exe, env, data, userHome ? null : cacheDir);
+            ForkTakes.Home(eng, exe, env, data, userHome ? null : cacheDir, TestBlur.Asked(r.Lines.Skip(1)));
             facts.AskedScreen = exactScreen;
             if (exactScreen != null) Event($"{r.Label}: the game is asked to open on {exactScreen}, {(U.Key(r.Lines, "SCREEN") == exactScreen ? "the screen this test names" : exactScreen == Engine.MainScreen() ? "the main screen, or the largest where the desktop marks none" : "a screen of exactly the picture's size")} (SCREEN=<name> in a test names another)");
             start.NoBlur(name => ExeWords.Names(exe, name, true));

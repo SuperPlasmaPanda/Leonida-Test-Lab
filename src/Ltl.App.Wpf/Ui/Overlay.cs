@@ -413,7 +413,7 @@ namespace Ltl
                     if (bench != null && onBench)
                     {
                         // (a flight: its part's own length, not PresentMon's capture, which is only a limit; in the wait before a part, what comes)
-                        if (part?.Ms == 0) t.Add($"P|{part.Value.Text}||0|");
+                        if (part?.Ms == 0) t.Add($"P|{OverlayMath.Named(bench, part.Value.Text)}||0|");
                         bool flight = part != null || File.Exists(Lab.R(bench + "-route.txt"));
                         var tf = U.Lines(flight ? Lab.R(bench + "-route-now.txt") : Lab.R(bench + "-timed.txt")); var sk = U.Key(tf, "start_utc"); double.TryParse(U.Key(tf, "seconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out var secsD); int secs = (int)Math.Round(secsD);
                         if (sk != null && secs > 0 && DateTime.TryParse(sk, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var st))
@@ -422,8 +422,8 @@ namespace Ltl
                             if (part?.Part != bestOf) { bestOf = part?.Part; bestAt = DateTime.MinValue; }
                             if (DateTime.UtcNow > bestAt) { bestAt = DateTime.UtcNow.AddSeconds(10); bestFps = OverlayMath.BestEarlier(bench, bestOf); }
                             var fr = live.Last((int)(el * 1000)).Select(f => f.Ms).OrderBy(v => v).ToList(); double now = fr.Count > 30 ? 1000 / fr[fr.Count / 2] : double.NaN;
-                            string vs = double.IsNaN(bestFps) || double.IsNaN(now) ? "" : $"{(now / bestFps - 1) * 100:+0;-0;0}% vs best ({bestFps:0.0})";
-                            t.Add($"P|{part?.Text ?? $"Timing {el:0} of {secs} s"}|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
+                            string vs = Runner.IsWarmUp(bench) ? "not counted" : double.IsNaN(bestFps) || double.IsNaN(now) ? "" : $"{(now / bestFps - 1) * 100:+0;-0;0}% vs best ({bestFps:0.0})";
+                            t.Add($"P|{OverlayMath.Named(bench, part?.Text ?? $"Timing {el:0} of {secs} s")}|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
                         }
                     }
                     if (bench != null && over.KeyWorks) t.Add($"R|Stop the test|{MainUi.StopKey}||");
