@@ -77,9 +77,10 @@ namespace Ltl
         // The Lab among the person's programs: a taskbar on Linux knows a window's name and picture only from there. Gone from the
         // menus by itself when the program is (TryExec).
         // guest: a copy that is not the person's own Lab. Without any entry COSMIC shows its default picture for the window.
+        // An entry of another Lab that is still there stays: this one's window has the same name and picture, and closing it would take the other's entry away.
         internal static void InMenu(string program, bool guest)
         {
-            Icon(); var file = Path.Combine(Data(), "applications", Name + ".desktop"); if (guest && Taken(File.Exists(file) ? File.ReadAllLines(file) : null, program, File.Exists)) return;
+            Icon(); var file = Path.Combine(Data(), "applications", Name + ".desktop"); if (Taken(File.Exists(file) ? File.ReadAllLines(file) : null, program, File.Exists)) return;
             Entry(file, "Leonida Test Lab", program, OfFolder(program, ""), "Plays and measures builds", guest, true);
         }
         // The Lab closes: its entries and pictures go again, so that nothing of it stays outside its folder. A person who asked for a

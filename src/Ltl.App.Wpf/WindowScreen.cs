@@ -10,6 +10,7 @@ namespace Ltl
     {
         public bool Open => MainUi.Current != null;
         public bool AskPack(Engine e) => MainUi.AskPack(e);
+        public bool AskFetch(string title, string words) => MainUi.AskFetch(title, words);
         public string BenchOverlayMode => MainUi.BenchOverlayMode;
         public void BenchOverlayOn(int pid, string label) => MainUi.BenchOverlayOn(pid, label);
         public void BenchOverlayOff() => MainUi.BenchOverlayOff();

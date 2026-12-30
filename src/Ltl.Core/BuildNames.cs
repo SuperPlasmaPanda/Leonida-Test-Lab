@@ -33,32 +33,48 @@ namespace Ltl
         }
 
         public static string For(string picked) => For(picked, picked, Data.KnownBuilds, out _);
-        public static void Keep(string picked, string tree)
+        public static void Keep(string picked, string tree) => Keep(picked, tree, Data.KnownBuilds);
+        internal static void Keep(string picked, string tree, Func<List<KnownBuild>> known, bool beside = false)
         {
-            var name = For(picked, tree, Data.KnownBuilds, out var folder); if (folder == null) return;
+            var name = For(picked, tree, known, out var folder, beside); if (folder == null) return;
             lock (gate) { var d = new Dictionary<string, string>(All(), StringComparer.OrdinalIgnoreCase) { [folder] = name }; U.Append(KeptIn, folder + "|" + name + "\r\n"); names = d; }
         }
-        // picked: the folder added (or the one of the program added); tree: where its program was found. folder: what the name is to be kept for; null: it is the usual name.
-        internal static string For(string picked, string tree, Func<List<KnownBuild>> known, out string folder)
+        // picked: the folder added (or the one of the program added); tree: where its program was found. folder: what the name is to be kept for; null: it is the usual name. beside: other builds are known to lie in the folder above.
+        internal static string For(string picked, string tree, Func<List<KnownBuild>> known, out string folder, bool beside = false)
         {
             folder = null; var usual = U.BuildName(tree); if (string.IsNullOrEmpty(picked) || string.IsNullOrEmpty(tree)) return usual;
             picked = Paths.Bare(Paths.Local(picked)); tree = Paths.Bare(Paths.Local(tree));
             if (Kept(tree) != null || BuildSettings.Inside(tree, Lab.Builds) || !BuildSettings.Inside(tree, picked)) return usual;
             string above = U.NameFolder(tree, U.ProgramsIn(tree)), own = U.NameFolder(picked, null);
-            if (U.Leaf(above) != usual || BuildSettings.Inside(above, own) || !BuildSettings.Inside(own, above)) return usual;   // (named after the folder picked, or one in it)
-            var all = known(); bool taken(string n) => all.Any(b => !BuildSettings.Inside(b.Dir, own) && n.Equals(U.BuildName(b.Dir), StringComparison.OrdinalIgnoreCase)) || Directory.Exists(Path.Combine(Lab.Builds, n));
-            if (!taken(usual) && !Beside(above, own)) return usual;
-            var name = U.Leaf(own).Replace('|', ' '); if (taken(name)) name = usual + "-" + name;
-            for (int i = 2; taken(name) && i < 100; i++) name = (i == 2 ? name : name.Substring(0, name.LastIndexOf('-'))) + "-" + i;
-            folder = own; return name;
+            if (U.Leaf(above) != usual) return usual;
+            var all = known(); bool deeper = BuildSettings.Inside(above, own);   // (named after the folder picked, or one in it)
+            if (deeper)
+            {
+                // (Coroq\engine and Vodka\engine are two builds: the second one is named after the folder picked, or the one its program's folder is in)
+                own = above; if (!taken(usual)) return usual;
+                string at = U.Leaf(U.NameFolder(picked, null)), over = U.Leaf(Path.GetDirectoryName(above));
+                return Free(!string.IsNullOrEmpty(at) && !at.Equals(usual, StringComparison.OrdinalIgnoreCase) ? at : string.IsNullOrEmpty(over) ? usual : over + "-" + usual, out folder);
+            }
+            if (!BuildSettings.Inside(own, above)) return usual;
+            bool taken(string n) => all.Any(b => !BuildSettings.Inside(b.Dir, own) && Same(n, U.BuildName(b.Dir))) || Directory.Exists(Path.Combine(Lab.Builds, n)) || Directory.Exists(Path.Combine(Lab.Builds, Data.Clean(n)));
+            if (!taken(usual) && !beside && !Beside(above, own)) return usual;
+            return Free(U.Leaf(own), out folder);
+            string Free(string name, out string keptFor)
+            {
+                name = name.Replace('|', ' '); if (taken(name)) name = usual + "-" + name;
+                for (int i = 2; taken(name) && i < 100; i++) name = (i == 2 ? name : name.Substring(0, name.LastIndexOf('-'))) + "-" + i;
+                keptFor = own; return name;
+            }
         }
-        // Does the folder hold another build beside this one: a game's program in another folder of it, or in that one's bin?
+        // ("fork 2" and "fork-2" are one name: files kept by a build's name are written so)
+        internal static bool Same(string a, string b) => Data.Clean(a).Equals(Data.Clean(b), StringComparison.OrdinalIgnoreCase);
+        // Does the folder hold another build beside this one: a game's program in another folder of it, or in that one's bin or native?
         static bool Beside(string above, string own)
         {
             try
             {
                 return Directory.EnumerateDirectories(above).Take(200).Where(d => !BuildSettings.Inside(own, d))
-                    .Any(d => new[] { d, Path.Combine(d, "bin") }.Where(Directory.Exists).Any(x => Directory.EnumerateFiles(x).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(f)).Take(20).Any(Engine.KnownGame)));
+                    .Any(d => new[] { d, Path.Combine(d, "bin"), Path.Combine(d, "native") }.Where(Directory.Exists).Any(x => Directory.EnumerateFiles(x).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(f)).Take(20).Any(Engine.KnownGame)));
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
         }

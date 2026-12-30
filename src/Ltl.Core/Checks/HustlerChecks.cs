@@ -28,6 +28,13 @@ namespace Ltl
             File.WriteAllText(Path.Combine(bin, "other.dll"), "OTHER_GAME_DIR"); foreach (var part in new[] { "render.pack", "render.pipelines" }) File.WriteAllText(Path.Combine(bin, part), ""); File.WriteAllText(Path.Combine(bin, "D3D12", "D3D12Core.dll"), "");
             return exe;
         }
+        // The same, as a download without its program (own), and as the build's own tool left it (made).
+        internal static void Unready(string own, string made)
+        {
+            var from = Path.GetDirectoryName(Build(Path.Combine(made, "x"))); File.AppendAllText(Path.Combine(from, "newgame_game.dll"), "\0NEWG_PC_RENDER_PREPARE\0created.bin"); File.Delete(Path.Combine(from, "render.pipelines"));
+            Directory.CreateDirectory(own); File.Copy(Path.Combine(from, "newgame_game.dll"), Path.Combine(own, "newgame_game.dll")); File.WriteAllText(Path.Combine(own, "maker.exe"), "pc-program\0newgame_game.dll");
+            Directory.CreateDirectory(Path.Combine(made, "D3D12")); foreach (var f in Directory.GetFiles(from, "*", SearchOption.AllDirectories)) File.Move(f, Path.Combine(made, Path.GetRelativePath(from, f))); Directory.Delete(Path.Combine(made, "x"), true);
+        }
         static void InFolder(Action<string> work)
         {
             var root = Path.Combine(Path.GetTempPath(), "ltl-own-program-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);

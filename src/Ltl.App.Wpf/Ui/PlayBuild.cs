@@ -115,7 +115,7 @@ namespace Ltl
             {
                 var key = exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
                 lock (nvKinds) { if (nvKinds.TryGetValue(key, out var known) && (known != null || later != null)) return known ?? NvHeapSetting.Kind.None; nvKinds[key] = null; }   // (null: being read)
-                NvHeapSetting.Kind read() { NvHeapSetting.Kind kind; try { kind = NvHeapSetting.Of(exe).Kind; } catch { kind = NvHeapSetting.Kind.None; } lock (nvKinds) nvKinds[key] = kind; return kind; }
+                NvHeapSetting.Kind read() { NvHeapSetting.Kind kind; try { kind = NvHeapSetting.KindFor(exe); } catch { kind = NvHeapSetting.Kind.None; } lock (nvKinds) nvKinds[key] = kind; return kind; }
                 if (later == null) return read();
                 System.Threading.ThreadPool.QueueUserWorkItem(_ => { if (read() != NvHeapSetting.Kind.None) later(); });
             }

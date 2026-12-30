@@ -99,8 +99,8 @@ namespace Ltl
         public static HashSet<string> SwitchesIn(string file, string prefix, Regex rx = null)
         {
             var found = new HashSet<string>(); rx = rx ?? new Regex(Regex.Escape(prefix) + "[A-Z0-9_]{3,48}");
-            foreach (Match m in rx.Matches(System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(file))))
-                foreach (var one in Regex.Split(m.Value, "(?=" + Regex.Escape(prefix) + ")")) if (one.Length > prefix.Length + 2 && one.StartsWith(prefix)) found.Add(one.TrimEnd('_'));
+            foreach (var m in new ProgramText(file).All(rx).Distinct())
+                foreach (var one in Regex.Split(m, "(?=" + Regex.Escape(prefix) + ")")) if (one.Length > prefix.Length + 2 && one.StartsWith(prefix)) found.Add(one.TrimEnd('_'));
             return found;
         }
         // The table: each switch and which builds have it. The ones not every build has come first.

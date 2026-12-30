@@ -279,6 +279,33 @@ namespace Ltl
             Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
         }
 
+        // A test that did not run because the build's shader preparation failed or refused how it was called: with what its program said.
+        internal static void FromPrep(string label, string build, string exe, string args, string why)
+        {
+            if (!On) return; var r = Make("lab-error", "no result: shader preparation failed", build, exe, args, why, ToolSaid(PrepAt(label)).TakeLast(5));
+            if (Full) { var o = new List<KeyValuePair<string, string>>(); Add(o, "The shader preparation, the end of what it said", PrepLog()); r["logs"] = AsSent(o); }
+            Queue(Fit(r));
+        }
+        const string StoppedName = "Shader preparation, warm-up, setup: how each went; a build's own crash log";
+        // What one of a build's own tools was started with, and how it ended: kept beside its log (at: that log's path without its ending).
+        internal static void ToolStarted(string at, string exe, string args) { try { U.Write(at + "-asked.txt", $"{Path.GetFileName(exe)} {args}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+        internal static void ToolEnded(string at, string how) => U.Log(at + "-asked.txt", how);
+        internal static string PrepAt(string label) => Lab.R(label + "-prep");
+        static List<string> ToolSaid(string at) => new[] { ".log", ".err", ".log.err" }.SelectMany(f => U.Tail(at + f, 15)).Select(l => Regex.Replace(l, @"\x1b\[[0-9;]*m", "").Trim()).Where(l => l != "").Select(l => Crash.One(l, 400)).ToList();
+        // The newest of these logs, whatever became of it: when, what the tool was asked, how it ended, the end of what it said.
+        static List<string> ToolLog(string what, string dir, string ending)
+        {
+            try
+            {
+                var last = !Directory.Exists(dir) ? null : new DirectoryInfo(dir).EnumerateFiles("*" + ending + ".*").Where(f => f.Extension is ".log" or ".err").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault(); if (last == null) return new List<string>();
+                var name = last.Name.Substring(0, last.Name.LastIndexOf(ending + ".", StringComparison.Ordinal) + ending.Length);
+                return new[] { $"{what} ({name}, {last.LastWriteTime:s}): what the tool was asked, how it ended, the end of what it said:" }.Concat(U.Lines(Path.Combine(dir, name + "-asked.txt")).Select(l => Crash.One(l, 1500))).Concat(ToolSaid(Path.Combine(dir, name))).Append("").ToList();
+            }
+            catch (Exception e) { Diagnostics.Log("bug report: " + what, e); return new List<string>(); }
+        }
+        static List<string> PrepLog() => ToolLog("The last shader preparation before a test", Lab.Results, "-prep");
+        static IEnumerable<string> ToolLogs() => PrepLog().Concat(ToolLog("The last shader warm-up from the Play page", Lab.R("play"), "-preload")).Concat(ToolLog("The last build got ready with its own tool", Lab.Results, "build-setup"));
+
         // ---------------- sending ----------------
         // (automatic reports sent today: the person's own, from the bug button, are not counted)
         public static int SentToday() { try { return Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Count(f => !IsUser(f) && File.GetLastWriteTime(f).Date == DateTime.Today) : 0; } catch { return 0; } }
@@ -353,12 +380,12 @@ namespace Ltl
         {
             var o = new List<KeyValuePair<string, string>>();
             void add(string name, IEnumerable<string> lines) => Add(o, name, lines);
-            add(CardReport.Name, CardReport.Lines());
+            add(CardReport.Name, CardReport.Lines()); add(ReportState.Name, ReportState.Lines());
             try
             {
                 add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
-                add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)).Concat(new[] { "", "Errors the Lab went on after:" }).Concat(U.Tail(Lab.R("skipped-errors.txt"), 20)));
-                add("Window errors and freezes (last lines)", U.Tail(Lab.R("window-errors.txt"), 20).Concat(U.Tail(Lab.R("window-freezes.txt"), 12)));
+                add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)).Concat(new[] { "", "Errors the Lab went on after:" }).Concat(U.Tail(Lab.R("skipped-errors.txt"), 20)).Concat(new[] { "", "Window errors and freezes:" }).Concat(U.Tail(Lab.R("window-errors.txt"), 20)).Concat(U.Tail(Lab.R("window-freezes.txt"), 12)));   // (in one part: the relay takes twelve)
+                add(StoppedName, ToolLogs().Concat(ReportState.OwnCrashLog()));
                 var play = Lab.R("play");
                 var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").Where(d => Regex.IsMatch(Path.GetFileName(d).Substring(build.Length), @"^-\d{8}-\d{6}$")).OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();   // (its own sessions: "vodka-*" is vodka-0.9.0's folder too)
                 if (last != null)
@@ -410,8 +437,13 @@ namespace Ltl
         // Letters outside English take 2 to 4 bytes and quotes two: the longest log gives up its oldest part, bit by bit, until the relay takes the report.
         static Dictionary<string, object> Fit(Dictionary<string, object> r)
         {
-            while (Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax && Json.L(r, "logs").Cast<Dictionary<string, object>>().Where(x => Json.S(x, "name") != CardReport.Name && !(Json.S(x, "name") ?? "").Contains(LedUpName, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => Json.S(x, "text").Length).FirstOrDefault() is { } l && Json.S(l, "text") is { Length: > 200 } t)
-                l["text"] = "…" + t.Substring(Math.Max(100, t.Length / 10));
+            bool Over() => Encoding.UTF8.GetByteCount(Json.Write(r)) > BytesMax; string Of(object l) => Json.S(l, "text") ?? ""; bool Whole(string name) => name == CardReport.Name || name == ReportState.Name || name == StoppedName || name.Contains(LedUpName, StringComparison.OrdinalIgnoreCase);
+            var logs = Json.L(r, "logs").Cast<Dictionary<string, object>>().ToList();
+            // (the settings, asked for one by one in what led up to it too, count double: they go first)
+            while (Over() && logs.Where(x => !Whole(Json.S(x, "name") ?? "") && Of(x).Length > 200).OrderByDescending(x => Of(x).Length * ((Json.S(x, "name") ?? "").Contains(": settings") ? 2 : 1)).FirstOrDefault() is { } l)
+                l["text"] = "…" + Of(l).Substring(Math.Max(100, Of(l).Length / 10));
+            // (still too big: the others give up their end, the longest first; what they begin with says most)
+            while (Over() && logs.OrderByDescending(x => Of(x).Length).FirstOrDefault() is { } big && Of(big).Length > 200) big["text"] = Of(big).Substring(0, Of(big).Length - Math.Max(100, Of(big).Length / 10)).TrimEnd('…') + "…";
             return r;
         }
         public static Dictionary<string, object> MakeUser(bool bug, string title, string message, string build, string exe, List<KeyValuePair<string, string>> logs)

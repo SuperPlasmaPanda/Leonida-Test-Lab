@@ -64,7 +64,7 @@ namespace Ltl
                 using var here = new System.Threading.Mutex(true, "Local\\" + MainUi.FolderName, out bool free);
                 if (!mine && free) { Native.BringToFront(); MessageBoxW(IntPtr.Zero, MainUi.OtherOpen, "Leonida Test Lab", 0x40); return 0; }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); Native.BringToFront(); return 0; }
-                Lab.MoveIntoData(); Engine.WriteList();
+                Lab.MoveIntoData(); Engine.WriteList(); MixedUp.Once();
                 // (started: the version an update replaced is not needed any more)
                 MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
                 new MainUi().Run();

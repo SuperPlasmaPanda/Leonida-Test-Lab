@@ -394,7 +394,7 @@ namespace Ltl
                     var c = U.Lines(f).Select(l => l.Trim()).Where(l => l != "" && !l.StartsWith("#")).ToArray(); if (c.Length < 1) continue;
                     // The build's folder and its saved launcher (exe line empty: `victory play` builds run their own victory.exe).
                     var tree = Path.Combine(Lab.Builds, c[0]);
-                    var lf = Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt");
+                    var lf = Runner.LaunchFileOf(tree);
                     string exe = null; string[] lc = new string[0];
                     if (File.Exists(lf)) { lc = U.Lines(lf); if (lc.Length < 4) continue; exe = lc[1]; if (string.IsNullOrEmpty(exe)) exe = Engine.Victory.Built(tree); }
                     else { var match = list.FirstOrDefault(x => string.Equals(x.Name, c[0], StringComparison.OrdinalIgnoreCase) || string.Equals(x.Folder, c[0], StringComparison.OrdinalIgnoreCase)); if (match != null) { exe = match.Exe; lc = new[] { "", "", "", "" }.Concat(match.Settings).ToArray(); } else if (Directory.Exists(tree)) exe = Engine.FindExe(tree); }
@@ -415,7 +415,7 @@ namespace Ltl
                         string exe; lock (exeIn) { var kinds = Engine.All; if (exeInBy != kinds) { exeIn.Clear(); exeInBy = kinds; } if (!exeIn.TryGetValue(tree, out exe) || !File.Exists(exe)) { exe = Engine.FindExe(tree); if (exe != null && Settled(tree, DateTime.UtcNow)) exeIn[tree] = exe; } }   // (kept once the folder is whole: a better one may still come; nor is one that is gone: an update can bring a program of another name)
                         if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
-                        var lc = U.Lines(Path.Combine(dir, Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"));
+                        var lc = U.Lines(Runner.LaunchFileOf(tree));
                         if (lc.Length >= 4)
                             list.Add(new KnownBuild { Name = bn, Folder = bn, Label = $"{bn}   ({Regex.Replace(lc[0], @" \(.*$", "")})", Info = "local build", Dir = Path.GetDirectoryName(exe), Exe = exe, Args = lc[2], Settings = lc.Skip(4).ToArray() });
                         else
@@ -439,6 +439,18 @@ namespace Ltl
             }
             return list.OrderBy(b => b.Source).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
+
+        // Whether a build of this name is there: in Builds, or one that lies in a folder of the person's. (A name stands for one build: its results, cache and settings go by it.)
+        public static bool BuildThere(string name) => Directory.Exists(Path.Combine(Lab.Builds, name)) || Outside(name);
+        static bool Outside(string name) => KnownBuilds().Any(b => !Paths.In(b.Dir, Lab.Builds) && (BuildNames.Same(U.BuildName(b.Dir), name) || string.Equals(U.PrettyFull(b.Name), U.PrettyFull(name), StringComparison.OrdinalIgnoreCase)));
+        // The folder in Builds a download goes to: the one asked for, or one with a number behind it while that name is another build's. again: a later test of the same download, which is there already.
+        internal static string FolderFor(string tree, bool again)
+        {
+            if (!Paths.In(tree, Lab.Builds) || Directory.Exists(tree) || !Outside(U.Leaf(tree))) return tree;
+            for (int i = 2; ; i++) { var other = Paths.Bare(tree) + "-" + i; if (again && Directory.Exists(other) || !BuildThere(U.Leaf(other))) return other; }
+        }
+        // Whether another build is shown by this name.
+        internal static bool ShownAlready(string shown, string build) => KnownBuilds().Any(b => !string.Equals(U.BuildName(b.Dir), build, StringComparison.OrdinalIgnoreCase) && string.Equals(U.PrettyFull(b.Name), shown.Trim(), StringComparison.OrdinalIgnoreCase));
 
         public static string NameFrom(string p)
         {

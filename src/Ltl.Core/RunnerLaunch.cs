@@ -63,7 +63,16 @@ namespace Ltl
         }
 
         // (an underscore of the folder's own is doubled: "North Bay" and "North_Bay" are two builds)
-        internal static string LaunchFile(string tree) => Path.Combine(Lab.R("launchers"), Regex.Replace(tree.Replace("_", "__"), @"[:\\/ ]+", "_") + ".txt");
+        // ("fork 2" and "fork\2" are written alike: the one that is there already keeps the file, the other gets one with a mark of its own path)
+        internal static string LaunchFile(string tree) => LaunchFileIn(Lab.R("launchers"), tree);
+        static string LaunchFileIn(string folder, string tree)
+        {
+            var f = Path.Combine(folder, Regex.Replace(tree.Replace("_", "__"), @"[:\\/ ]+", "_") + ".txt"); var c = U.Lines(f);
+            bool another = c.Length >= 4 && Path.GetDirectoryName(Paths.Local(c[1])) is { Length: > 0 } its && !Paths.In(its, tree) && !Paths.In(tree, its);
+            return !another ? f : f.Substring(0, f.Length - 4) + "~" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Paths.Bare(tree).ToLowerInvariant()))).Substring(0, 8) + ".txt";
+        }
+        // A build's record; one from before "_" was written as "__" too.
+        internal static string LaunchFileOf(string tree) { var f = LaunchFile(tree); return File.Exists(f) ? f : Path.Combine(Lab.R("launchers"), Regex.Replace(tree, @"[:\\/ ]+", "_") + ".txt"); }
         // Files in `from` that `to` does not have yet, copied (nothing overwritten). Returns how many.
         internal static int SeedCache(string from, string to)
         {
@@ -199,7 +208,7 @@ namespace Ltl
             return SettingsInfo.TopDir(r.Tree) ?? (added != "" && Directory.Exists(added) && Paths.In(r.Tree, added) && !SettingsStudy.IsEveryones(added) ? added : r.Tree);
         }
         // (one kept file for each console: a build can have a start file for each, with other settings)
-        static string LaunchFile(string tree, string console) => console == "series-x" ? LaunchFile(tree) : Path.Combine(Lab.R("launchers"), console, Path.GetFileName(LaunchFile(tree)));
+        static string LaunchFile(string tree, string console) => LaunchFileIn(console == "series-x" ? Lab.R("launchers") : Path.Combine(Lab.R("launchers"), console), tree);
 
         // How the build's own launcher starts the game: settings, program, extra arguments and folder. Kept in
         // Results\Internal\launchers until a script or settings file of the build changes. In this order:
@@ -226,7 +235,9 @@ namespace Ltl
                 try
                 {
                     r.Progress($"Asking its launcher ({Path.GetFileName(w)}) how it starts the game", 6);
-                    var c = LauncherAsk.Plan(w, top); var asked = Started(c, Path.GetFileName(w) + " (the settings it names)"); SaveLaunch(r.Tree, asked, console); return asked;
+                    var c = LauncherAsk.Plan(w, top); var asked = Started(c, Path.GetFileName(w) + " (the settings it names)");
+                    if (NoGame(asked.Exe)) throw new Exception($"it starts {Path.GetFileName(asked.Exe)}, which is not the game's program");
+                    SaveLaunch(r.Tree, asked, console); return asked;
                 }
                 catch (Exception e) when (!(e is StopRunner)) { why = $"its launcher ({Path.GetFileName(w)}) did not tell its settings: {e.Message}"; }
 
@@ -255,6 +266,9 @@ namespace Ltl
             why = null; if (!passing) return keep(res);
             SaveLaunch(r.Tree, res, console); File.Delete(stampFile); return res;   // (no stamp: run again for the next test)
         }
+        // A launcher may start a helper that gets the game ready and starts it in its turn (Vodka Continued's vodka-native.exe): what that one is
+        // told is not for the game, and started as a game it prints its help and ends.
+        internal static bool NoGame(string exe) => File.Exists(exe) && !Engine.IsGameExe(exe);
         // A start of the game's program by a launcher, as the Test Lab keeps it. The game's folder, the save and the shader
         // cache are the Test Lab's own, as in every run: a launcher's choice of them is left out.
         internal static Launch Started(LauncherCopy.Call c, string from)

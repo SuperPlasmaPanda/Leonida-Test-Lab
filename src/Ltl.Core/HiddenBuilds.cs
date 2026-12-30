@@ -31,6 +31,8 @@ namespace Ltl
             Keep(all.Where(h => h != was).Append(now));
             if (results.Count > 0) Data.KeepArchived(archived.Concat(results));
         });
+        // The build has another name now: it stays hidden, or shown.
+        internal static void Renamed(string from, string to) { var all = All(); foreach (var h in all.Where(h => h.Names.Contains(from, StringComparer.OrdinalIgnoreCase))) h.Names.Add(to); if (all.Any(h => h.Names.Contains(to))) Keep(all); }
         // By any of its names, as a build that is added again has it.
         public static void Back(string name) { foreach (var h in All().Where(h => h.Names.Append(h.Build).Contains(name)).ToList()) Show(h.Build); }
         public static void Show(string build) => Data.Alone("archived.txt", () =>

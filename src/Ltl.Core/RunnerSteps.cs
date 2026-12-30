@@ -258,9 +258,10 @@ namespace Ltl
                 // which lists a build outside Builds\ only by its exe, would never show it.)
                 else if (string.IsNullOrEmpty(lr.Exe) && lr.From.IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) >= 0 && File.Exists(exeP))
                     SaveLaunch(r.Tree, new Launch { From = lr.From, Exe = exeP, Args = lr.Args ?? "", Dir = string.IsNullOrEmpty(lr.Dir) ? Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep : lr.Dir, Lines = lr.Lines ?? new string[0] });
-                if (ShownFor(r.Key("REPO"), r.Tree, r.Key("SHOWN")) is string shown) U.SetName(U.BuildName(r.Tree), shown);
+                if (ShownFor(r.Key("REPO"), r.Tree, r.Key("SHOWN")) is string shown)
+                { if (!Data.ShownAlready(shown, U.BuildName(r.Tree))) U.SetName(U.BuildName(r.Tree), shown); else Event($"{r.Label}: another build is called \"{shown}\" already, so this one is shown as {U.PrettyFull(U.BuildName(r.Tree))}"); }
                 if (Hustler.Lacks(exeP) is string parts) Event($"{U.BuildName(r.Tree)} was added but can't start yet: {parts}");
-                else if (Hustler.Lacks(exeP, warmUp: true) is string list) Event($"{U.BuildName(r.Tree)} was added and can be played, but its shaders can't be made beforehand: {list}");
+                else if (Hustler.Lacks(exeP, warmUp: true, cache: Path.Combine(cacheDir, "hustler")) is string list) Event($"{U.BuildName(r.Tree)} was added and can be played, but its shaders can't be made beforehand: {list}");
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
                 HiddenBuild.Back(U.BuildName(r.Tree));   // (one removed or hidden before, added again: to be seen again)
                 Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)");
@@ -508,7 +509,7 @@ namespace Ltl
             };
             lifetime.Advance(RunLifetime.Phase.Capture);
             var measured = MeasureGame(session, game.Value);
-            if (facts.Locked && !r.Skipped && LockedTest.HostOfItsOwn(exe, workDir)) LockedTest.Flown(exe, U.Lines(routeResultsFile));
+            if (facts.Locked && !r.Skipped && LockedTest.HostOfItsOwn(exe, workDir)) LockedTest.Flown(exe, U.Lines(routeResultsFile), r.Has("RETRY=1"), U.Lines(Lab.R(r.Label + "-crash.txt")));
             return measured;
         }
 

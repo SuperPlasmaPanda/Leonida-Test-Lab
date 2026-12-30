@@ -113,7 +113,7 @@ namespace Ltl
             if (lastPlay != null)
                 try
                 {
-                    var all = File.ReadLines(lastPlay.FullName).Take(5000).ToList();
+                    var all = AbSummary.ReadLines(lastPlay.FullName).Take(5000).ToList();   // (also while the game still writes it)
                     var st = all.FirstOrDefault(l => l.StartsWith("Settings: ")); passed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     if (st != null) foreach (var p in Regex.Split(st.Substring(10), @" (?=[A-Z][A-Z0-9_]*=)")) { var q = p.Split(new[] { '=' }, 2); if (q.Length == 2) passed[q[0]] = q[1]; }
                     log = all.Skip(3).ToList();

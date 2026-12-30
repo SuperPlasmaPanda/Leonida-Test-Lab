@@ -8,6 +8,7 @@ namespace Ltl
     {
         bool Open { get; }
         bool AskPack(Engine e);                       // may this build pack be downloaded
+        bool AskFetch(string title, string words);    // may a build's own tool download what it needs
         string BenchOverlayMode { get; }
         void BenchOverlayOn(int pid, string label);
         void BenchOverlayOff();
@@ -23,6 +24,7 @@ namespace Ltl
     {
         public bool Open => false;
         public bool AskPack(Engine e) => false;
+        public bool AskFetch(string title, string words) => false;
         public string BenchOverlayMode => OverlayModes.Of("BenchOverlay", "detailed");
         public void BenchOverlayOn(int pid, string label) { }
         public void BenchOverlayOff() { }

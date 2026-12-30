@@ -41,6 +41,13 @@ namespace Ltl
             }
             catch { return false; }
         }
+        // The same before a build's own tool downloads what the build needs (SetUp.cs).
+        internal static bool AskFetch(string title, string words)
+        {
+            var ui = Current; if (ui == null || ui.win == null) return false;
+            // (not on top of an update's patch notes: once they are closed, or after ten minutes)
+            try { ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ApplicationIdle); ui.notesRead?.Wait(TimeSpan.FromMinutes(10)); return (bool)ui.win.Dispatcher.Invoke(new Func<bool>(() => ui.Box(words, title, "Download"))); } catch { return false; }
+        }
         readonly Dictionary<string, FrameworkElement> ui = new Dictionary<string, FrameworkElement>();
         MenuItem menuOpen, menuCopy, menuReport;
         DispatcherTimer timer;

@@ -4,6 +4,7 @@
 //   ltl mcp                   all of them for an AI agent, over standard input and output
 //   ltl run                   runs the queued tests, as the window does while it is open, and stops when none is left
 //                             (ltl run stay: waits for more). Ctrl+C stops: the test going on is done again next time
+//   ltl builds                the builds the Lab shows, a line of JSON each: name, program, cache folder (tools/build-mix looks at them)
 //   ltl selftest              the checks that need neither a window nor Windows, in a folder of their own
 //   --lab <folder>, in front  the Lab folder to use (Settings.txt, Results, Builds); without it, the one ltl is in
 using System;
@@ -32,7 +33,8 @@ namespace Ltl
             if (args.Length == 4 && args[0] == "windowcheck" && Os.Name == "Linux") return LinuxChecks.Windows(args[1], args[2], args[3]);
             try { Lab.Init(folder); OwnTemp.Use(); ShippedFiles.Unpack(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Console.Error.WriteLine("The Test Lab cannot use its folder: " + e.Message); return 1; }
-            if (args.Length > 0 && args[0] == "run") return RunQueue(args.Contains("stay"));
+            if (args.Length > 0 && args[0] == "run") { MixedUp.Once(); return RunQueue(args.Contains("stay")); }
+            if (args.Length > 0 && args[0] == "builds") { foreach (var b in Data.KnownBuilds()) Console.WriteLine(Json.Write(new Dictionary<string, object> { ["name"] = b.Name, ["shown"] = U.PrettyFull(b.Name), ["tested_as"] = b.Tested, ["exe"] = b.Exe, ["dir"] = b.Dir, ["cache"] = Engine.CacheName(b.Dir), ["hidden"] = HiddenBuild.Has(HiddenBuild.All(), b.Name) }).Replace("\r", "").Replace("\n", "")); return 0; }
             return Agent.Main(args);
         }
 

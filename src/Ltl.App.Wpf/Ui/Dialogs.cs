@@ -76,7 +76,7 @@ namespace Ltl
                 if (n == "") { err.Text = "Give it a name."; return; }
                 string target = isUrl ? System.IO.Path.Combine(Lab.Builds, n) : null;
                 if (isUrl && Data.BeingAdded(target)) { err.Text = $"A build named {n} is being added already: pick another name."; return; }
-                if (isUrl && Directory.Exists(System.IO.Path.Combine(Lab.Builds, n))) { err.Text = $"There is a build named {n} already: pick another name."; return; }
+                if (isUrl && Data.BuildThere(n)) { err.Text = $"There is a build named {n} already: pick another name."; return; }
                 var lines = new List<string> { $"add-{n}-{DateTime.Now:MMddHHmmss}", $"WHY=Adds the build {n} (gets it, builds it, reads how its launcher starts it)" };
                 if (isUrl) lines.AddRange(new[] { "REPO=" + System.IO.Path.Combine(Lab.Builds, n), "FETCH=" + p, "AUTO=1" });
                 else if (isDir) lines.AddRange(new[] { "REPO=" + p, "AUTO=1" });
@@ -176,7 +176,7 @@ namespace Ltl
             void SayTest()
             {
                 var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var route = (U.Key(lines, "ROUTE") ?? "").Trim();
-                var what = LockedTest.IsBenchmark(route) ? "Five places: " + LockedTest.PlacesShown : route != "" ? "Only " + RouteBench.Shown(route) : LockedTest.CanBenchmark(k.Exe) ? "Only the deck" : "The whole Benchmark doesn't run in this build, so only the deck is timed";
+                var what = LockedTest.IsBenchmark(route) ? "Five places: " + LockedTest.PlacesShown : route != "" ? "Only " + RouteBench.Shown(route) : LockedTest.CanBenchmark(k.Exe) ? "Only the deck" : "The Lab's camera could not start in this build twice, so only the deck is timed. To try the whole Benchmark again, add the line LOCKED=1 under More options";
                 d.Get<TextBlock>("TestTime").Text = what + $". About {Math.Round(SpinLength.MinutesOf(BenchmarkPreset.WithDefaults(lines, false)))} minutes a run." + (lines.Select(l => Regex.Match(l, @"RESOLUTION\s*=\s*(\d{3,5})\s*[xX×]\s*(\d{3,5})$")).FirstOrDefault(m => m.Success) is { } at ? $" At {at.Groups[1].Value} × {at.Groups[2].Value}." : "");
             }
             pickBox.SelectionChanged += (s, e) => { if (presetBox.SelectedIndex <= 0) Usual(); SayTest(); };
