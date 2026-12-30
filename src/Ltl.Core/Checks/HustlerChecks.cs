@@ -20,7 +20,7 @@ namespace Ltl
             Encoding.ASCII.GetBytes(section).CopyTo(b, 392); U32(392 + 16, 1024); U32(392 + 20, 1024); Encoding.ASCII.GetBytes(contents).CopyTo(b, 1024); return b;
         }
         // The made-up build: START.cmd and its settings on top, the program and its library in bin. Its program's path.
-        static string Build(string root, string name = "newgame", string env = "NEWG_")
+        internal static string Build(string root, string name = "newgame", string env = "NEWG_")
         {
             var bin = Path.Combine(root, "bin"); Directory.CreateDirectory(Path.Combine(bin, "D3D12")); var exe = Path.Combine(bin, name + ".exe");
             File.WriteAllBytes(exe, Program(".pcdata", "HUSTLER2\0\0" + name + "_game.dll\0", 185020416));

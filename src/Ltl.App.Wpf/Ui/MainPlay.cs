@@ -134,6 +134,7 @@ namespace Ltl
                 return;
             }
             if ((Hustler.Lacks(k.Exe) ?? Os.Processes.Lacks(k.Exe)) is string lacks) { NotPlayed($"{k.Name} cannot start on this PC: {lacks}."); return; }
+            if (ShadersFirst(k, mode)) { notPlayed = "shaders that are on this PC already are copied for it first, then it starts"; return; }
             Runner.ClearInputStubs();
             var mySave = Lab.MySave;
             if (!Directory.Exists(mySave))

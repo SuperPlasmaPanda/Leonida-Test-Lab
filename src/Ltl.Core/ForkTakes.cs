@@ -45,12 +45,32 @@ namespace Ltl
 
         internal static bool NoDataDir(Engine eng, string exe) => eng.VictoryKin && !string.IsNullOrEmpty(eng.Env) && ExeWords.Has(exe, eng.Env + "DATA_DIR is no longer read", true);
 
-        // The shaders' folder by its own setting (it does not look in LOCALAPPDATA): the same for a warm-up, Play and a test.
+        // The shaders' folder by its own setting (it does not look in LOCALAPPDATA): the same for a warm-up, Play and a test. It is the program's own
+        // where it has shaders already: given another one it made them all again. Its own benchmark uses that folder for its runs too.
         internal static void Folders(Engine eng, string exe, IDictionary<string, string> set, string cache)
         {
             if (!NoDataDir(eng, exe)) return;
             set.Remove(eng.Env + "DATA_DIR");
-            if (cache != null && !set.ContainsKey(eng.Env + "CACHE_DIR")) set[eng.Env + "CACHE_DIR"] = Path.Combine(cache, eng.Name);
+            if (cache != null && !set.ContainsKey(eng.Env + "CACHE_DIR")) { var ours = Path.Combine(cache, eng.Name); set[eng.Env + "CACHE_DIR"] = OwnCache(eng, exe) is string own && Size(own) is > 0 and var made && made >= Size(ours) ? own : ours; }
+        }
+        // Where the program itself keeps them: cache_dir under [paths] in <name>.toml beside it, else `cache` in the data folder (data_dir there, else `data` beside it).
+        internal static string OwnCache(Engine eng, string exe)
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(exe)); var toml = Path.Combine(dir, eng.Env.TrimEnd('_').ToLowerInvariant() + ".toml"); var named = new Dictionary<string, string>(); bool paths = false;
+                if (File.Exists(toml))
+                    foreach (var l in File.ReadAllLines(toml))
+                        if (Regex.Match(l, @"^\s*\[\s*([^\]]*?)\s*\]") is { Success: true } part) paths = part.Groups[1].Value == "paths";
+                        else if (paths && Regex.Match(l, @"^\s*(data_dir|cache_dir)\s*=\s*(?:'([^']*)'|""((?:[^""\\]|\\.)*)"")") is { Success: true } m && (m.Groups[2].Success ? m.Groups[2].Value : Regex.Replace(m.Groups[3].Value, @"\\([\\""])", "$1")) is { Length: > 0 } folder) named[m.Groups[1].Value] = Path.Combine(dir, folder);
+                return named.TryGetValue("cache_dir", out var cache) ? cache : Path.Combine(named.TryGetValue("data_dir", out var data) ? data : Path.Combine(dir, "data"), "cache");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { Diagnostics.Skipped(e); return null; }
+        }
+        static long Size(string dir)
+        {
+            try { return Directory.Exists(dir) ? new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Sum(f => f.Length) : 0; }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); return 0; }
         }
         // Such a fork may keep its frame cap in a settings file in that folder, with no setting for it from outside (EngineHook: 60 fps without
         // the file). The rows it fills in by the graphics card at its first start stay for it to fill in.

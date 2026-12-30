@@ -3,7 +3,7 @@
 // Lab uses the Lab's own save folder, so without this the game fell back to its defaults (a cap of 60 fps). Their files are only read.
 //   Of       the common ones, as the settings Play passes (LARP_FRAME_RATE=120)
 //   Folders  where that launcher keeps the player's files, and what can be made again (its shaders)
-//   InSave   what was chosen in the game while the Lab played it: it is in the Lab's save folder and goes over the launcher's
+// They go over the settings.ini in the Lab's save folder: every build started from the Lab shares that file, so a cap in it may be another build's.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -19,7 +19,7 @@ namespace Ltl
         static readonly string[] Common = { "FRAME_RATE", "RESOLUTION", "UPSCALER", "UPSCALER_SCALE", "HDR", "VSYNC", "REFLEX", "FRAME_GENERATION", "FRAME_GENERATOR" };
 
         // wait: read the programs now (a start needs the answer); else, on the window's thread, a program not read yet is asked later.
-        internal static List<string> Of(KnownBuild k, bool wait = false, string roaming = null, string save = null)
+        internal static List<string> Of(KnownBuild k, bool wait = false, string roaming = null)
         {
             var o = new List<string>(); var env = Engine.OfExe(k.Exe)?.Env; if (string.IsNullOrEmpty(env) || !File.Exists(k.Exe)) return o;
             try
@@ -29,17 +29,12 @@ namespace Ltl
                 foreach (var (key, value) in Chosen(ini))
                 {
                     var name = passedAs.TryGetValue(key, out var said) ? said : env + key.ToUpperInvariant();
-                    if (Common.Contains(name.Substring(env.Length)) && InSave(key, save) == null && ExeWords.Names(k.Exe, name, wait)) o.Add(name + "=" + value);
+                    if (Common.Contains(name.Substring(env.Length)) && ExeWords.Names(k.Exe, name, wait)) o.Add(name + "=" + value);
                 }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is JsonException || e is ArgumentException) { Diagnostics.Skipped(e); }
             return o;
         }
-        internal static string InSave(string key, string save = null)
-        {
-            try { return Chosen(IniIn(save ?? Lab.MySave)).TryGetValue(key, out var v) ? v : null; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
-        }
-
         static string IniIn(string data) => Path.Combine(data, "7952987A", "settings.ini");
         // The start setting of each key, as the file itself tells it: "LARP_VSYNC wins over it." stands above live_vsync. One it doesn't tell has the key's own name.
         static Dictionary<string, string> Passed(string ini, string env)

@@ -15,15 +15,15 @@ namespace Ltl
         // In a new, empty Lab folder: the window's self-check runs in the person's own, and what the checks make up (runs, notes, reports) must never be among real results.
         internal static void Run(Action<string, Action> step, List<string> log)
         {
-            string real = Lab.Root, own = Directory.CreateTempSubdirectory("ltl-checks-").FullName;
+            string real = Lab.Root, local = ShaderPlaces.Local, own = Directory.CreateTempSubdirectory("ltl-checks-").FullName;
             try
             {
                 // (the Lab's own capture tool, as this Lab has it: launchers are run in a copy with it)
-                var tool = LauncherCopy.Tool; Lab.Init(own); if (File.Exists(tool)) { Directory.CreateDirectory(Path.GetDirectoryName(LauncherCopy.Tool)); File.Copy(tool, LauncherCopy.Tool); }
+                var tool = LauncherCopy.Tool; Lab.Init(own); ShaderPlaces.Local = Path.Combine(own, "local"); if (File.Exists(tool)) { Directory.CreateDirectory(Path.GetDirectoryName(LauncherCopy.Tool)); File.Copy(tool, LauncherCopy.Tool); }
                 Lab.Set("ReportRelay", "");   // (no relay: reports, results and stats a check makes up go nowhere, whichever of them it turns on)
                 RegressionChecks(step, log); WatchChecks(step, log); FlightTwinChecks.Run(step, log);
             }
-            finally { Lab.Init(real); RunTools.ResetCache(); try { Directory.Delete(own, true); } catch { } }
+            finally { ShaderPlaces.Local = local; Lab.Init(real); RunTools.ResetCache(); try { Directory.Delete(own, true); } catch { } }
         }
         // What a watcher is told of comes when the system gets round to it: looked at again until it is so, at most 10 s.
         internal static bool Soon(Func<bool> so) { for (int i = 0; i < 200; i++) { if (so()) return true; System.Threading.Thread.Sleep(50); } return so(); }
@@ -42,7 +42,7 @@ namespace Ltl
             TesterChecks.Run(step);
             ReportNativeChecks.Run(step);   // (public issue 75: two builds with their program in a folder "native")
             Report68Checks.Run(step);   // (GitHub issue #68: builds side by side in one folder each have their own name)
-            Report75Checks.Run(step); ForkTakesChecks.Run(step); LauncherSettingsChecks.Run(step);
+            Report75Checks.Run(step); ForkTakesChecks.Run(step); TakeOverChecks.Run(step); LauncherSettingsChecks.Run(step);
             Report70Checks.Run(step);   // (GitHub issues #49, #70, #71 and #72: NVIDIA's shader heap in Play, a build without its DirectX file)
             Report69Checks.Run(step);   // (GitHub issue #69: a build that calls off its own start did not crash)
             Report46Checks.Run(step);   // (GitHub issue #46: an added build has the name given to it)
