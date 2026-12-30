@@ -83,7 +83,7 @@ namespace Ltl
         static string Word(Setting s, string key, string want, Build b)
         {
             if (s.Id == "upscaler") return want == "off" || b.Has(want) ? want : null;
-            if (s.Id == "cap") return want != "off" ? want : b.Has(Community.ByNumber) ? "1000" : b.Has("unlimited") ? "unlimited" : "0";
+            if (s.Id == "cap") return want != "off" ? want : Community.NoCap(b.Has);
             if (s.Choices != OnOff || key.EndsWith("RR")) return want;
             return want == "on" ? "1" : "0";
         }

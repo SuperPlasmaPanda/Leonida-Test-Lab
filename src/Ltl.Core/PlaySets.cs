@@ -37,9 +37,9 @@ namespace Ltl
         public static List<string> FromLauncher(KnownBuild k)
         {
             var known = new[] { "frame_rate", "upscaler", "resolution", "rr_model", "stream_budget", "upscaler_scale" }; var file = OptionsIni(k);
-            return (file == null ? new string[0] : U.Lines(file)).Select(l => l.Split(';')[0].Split('#')[0].Split(new[] { '=' }, 2))
+            return LauncherSettings.Of(k).Concat((file == null ? new string[0] : U.Lines(file)).Select(l => l.Split(';')[0].Split('#')[0].Split(new[] { '=' }, 2))
                 .Where(p => p.Length == 2 && known.Contains(p[0].Trim().ToLowerInvariant()) && p[1].Trim() != "" && !p[1].Trim().Equals("default", StringComparison.OrdinalIgnoreCase))
-                .Select(p => "LARP_" + p[0].Trim().ToUpperInvariant() + "=" + p[1].Trim()).Reverse().ToList();   // (written twice: the first counts)
+                .Select(p => "LARP_" + p[0].Trim().ToUpperInvariant() + "=" + p[1].Trim()).Reverse()).ToList();   // (written twice: the first counts)
         }
     }
 }

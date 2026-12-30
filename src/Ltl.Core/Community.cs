@@ -70,10 +70,12 @@ namespace Ltl
         // the menu's word for it there, and Darner 2026.12.25.01 refused it and stayed at 30 fps. Such a program has these words in it.
         internal const string ByNumber = "can be; the file counts";
         internal static bool TakesUnlimited(Func<string, bool> has) => has("unlimited") && !has(ByNumber);
+        // The value for no cap that a person's "Off" passes.
+        public static string NoCap(Func<string, bool> has) => has(ByNumber) ? "1000" : has("unlimited") ? "unlimited" : "0";
         public static List<string> NoCapLines(string env, Func<string, bool> has)
         {
             var pack = Engine.All.FirstOrDefault(e => e.Env == env && e.NoCap.Length > 0); if (pack != null) return pack.NoCap.ToList();   // (a pack that says how its build is uncapped)
-            var l = new List<string> { env + "FRAME_RATE=" + (TakesUnlimited(has) ? "unlimited" : "1000") };
+            var l = new List<string>(); if (!CapFile.Is(env, has)) l.Add(env + "FRAME_RATE=" + (TakesUnlimited(has) ? "unlimited" : "1000"));   // (its cap is in a file: CapFile.cs)
             if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
             if (has(env + "FRAME_PACING")) l.Add(env + "FRAME_PACING=off");
             return l;

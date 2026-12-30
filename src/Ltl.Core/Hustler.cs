@@ -75,11 +75,12 @@ namespace Ltl
         // The folders and the console it is started with, all by settings: it takes no game path and no --console. home: the build's cache folder.
         // play: only for a test, the person's Play settings of the build. Where those keep its cache, a test looks too: that is where Warm up put
         // the shaders. Its own files are apart from Play's: a build may keep saves and settings there.
+        // shaders: another cache folder than the Lab's (SetUp.InPlace).
         // The rest only for a build that knows the setting: a folder for its own files (it would be on C: otherwise), and NVIDIA's files
         // beside the program, which the build's own launcher tells it of: some leave DLSS off without that word.
-        public static IEnumerable<(string Name, string Value)> Folders(Engine kind, string exe, string home, string console, IReadOnlyDictionary<string, string> play = null)
+        public static IEnumerable<(string Name, string Value)> Folders(Engine kind, string exe, string home, string console, IReadOnlyDictionary<string, string> play = null, string shaders = null)
         {
-            var cache = play != null && play.TryGetValue(kind.Env + "CACHE_DIR", out var own) && own != "" ? own : Path.Combine(home, "hustler");
+            var cache = shaders ?? (play != null && play.TryGetValue(kind.Env + "CACHE_DIR", out var own) && own != "" ? own : Path.Combine(home, "hustler"));
             bool knows(string name) => ExeWords.Names(exe, kind.Env + name, true);
             // (no list of its shaders yet: it would open a window of its own first, wait for a click there and start itself again behind it.
             //  Without that look it goes straight into the game and writes the list as it plays: Listed)

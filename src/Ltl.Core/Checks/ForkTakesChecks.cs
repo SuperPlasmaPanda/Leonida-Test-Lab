@@ -31,7 +31,7 @@ namespace Ltl
                         return f;
                     }
                     Engine kin(string name, string env) => new Engine { Name = name, Shown = name, Exe = name, Exes = new[] { name }, Env = env, Console = true, VictoryKin = true, Run = Engine.Victory.Run };
-                    var hook = program("hooked", "ENGINEHOOK_DATA_DIR is no longer read: ENGINEHOOK_HOME names the whole data folder", refuses); var hooked = kin("hooked", "ENGINEHOOK_");
+                    var hook = program("hooked", "ENGINEHOOK_DATA_DIR is no longer read: ENGINEHOOK_HOME names the whole data folder enginehook-settings.ini fps_cap uncapped first_start upscaler", refuses); var hooked = kin("hooked", "ENGINEHOOK_");
                     var other = program("usual", "LARP_DATA_DIR", knows); var usual = kin("usual", "LARP_");
                     KnownBuild build(string exe) => new KnownBuild { Name = "selftest-" + Path.GetFileName(exe), Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] };
                     var from = new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") };
@@ -48,6 +48,7 @@ namespace Ltl
                     var save = Path.Combine(root, "save"); Directory.CreateDirectory(Path.Combine(save, "7952987A", "saves")); File.WriteAllText(Path.Combine(save, "7952987A", "saves", "x"), "1");
                     var env = new Dictionary<string, string> { ["ENGINEHOOK_DATA_DIR"] = save }; ForkTakes.Home(hooked, hook, env, save, play.Cache);
                     Must(!env.ContainsKey("ENGINEHOOK_DATA_DIR") && File.Exists(Path.Combine(env["ENGINEHOOK_HOME"], "saves", "7952987A", "saves", "x")) && env["ENGINEHOOK_CACHE_DIR"] == play.Env["ENGINEHOOK_CACHE_DIR"], "a test: " + string.Join(" ", env));
+                    Must(File.ReadAllText(Path.Combine(env["ENGINEHOOK_HOME"], "enginehook-settings.ini")) == "fps_cap = uncapped\nupscaler = first_start\n", "a test is held at its own 60 fps");
                     env = new Dictionary<string, string> { ["LARP_DATA_DIR"] = save }; ForkTakes.Home(usual, other, env, save, play.Cache); Must(env.Count == 1 && env["LARP_DATA_DIR"] == save, "a fork that takes the save folder: " + string.Join(" ", env));
                 }
                 finally { try { Directory.Delete(root, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }

@@ -4,6 +4,8 @@
 //   Tool       that tool, beside the one that makes the program; null: the build has none
 //   ProgramIn  the program the Lab had made for a build of its Builds folder
 //   Ready      what is there already: made for the Lab before, or by the build's own launcher (copied, nothing is downloaded)
+//   InPlace    the one the build's own launcher made, with its shaders: what Play starts
+//   Shaders    gives the Lab's own copy the launcher's shaders, for tests and warm-ups
 //   Make       runs the tool, with a folder of the Lab's as its %LOCALAPPDATA%
 // The build's own folder is only read. What was made goes to Data\Builds\<build>\made, so the build is played and tested from there.
 using System;
@@ -55,6 +57,12 @@ namespace Ltl
             bool Mine(string dir) => U.First(Path.Combine(dir, Folder, Note)).Equals(tool, StringComparison.OrdinalIgnoreCase);
         }
         internal static bool IsMade(string dir) => Paths.In(dir ?? "", Lab.Builds) && Path.GetRelativePath(Lab.Builds, dir).Split('\\', '/') is { Length: > 2 } parts && parts[1].Equals(Folder, StringComparison.OrdinalIgnoreCase);
+        // The tool a program was made with, in the build's download; null: another program.
+        internal static string MadeFrom(string exe)
+        {
+            if (!IsMade(Path.GetDirectoryName(exe))) return null; var tree = Path.Combine(Lab.Builds, Path.GetRelativePath(Lab.Builds, exe).Split('\\', '/')[0]);
+            return string.Equals(ProgramIn(tree), exe, StringComparison.OrdinalIgnoreCase) && U.First(Path.Combine(tree, Folder, Note)).Trim() is { Length: > 0 } tool ? tool : null;
+        }
         public static string ProgramIn(string tree)
         {
             var note = Path.Combine(tree, Folder, Note); if (!File.Exists(note)) return null;
@@ -77,12 +85,73 @@ namespace Ltl
             return null;
         }
 
+        // The one the build's own launcher or its tool made on this PC: in the launcher's folder for what can be made again, or in %LOCALAPPDATA%.
+        static string Theirs(string tool, string library, string players = null)
+        {
+            if (players != null) return Finished(players, library);
+            try { if (LauncherSettings.Folders(tool, true)?.Cache is string cache && Finished(cache, library) is string exe) return exe; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Text.Json.JsonException || e is ArgumentException) { Diagnostics.Skipped(e); }
+            return Finished(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), library);
+        }
+        // Play starts the launcher's own program, with the launcher's shader folder, when its shaders are finished there: nothing is copied, and
+        // nothing is put beside it, as it isn't the Lab's. A test puts its add-on beside the program, so it runs the Lab's copy, with a copy of
+        // those shaders (Shaders). ownCache: the shaders of that copy; the fuller one counts.
+        internal static (string Exe, string Cache)? InPlace(string exe, string ownCache, string players = null)
+        {
+            if (MadeFrom(exe) is not string tool || Theirs(tool, Hustler.Library(exe), players) is not string theirs) return null;
+            var cache = CacheOf(theirs); int done = Done(cache); return done >= Hustler.Whole && done >= Done(ownCache) ? (theirs, cache) : null;
+        }
+        static string CacheOf(string finished) => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(finished)), "cache");
+        // How many shaders are finished in a cache folder. The game writes them down in two ways (render/finished.rs and prepare.rs of Vodka
+        // Continued 1.1.4): finished-*.bin has 16 bytes for each, but it doesn't grow in every run. When nothing is missing any more, ready-*.bin
+        // says so: "HPCDONE" and a digit, 16 bytes of what it was true for, and how long pipelines.list was then (64 bytes and 48 for each).
+        static int Done(string cache)
+        {
+            var dir = Path.Combine(cache, "pipelines", "pc"); if (!Directory.Exists(dir)) return 0;
+            int n = Directory.GetFiles(dir, "finished-*.bin").Select(f => (int)(new FileInfo(f).Length / 16)).DefaultIfEmpty().Max();
+            var list = new FileInfo(Path.Combine(dir, "pipelines.list")); if (!list.Exists) return n;
+            foreach (var f in Directory.GetFiles(dir, "ready-*.bin"))
+            {
+                var b = Start(f, 32); if (b.Length < 32 || !System.Text.Encoding.ASCII.GetString(b, 0, 7).Equals("HPCDONE", StringComparison.Ordinal)) continue;
+                long then = BitConverter.ToInt64(b, 24); if (then > 64 && then <= list.Length) n = Math.Max(n, (int)Math.Min((then - 64) / 48, int.MaxValue));
+            }
+            return n;
+        }
+        static byte[] Start(string file, int bytes)
+        {
+            using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); var b = new byte[bytes]; int n = s.ReadAtLeast(b, bytes, false); return n == bytes ? b : b.Take(n).ToArray();
+        }
+        // The launcher's shaders for the Lab's copy of the program, in place of its own if those are fewer (a set somebody stopped halfway). The lists
+        // of what is finished come along: Windows and the driver keep the finished code itself, and Vodka Continued 1.1.4 was seen to be given the same
+        // folder of Windows' for a copy of its program elsewhere. The game compares each list with that folder, its card and driver, and does again
+        // what doesn't fit. Null: nothing was copied.
+        internal static string Shaders(string exe, string ownCache, string players = null)
+        {
+            if (MadeFrom(exe) is not string tool || Theirs(tool, Hustler.Library(exe), players) is not string theirs || !Hustler.Listed(theirs, CacheOf(theirs)) || !Fuller(CacheOf(theirs), ownCache)) return null;
+            string from = Path.Combine(CacheOf(theirs), "pipelines"), to = Path.Combine(ownCache, "pipelines"), part = to + ".part", old = to + ".old";
+            var files = Directory.GetFiles(from, "*", SearchOption.AllDirectories); long bytes = files.Sum(f => new FileInfo(f).Length);
+            if (DiskRoom.Short(new[] { Path.GetDirectoryName(ownCache) }, DiskRoom.StartGb + (bytes >> 30)) != null) return null;
+            foreach (var d in new[] { part, old }) if (Directory.Exists(d)) Directory.Delete(d, true);
+            foreach (var f in files) { var at = Path.Combine(part, Path.GetRelativePath(from, f)); Directory.CreateDirectory(Path.GetDirectoryName(at)); File.Copy(f, at); }
+            if (Directory.Exists(to)) Directory.Move(to, old);
+            try { Directory.Move(part, to); } catch when (Directory.Exists(old)) { Directory.Move(old, to); throw; }
+            if (Directory.Exists(old)) Directory.Delete(old, true);
+            return $"{files.Length} files, {bytes >> 20} MB";
+        }
+        // Whether the launcher's shader folder has clearly more finished than the Lab's: a few more are made in less time than copying takes.
+        // pipelines.list begins with the card and its driver: two that differ there are of two drivers, and the newer counts.
+        static bool Fuller(string theirs, string ours)
+        {
+            int done = Done(theirs); if (done == 0) return false; FileInfo list(string cache) => new FileInfo(Path.Combine(cache, "pipelines", "pc", "pipelines.list")); FileInfo a = list(theirs), b = list(ours);
+            if (a.Exists && b.Exists && !Start(a.FullName, 64).SequenceEqual(Start(b.FullName, 64))) return a.LastWriteTimeUtc > b.LastWriteTimeUtc;
+            return done > Done(ours) * 1.02 + 100;
+        }
+
         // Made already for the Lab, from this very download; else by the build's own launcher, on this PC: that one is copied. Null: not there.
         internal static string Ready(string tool, string library, string players = null)
         {
             var home = HomeOf(tool);
             if (ProgramIn(home) is string made && Hustler.Lacks(made) == null && Finished(Path.Combine(home, Folder), library) == made) return made;
-            var theirs = Finished(players ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), library); if (theirs == null) return null;
+            var theirs = Theirs(tool, library, players); if (theirs == null) return null;
             string from = Path.GetDirectoryName(theirs), work = Work(home), to = Path.Combine(work, "launcher", "copy", Path.GetFileName(from));
             var files = Directory.GetFiles(from, "*", SearchOption.AllDirectories); if (DiskRoom.Short(new[] { home }, DiskRoom.StartGb + (files.Sum(f => new FileInfo(f).Length) >> 30)) != null) return null;
             if (Directory.Exists(work)) Directory.Delete(work, true);

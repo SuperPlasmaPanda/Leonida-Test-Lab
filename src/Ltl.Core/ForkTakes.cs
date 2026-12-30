@@ -25,10 +25,19 @@ namespace Ltl
                 {
                     var fi = new FileInfo(exe); var key = $"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|";
                     if (U.Lines(Answers).LastOrDefault(l => l.StartsWith(key, StringComparison.OrdinalIgnoreCase)) is string known) return known.EndsWith("1");
+                    if (OperatingSystem.IsWindows() && !Starts(fi.FullName)) return true;
                     if (InHelp(U.Run(fi.FullName, "run --help", fi.DirectoryName, 10000)) is not bool takes) return true;
                     Directory.CreateDirectory(Lab.AppDir); File.AppendAllText(Answers, key + (takes ? "1" : "0") + "\r\n"); return takes;
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); return true; }
+        }
+        // A program Windows can start. For a file that only begins like one it opens a box of its own ("Unsupported 16-Bit Application") and
+        // waits for a click, which held up the whole Windows self-check.
+        static bool Starts(string exe)
+        {
+            using var f = new BinaryReader(File.OpenRead(exe)); if (f.BaseStream.Length < 64 || f.ReadUInt16() != 0x5A4D) return false;
+            f.BaseStream.Position = 60; var at = f.ReadUInt32(); if (at + 4 > f.BaseStream.Length) return false;
+            f.BaseStream.Position = at; return f.ReadUInt32() == 0x4550;   // "PE"
         }
         // null: this is not the help of a `run` that starts the game, so it says nothing.
         internal static bool? InHelp(string help) =>
@@ -43,13 +52,21 @@ namespace Ltl
             set.Remove(eng.Env + "DATA_DIR");
             if (cache != null && !set.ContainsKey(eng.Env + "CACHE_DIR")) set[eng.Env + "CACHE_DIR"] = Path.Combine(cache, eng.Name);
         }
+        // Such a fork may keep its frame cap in a settings file in that folder, with no setting for it from outside (EngineHook: 60 fps without
+        // the file). The rows it fills in by the graphics card at its first start stay for it to fill in.
+        internal static void Uncapped(Engine eng, Func<string, bool> has, string home)
+        {
+            var name = eng.Env.TrimEnd('_').ToLowerInvariant() + "-settings.ini"; if (!has(name) || !has("fps_cap") || !has("uncapped")) return;
+            var lines = new List<string> { "fps_cap = uncapped" }; if (has("first_start")) lines.AddRange(new[] { "internal_resolution", "upscaler", "render_scale", "fsr4_model" }.Where(has).Select(row => row + " = first_start"));
+            File.WriteAllText(Path.Combine(home, name), string.Join("\n", lines) + "\n");
+        }
         // For a test: <HOME>/saves/7952987A holds what the Lab's save has in 7952987A.
         internal static void Home(Engine eng, string exe, IDictionary<string, string> env, string save, string cache)
         {
             if (!NoDataDir(eng, exe)) return;
             Folders(eng, exe, env, cache); var home = Path.Combine(save, "home"); var from = Path.Combine(save, "7952987A"); var to = Path.Combine(home, "saves", "7952987A");
             Directory.CreateDirectory(to); if (Directory.Exists(from)) U.CopyDir(from, to);
-            env[eng.Env + "HOME"] = home;
+            env[eng.Env + "HOME"] = home; Uncapped(eng, w => ExeWords.Has(exe, w, true), home);
         }
     }
 }

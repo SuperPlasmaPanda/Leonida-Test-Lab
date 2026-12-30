@@ -167,7 +167,7 @@ namespace Ltl
             var timerDll = Os.Processes.CardTimer();   // (the Lab's card timer: the overlay's card rows in any build, and what the card was doing when it crashed)
             if (timerDll != null) { psi.EnvironmentVariables["LTL_TIMER_LOG"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-timer.log")); psi.EnvironmentVariables["LTL_GPU_CRASH"] = Lab.R(System.IO.Path.Combine("play", k.Name + "-gpu-crash.txt")); }
             Os.Cards.PreferFast(psi.FileName);
-            long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
+            long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = start.Program, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
             // (the start reads the game's lines itself; the lock is held over the start, so the timer's line comes before the game's own)
             var ansi = new Regex(@"\x1b\[[0-9;]*m"); long heard = 0; bool closed = false;
             Action<string> said = log == null ? null : new Action<string>(l => { lock (gate) { heard = Environment.TickCount64; if (closed) return; try { log.WriteLine(ansi.Replace(l, "")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } });
