@@ -50,7 +50,7 @@ namespace Ltl
                 System.Threading.Tasks.Task.Run(() =>
                 {
                     string err = null;
-                    try { if (Directory.Exists(dir)) { foreach (var f in Directory.GetFiles(dir)) File.Delete(f); foreach (var d in Directory.GetDirectories(dir)) Directory.Delete(d, true); } } catch (Exception ex) { err = ex.Message; } finally { Runner.Cleaning = false; }
+                    try { if (Directory.Exists(dir)) { foreach (var f in Directory.GetFiles(dir)) File.Delete(f); foreach (var d in Directory.GetDirectories(dir)) Directory.Delete(d, true); } TakeOver.Told(k.Name, null, "done"); } catch (Exception ex) { err = ex.Message; } finally { Runner.Cleaning = false; }
                     win.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (err != null) Msg("Some files could not be deleted: " + err, "Clear shader cache"); else Toast("Shader cache cleared", U.Pretty(k.Name)[0], Txt2C, null);
@@ -82,7 +82,7 @@ namespace Ltl
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
-        int warmPid; bool warmStopped; string warmPhase = "", warmNums = "";
+        int warmPid; volatile bool warmStopped; System.Threading.CancellationTokenSource warmCopy; string warmPhase = "", warmNums = "";
         // The warm-up a build's program offers, read from its own command list (its --help), once per program:
         //   prepare-shaders (larp forks), preload (VIctory), precompile (frontier, dilih: the game's shader archive and programs).
         //   null: none (the build makes its shaders while the game runs).
@@ -132,7 +132,8 @@ namespace Ltl
             if (runtimesFor != null) { Toast("Not now", $"{runtimesFor} starts when its runtimes are downloaded: warm up when it is closed", Txt2C, null); return; }
             if (Runner.Current != null || (playProc != null && !playProc.HasExited)) { Toast("Not now", Runner.Current != null ? "A benchmark is running: warm up when it is done" : "A game is running: warm up when it is closed", Txt2C, null); return; }
             var log = Lab.R(System.IO.Path.Combine("play", k.Name + "-preload.log")); Directory.CreateDirectory(Path.GetDirectoryName(log));
-            warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; warmLine = line; linePaused = false; playMoreSig = null; FillPlayMore(k, k.Name);
+            warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; warmCopy = new System.Threading.CancellationTokenSource(); warmLine = line; linePaused = false; playMoreSig = null; FillPlayMore(k, k.Name);
+            int copied = -1; void Copying(double part) { int now = (int)(part * 100); if (now == copied) return; copied = now; warmPhase = part < 0 ? "" : "Copying shaders this PC has"; warmPct = part < 0 ? -1 : now; win.Dispatcher.BeginInvoke(new Action(() => { playMoreSig = null; FillPlayMore(FindBuild(playPick), playPick); })); }
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 var t0 = DateTime.Now; long awakeAt = 0; bool ok = false; string first = null, missing = null;   // (first: what the person has to do before a warm-up can work)
@@ -146,6 +147,8 @@ namespace Ltl
                     }
                     // The same settings Play passes, so the shaders made are the ones Play reads (after the download: it names the runtimes' folders).
                     var start = GameStart.Of(k, StartFor.WarmUp);
+                    // (after that: it copies the set of the build's own launcher by itself, and one copy is enough)
+                    if (TakeOver.MayBegin(k)) { TakeOver.Begin(k, allBuilds ?? new List<KnownBuild>(), part => Copying(part), stop: warmCopy.Token); Copying(-1); if (warmStopped) throw new OperationCanceledException(); }
                     if (!start.WarmArgs(WarmCmd(k.Exe))) { first = "Play this build once first: it warms up the shaders its first start lists"; throw new Exception(first); }
                     using var progress = new CompileProgress(k.Name, log, log + ".err", new[] { CacheOf(k) }.Where(Directory.Exists));
                     string threads = null; double mostMb = 0;
@@ -177,6 +180,7 @@ namespace Ltl
                     BugReport.ToolEnded(log.Substring(0, log.Length - 4), $"{(warmStopped ? "stopped by the person" : "ended by itself")}, exit code {code}, after {(DateTime.Now - t0).TotalMinutes:0.0} min");
                     wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir) && (missing = Runner.NotAllMade(U.Read(log) + "\n" + U.Read(log + ".err"))) == null; progress.Failed = !ok; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
+                catch (OperationCanceledException) { }   // (Stop pressed while shaders were copied)
                 catch (Exception ex) { try { File.AppendAllText(log + ".err", "\r\nTest Lab warm-up error: " + ex + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                 try { Hustler.TakeBack(); } catch (Exception ex) { Diagnostics.Log("take the Lab's lines out of env.ini", ex); }   // (off the window's thread, where an error nobody takes closes the Lab, and a test with it)
                 Runner.Warming = null;

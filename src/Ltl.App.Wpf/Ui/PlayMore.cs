@@ -148,6 +148,7 @@ namespace Ltl
                     var sh = Tool(shaderSize.TryGetValue(k.Name, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "\uE9F5", null, ShaderTip(k));
                     sh.MinWidth = ShadersWidth;   // (its size comes a moment later: room for it from the start, or the buttons after it jump to another line)
                     sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
+                    if (taking == k.Name) playTools.Children.Add(Tool($"Copying shaders {takingPct}%", "\uE8C8", null, "Shaders that are on this PC already. It starts by itself when they are there"));
                     if (File.Exists(k.Exe)) BuildHelpers(k);
                     var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "\uE7BC", () => ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)), "This build's release notes"));
                 }
@@ -198,7 +199,7 @@ namespace Ltl
         void StopWarm()
         {
             if (warming == null) return;
-            warmStopped = true; HushReady(); if (warmPid <= 0) return; try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            warmStopped = true; warmCopy?.Cancel(); HushReady(); if (warmPid <= 0) return; try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
         // Release notes as a page to read: headings, lists and paragraphs in the window's own look (not a log in code type)
         Window ShowNotes(string title, string text)

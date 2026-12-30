@@ -1,5 +1,11 @@
 # Changes
 
+## 4.0.5
+
+- Vodka Continued could still stand at 60 fps when another build had left a cap in the Lab's save. What you picked in its own launcher now goes first, and the Play page goes over both
+- EngineHook made all its shaders again in the Lab. The Lab now uses the ones it already has, for Play, warm-ups and tests
+- A build without shaders in the Lab begins with a copy of those already on your PC: the ones made before you used the Lab, or those of another version of it, newer or older, also one that is no longer in the Lab. If the Lab's own set is only partly there and yours is fuller, yours is used. Play, Warm up and a test look for them by themselves, and only what is missing is made. What they copy from is only read, and saves and settings are never copied. How many can be used again depends on the build. EngineHook keeps its shaders in its own folder instead
+
 ## 4.0.4
 
 - Vodka Continued stood at 60 fps in the Lab, whatever was picked in its own launcher. Play now takes over the frame cap, resolution, upscaler and a few more settings from the launcher's settings file. That file is only read

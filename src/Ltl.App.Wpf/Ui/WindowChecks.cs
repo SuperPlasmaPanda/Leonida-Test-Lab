@@ -24,7 +24,7 @@ namespace Ltl
             public MadeUpLab(MainUi window)
             {
                 ui = window; Data.QuietSeconds = 0; if (Directory.Exists(dir)) Directory.Delete(dir, true);   // (what a check puts in is whole)
-                Lab.Results = Path.Combine(dir, "Results", "Internal"); Lab.Export = Path.Combine(dir, "Results"); Lab.Builds = Path.Combine(dir, "Builds"); Lab.CfgFile = Path.Combine(dir, "Settings.txt"); Community.Dir = Path.Combine(dir, "Community");
+                Lab.Results = Path.Combine(dir, "Results", "Internal"); Lab.Export = Path.Combine(dir, "Results"); Lab.Builds = Path.Combine(dir, "Builds"); Lab.CfgFile = Path.Combine(dir, "Settings.txt"); Community.Dir = Path.Combine(dir, "Community"); ShaderPlaces.Local = Path.Combine(dir, "local");
                 Directory.CreateDirectory(Lab.Results); Directory.CreateDirectory(Lab.Builds); File.WriteAllText(Lab.CfgFile, "SingleTests=1\r\nUiMode=" + (ui.playMode ? "play" : "bench") + "\r\n");
                 File.WriteAllText(Lab.R("summary.csv"), "label,when,world_rows,fps,ms_per_frame,result\r\n"); Data.ResetIndex(); ui.resultsStamp = -1; ui.buildsStamp = null; ui.toastRuns = null; ui.runsRead = false;
             }

@@ -81,6 +81,17 @@ try {
     await page.locator(".picks select").first().selectOption(want[0]); await page.locator(".picks select").nth(1).selectOption(want[1]); await page.reload(); await page.waitForFunction(() => MADE); assert.deepEqual(await picked(), want, "a link to a comparison opens another one");
     await says("#/compare?b=" + encodeURIComponent("Tequila 0.8.1 · native,Tequila 0.8.1")); assert.deepEqual(await picked(), ["Tequila 0.8.1 · native", "Tequila 0.8.1", ""], "a link from before opens another comparison");
     await says("#/builds"); await page.locator("#view td a").first().press("Enter"); await page.waitForFunction(() => location.hash.startsWith("#/build/") && document.activeElement.tagName === "MAIN");   // (else the keyboard starts at the top of the site again after each link)
+    // only results with the same resolution, upscaler mode and Ray Reconstruction setting are ranked together
+    { const v = (build_version, fps, more) => run("a1", fps, { build_version, rr: 0, ...more }), uhd = { width: 3840, height: 2160 }, list = () => page.locator(".choices .wide select"), named = async () => (await list().locator("option:checked").innerText()).trim();
+      const tables = () => page.locator("#view").evaluate(e => [...e.querySelectorAll("table.board")].map(t => [t.previousElementSibling?.tagName === "H3" ? t.previousElementSibling.textContent : "", ...[...t.querySelectorAll("tr.grp")].map(r => r.querySelector("td.b a").textContent + " " + r.querySelector("td.fps").textContent)].join(" | ")));
+      const cpu = "Another processor", q = "1440p, DLSS Quality", four = "4K, DLSS Quality", each = [`${q} | Tequila 1.1 70.0 | Tequila 1.0 60.0`, `${four} | Tequila 1.0 30.0`, `${four}, Ray Reconstruction on | Tequila 1.2 25.0`, "1440p, DLAA | Tequila 1.0 45.0"];
+      rows = [v("1.0", 60), v("1.0", 60), v("1.1", 70), v("1.0", 30, uhd), v("1.0", 30, uhd), v("1.2", 25, { ...uhd, rr: 1, cpu }), v("1.0", 45, { dlss_mode: "dlaa" })];
+      await says("#/board"); assert.equal(await named(), q, "it does not open with the picture most runs have"); assert.deepEqual(await tables(), [each[0].slice(q.length)]);
+      await list().selectOption({ label: "All of them, a table for each" }); assert.deepEqual((await tables()).sort(), [...each].sort()); await page.reload(); await page.waitForFunction(() => MADE); assert.equal((await tables()).length, 4, "a reload lost the choice");
+      await says("#/board?pic=2160p%20DLSS%20quality"); assert.equal(await named(), four, "a link from before"); assert.deepEqual(await tables(), [" | Tequila 1.0 30.0"]);
+      const cpus = page.locator(".choices label", { hasText: /^Processor/ }).locator("select"); await cpus.selectOption(cpu); assert.equal(await named(), four + ", Ray Reconstruction on", "an empty board for a processor without that picture"); assert.deepEqual(await tables(), [" | Tequila 1.2 25.0"]);
+      await cpus.selectOption(""); assert.equal(await named(), four, "the picked picture was forgotten");
+      await says("#/gpu/" + encodeURIComponent(rows[0].gpu)); assert.deepEqual((await tables()).sort(), [...each].sort(), "a card's page"); }
     assert.deepEqual(wrong, []); await context.close(); console.log("odd boards: all good"); }
   assert(clicks > 40, `only ${clicks} things to press were found`); console.log(`website: all good (${clicks} clicks)`);
 } finally { await browser.close(); }

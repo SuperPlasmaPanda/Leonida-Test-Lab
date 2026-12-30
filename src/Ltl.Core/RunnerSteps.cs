@@ -443,6 +443,8 @@ namespace Ltl
             if (eng.OwnProgram && !PlaySets.Of(U.BuildName(r.Tree)).ContainsKey(eng.Env + "CACHE_DIR"))
                 try { if (SetUp.Shaders(exe, Path.Combine(cacheDir, "hustler")) is string took) Event($"{r.Label}: uses a copy of the shaders the build's own launcher made ({took})"); }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Event($"{r.Label}: the shaders the build's own launcher made could not be copied: {e.Message}"); }
+            // (a build without shaders: a copy of those that are on this PC already, so only the missing ones are made)
+            if (!userHome) { var its = Data.KnownBuilds(); if (its.FirstOrDefault(b => string.Equals(b.Exe, exe, StringComparison.OrdinalIgnoreCase)) is { } me && TakeOver.MayBegin(me)) { using var ended = new System.Threading.CancellationTokenSource(); TakeOver.Begin(me, its, part => { if (stop) ended.Cancel(); r.Progress($"Copying shaders this PC has already, {part * 100:0}%", 10); }, stop: ended.Token); } }
             start.OwnProgram(exe, cacheDir, ConsoleArg(extraArgs), PlaySets.Of(U.BuildName(r.Tree)));
             if (!ForkTakes.Console(eng, exe)) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (an argument not every kind of build knows)
             var gameArgs = eng.Args(r.Key("RUN"), StraightIn.PastVideos(eng, exe, extraArgs));   // (no opening videos in a test, as in Play)
