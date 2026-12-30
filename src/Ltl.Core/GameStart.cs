@@ -32,7 +32,7 @@ namespace Ltl
         public string Cache;   // the build's cache folder; null: the player's own victory folder (HOME=user, from a preset)
         public Dictionary<string, string> Set = new Dictionary<string, string>(NameCase);   // what the Lab passes
         public Dictionary<string, string> Env;                                              // all the game gets: that over the Lab's own environment
-        public Engine Kind; string build; Dictionary<string, string> mine, uwSize;
+        public Engine Kind; string build; Dictionary<string, string> mine, uwSize; Action capFile;
         static StringComparer NameCase => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
         // A setting of this kind of build (or VIctory's, which its forks read too).
@@ -51,7 +51,7 @@ namespace Ltl
 
             // the values in its launcher's options.ini, then its saved ones, then the player's own for this build: the later one wins, an empty one is not passed
             //  (a build whose game reads that file itself is not given it: those values are the game's to read)
-            foreach (var l in (eng.OwnProgram ? new List<string>() : PlaySets.FromLauncher(k)).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && g.Ours(kv[0])) put(kv[0], kv[1]); }
+            foreach (var l in (eng.OwnProgram ? LauncherSettings.Of(k, true) : PlaySets.FromLauncher(k)).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && g.Ours(kv[0])) put(kv[0], kv[1]); }
             foreach (var kv in g.mine) if (g.Ours(kv.Key)) put(kv.Key, kv.Value);
             if (what.GameByName) { set["VICTORY_GAME_DIR"] = Lab.GameDir; if (!string.IsNullOrEmpty(eng.Env)) set[eng.Env + "GAME_DIR"] = Lab.GameDir; }
             // The save folder under the build's own prefix too (bandaid and the other packs read LARP_DATA_DIR, not VICTORY_DATA_DIR).
@@ -63,7 +63,12 @@ namespace Ltl
             // (HOME=user, from a preset: the player's own victory folder, where a launcher release keeps its warmed shaders)
             if (eng.OwnProgram)
             {
-                g.Cache = CacheOf(k, eng); foreach (var (name, value) in Hustler.Folders(eng, k.Exe, g.Cache, mode)) if (name.EndsWith("CONSOLE") || !g.mine.ContainsKey(name)) set[name] = value;
+                g.Cache = CacheOf(k, eng); string ownCache = Path.Combine(g.Cache, "hustler"), shaders = null;
+                // (Play: the program and the shaders the build's own launcher made, if they are finished. The warm-up: they are the first ones of the Lab's copy)
+                if (!g.mine.ContainsKey(eng.Env + "CACHE_DIR"))
+                    try { if (!what.Save) SetUp.Shaders(k.Exe, ownCache); else if (SetUp.InPlace(k.Exe, ownCache) is { } theirs) (g.Program, shaders) = theirs; }
+                    catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); }
+                foreach (var (name, value) in Hustler.Folders(eng, g.Program, g.Cache, mode, shaders: shaders)) if (name.EndsWith("CONSOLE") || !g.mine.ContainsKey(name)) set[name] = value;
                 // (its shader warm-up is the game started with one more setting, so it needs a save folder too: Play's, or one of its own while there is none)
                 if (!what.Save) { foreach (var (name, value) in Hustler.WarmUpWith(eng)) set[name] = value; if (!g.mine.ContainsKey(eng.Save)) set[eng.Save] = Directory.Exists(Lab.MySave) ? Lab.MySave : Path.Combine(g.Cache, "warm-up save"); }
             }
@@ -73,10 +78,12 @@ namespace Ltl
             if (what.Save && eng.Save != "") set[eng.Save] = set["VICTORY_DATA_DIR"];   // (the save picked for Play, under the name this kind of build knows)
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (dv.Length == 2 && !has(dv[0])) set[dv[0]] = dv[1]; }
             // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game)
-            foreach (var kv in Runtimes.Folders(k.Exe, eng.Env)) if (!has(kv.Key)) set[kv.Key] = kv.Value;
+            foreach (var kv in Runtimes.Folders(g.Program, eng.Env)) if (!has(kv.Key)) set[kv.Key] = kv.Value;
             // (full screen on the main screen, where the build does not do that itself)
             if (what.Screen) foreach (var (name, value, screen) in eng.PlaySettings(mainScreen ?? Engine.MainScreen)) if (!has(name)) { set[name] = value; g.Fill = screen ?? g.Fill; } else if (screen != null) g.Fill = Engine.ScreenNamed(set.TryGetValue(name, out var v) ? v : env[name]);
             if (what.PanelsOff) foreach (var key in Engine.OwnPanelSwitches(k.Exe)) set[key] = "0";   // (Engine.OwnPanels)
+            // (a build with its cap in a file: Write makes the Lab's copy of it. A warm-up has no use for a cap)
+            var cap = CapFile.Give(eng.Env, w => ExeWords.Has(g.Program, w, true), set, g.Cache ?? CacheOf(k, eng), test: false); if (what.Save) g.capFile = cap;
             // (a fork that refuses the setting for the save folder plays with its own saves, where its launcher has them)
             ForkTakes.Folders(eng, k.Exe, set, g.Cache);
             if (what.Shape) g.ShapeNote = PictureShape.Apply(eng, k.Exe, set, g.mine, out g.uwSize);
@@ -124,6 +131,7 @@ namespace Ltl
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (Kind.Save != "" && SaveLayout.Make(Kind, Program, SaveDir) is string noSave) return noSave;
             if (uwSize != null) try { PictureShape.SetUwOptions(PictureShape.UwIni(Program), uwSize); } catch (Exception ex) { ShapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
+            try { capFile?.Invoke(); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); }
             Hustler.Give(Program, Env); return null;
         }
 

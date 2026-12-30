@@ -319,6 +319,8 @@ namespace Ltl
                 if (l != "BEER_FRAME_RATE=unlimited BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
                 l = string.Join(" ", Community.NoCapLines("DARNER_", w => w == "unlimited" || w == Community.ByNumber));
                 if (l != "DARNER_FRAME_RATE=1000") throw new Exception("Darner: " + l);
+                l = string.Join(" ", Community.NoCapLines("COROQ_", w => w == "unlimited" || w == "COROQ_GRAPHICS_FILE" || w == "COROQ_FRAME_PACING"));
+                if (l != "COROQ_FRAME_PACING=off") throw new Exception("Coroq, capped by its settings file only: " + l);
                 l = string.Join(" ", Community.CommunityLines("LARP_", w => false));
                 if (l != "LARP_FRAME_RATE=1000 TIMER=0 COMMUNITY=1") throw new Exception("the Community tick: " + l);
             });

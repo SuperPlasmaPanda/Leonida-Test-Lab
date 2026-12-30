@@ -69,7 +69,8 @@ namespace Ltl
                 if (mine.Contains(kv[0])) continue;
                 env[kv[0]] = kv[1]; did.Add(l);
             }
-            foreach (var k in env.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(k.Substring(prefix.Length), "^(FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS)$", RegexOptions.IgnoreCase) && !mine.Contains(k)).ToList())
+            var caps = "^(FRAME_CAP|FPS_LIMIT|FPS_CAP|MAX_FPS" + (CapFile.Is(prefix, has) ? "|FRAME_RATE" : "") + ")$";   // (there any FRAME_RATE is a cap)
+            foreach (var k in env.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(k.Substring(prefix.Length), caps, RegexOptions.IgnoreCase) && !mine.Contains(k)).ToList())
             { env.Remove(k); did.Add(k + "="); }
             return did;
         }

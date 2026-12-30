@@ -25,10 +25,19 @@ namespace Ltl
                 {
                     var fi = new FileInfo(exe); var key = $"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|";
                     if (U.Lines(Answers).LastOrDefault(l => l.StartsWith(key, StringComparison.OrdinalIgnoreCase)) is string known) return known.EndsWith("1");
+                    if (OperatingSystem.IsWindows() && !Starts(fi.FullName)) return true;
                     if (InHelp(U.Run(fi.FullName, "run --help", fi.DirectoryName, 10000)) is not bool takes) return true;
                     Directory.CreateDirectory(Lab.AppDir); File.AppendAllText(Answers, key + (takes ? "1" : "0") + "\r\n"); return takes;
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); return true; }
+        }
+        // A program Windows can start. For a file that only begins like one it opens a box of its own ("Unsupported 16-Bit Application") and
+        // waits for a click, which held up the whole Windows self-check.
+        static bool Starts(string exe)
+        {
+            using var f = new BinaryReader(File.OpenRead(exe)); if (f.BaseStream.Length < 64 || f.ReadUInt16() != 0x5A4D) return false;
+            f.BaseStream.Position = 60; var at = f.ReadUInt32(); if (at + 4 > f.BaseStream.Length) return false;
+            f.BaseStream.Position = at; return f.ReadUInt32() == 0x4550;   // "PE"
         }
         // null: this is not the help of a `run` that starts the game, so it says nothing.
         internal static bool? InHelp(string help) =>

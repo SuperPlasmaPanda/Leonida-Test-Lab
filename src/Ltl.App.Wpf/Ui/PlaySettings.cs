@@ -95,7 +95,10 @@ namespace Ltl
             var src = k == null ? null : SettingsInfo.FromSource(SettingsInfo.TopDir(k.Dir), env, () => win.Dispatcher.BeginInvoke(new Action(() => { setsFor = null; SafeRefresh(); })));
             srcInfo = src ?? new Dictionary<string, SetInfo>();
             var added = k == null ? new HashSet<string>() : addedKeys.TryGetValue(k.Name, out var ak) ? ak : new HashSet<string>();
-            var sig = build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse() + "|" + (k != null && File.Exists(BuildSettings.FileOf(k.Name)) ? File.GetLastWriteTimeUtc(BuildSettings.FileOf(k.Name)).Ticks : 0) + "|" + (k != null && PlaySets.OptionsIni(k) is string oi ? File.GetLastWriteTimeUtc(oi).Ticks : 0);
+            // (a cap can be picked in every build that has one, also before its first test)
+            var cap = k == null ? null : SettingName.Caps.Select(c => env + c).FirstOrDefault(c => ExeWords.Names(k.Exe, c));
+            var fromLauncher = k == null ? new List<string>() : LauncherOptions(k);
+            var sig = cap + "|" + string.Join(",", fromLauncher) + "|" + build + "|" + k?.Name + "|" + label + "|" + lastPlay?.LastWriteTimeUtc.Ticks + "|" + (File.Exists(PlaySetFile(build)) ? File.GetLastWriteTimeUtc(PlaySetFile(build)).Ticks : 0) + "|" + (src == null ? "reading" : src.Count.ToString()) + "|" + string.Join(",", added) + "|" + Series + "|" + OverlayMode + "|" + OverlayKey.InUse() + "|" + (k != null && File.Exists(BuildSettings.FileOf(k.Name)) ? File.GetLastWriteTimeUtc(BuildSettings.FileOf(k.Name)).Ticks : 0) + "|" + (k != null && PlaySets.OptionsIni(k) is string oi ? File.GetLastWriteTimeUtc(oi).Ticks : 0);
             if (sig == setsFor) return; typed?.Invoke(); setsFor = sig;
             if (k == null) { ui["PlayFriendlyNote"].Visibility = Visibility.Collapsed; E<StackPanel>("PlayAdvList").Children.Clear(); E<StackPanel>("PlayFriendly").Children.Clear(); ui["PlayAddBtn"].IsEnabled = false; note.Text = build == null ? "" : "This build isn't on this PC, so its play settings can't be set here."; return; }
             ui["PlayAddBtn"].IsEnabled = true;
@@ -106,7 +109,7 @@ namespace Ltl
                 foreach (var l0 in ls) { var l = Regex.Replace(l0.Trim('﻿').Trim(), @"\s*\(from its launcher\)\s*$", ""); var p = l.Split(new[] { '=' }, 2); if (p.Length == 2 && Regex.IsMatch(p[0], @"^[A-Z0-9_]+$") && (p[0].StartsWith("VICTORY_") || p[0].StartsWith(env)) && !notForPlay.IsMatch(p[0]) && !Regex.IsMatch(p[1], @"^[A-Za-z]:\\")) d[p[0]] = p[1].Trim(); }
                 return d;
             };
-            var own = kv(LauncherOptions(k).Concat(k.Settings)); var tested = label == "" ? new Dictionary<string, string>() : kv(U.Lines(Lab.R(label + "-switches.txt"))); var mine = PlayOverrides(k.Name);
+            var own = kv(fromLauncher.Concat(k.Settings)); var tested = label == "" ? new Dictionary<string, string>() : kv(U.Lines(Lab.R(label + "-switches.txt"))); var mine = PlayOverrides(k.Name);
             var testLog = TestLog(best);
             // the last Play: the settings it passed ("Settings: A=1 B=2" line) and the game's log after it
             Dictionary<string, string> passed = null; var log = new List<string>();
@@ -119,7 +122,7 @@ namespace Ltl
                     log = all.Skip(3).ToList();
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            var keys = own.Keys.Concat(tested.Keys).Concat(mine.Keys).Concat(added).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var keys = own.Keys.Concat(tested.Keys).Concat(mine.Keys).Concat(added).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); if (cap != null && !keys.Any(x => Regex.IsMatch(x, SettingName.Cap))) keys.Add(cap);
             var rows = new List<PlaySet>();
             foreach (var key in keys)
             {

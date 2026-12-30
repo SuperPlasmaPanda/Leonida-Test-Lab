@@ -352,6 +352,15 @@ namespace Ltl
             // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). Not for a warm-up (<setup>-warm),
             // which is there to make shaders.
             var uncapped = Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, env);
+            // (a build with its cap in a file of its own: a copy of it without a cap, unless the test names a file itself)
+            if (!IsWarmUp(r.Label))
+                try
+                {
+                    string px = own ?? "VICTORY_", program = exeLine != "" ? exeLine : rtExe; bool named = r.Lines.Skip(1).Any(l => l.StartsWith(px + "GRAPHICS_FILE=", StringComparison.OrdinalIgnoreCase));
+                    string theirs = null; if (!named && env.Remove(px + "GRAPHICS_FILE", out var its) && File.Exists(its)) theirs = its;
+                    if (CapFile.Give(px, w => !string.IsNullOrEmpty(program) && File.Exists(program) && ExeWords.Has(program, w, true), env, cacheDir, test: true, theirs) is { } write) { write(); Event($"{r.Label}: the build's frame cap is set in a copy of its own settings file"); }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Event($"{r.Label}: the copy of the build's own settings file could not be written: {ex.Message}"); }
             // No generated frames in a test (nor in its warm-up, so both make the same shaders), whatever the build or its launcher
             // chose: Thanos ships with FSR 2x on (23 Dec 2026). Kept with the no-cap lines: the Lab's own, over the launcher's.
             {
@@ -431,6 +440,9 @@ namespace Ltl
             try { PartPictures.Forget(r.Label, Path.Combine(Lab.Export, Report.BuildName(r.Label), Report.RunName(r.Label))); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             Data.Forget(r.Label);
             var prevFront = Os.Windows.Front();
+            if (eng.OwnProgram && !PlaySets.Of(U.BuildName(r.Tree)).ContainsKey(eng.Env + "CACHE_DIR"))
+                try { if (SetUp.Shaders(exe, Path.Combine(cacheDir, "hustler")) is string took) Event($"{r.Label}: uses a copy of the shaders the build's own launcher made ({took})"); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Event($"{r.Label}: the shaders the build's own launcher made could not be copied: {e.Message}"); }
             start.OwnProgram(exe, cacheDir, ConsoleArg(extraArgs), PlaySets.Of(U.BuildName(r.Tree)));
             if (!ForkTakes.Console(eng, exe)) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (an argument not every kind of build knows)
             var gameArgs = eng.Args(r.Key("RUN"), StraightIn.PastVideos(eng, exe, extraArgs));   // (no opening videos in a test, as in Play)
