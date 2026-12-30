@@ -145,11 +145,9 @@ namespace Ltl
         int pressedAt, presses; bool more;
         // A build's own small window before the game's (StartWindow), or one whose shaders are still being made with nothing on the card yet: a key
         // would end that. Held until the game draws, or until nothing at all has happened for a minute: then the window does wait for a key.
-        public bool PressHeld(int height)
-        {
-            var s = Game.Last; if (s == null || Game.QuietFor() >= 60) return false;
-            return StartWindow.Is(s.Vram, height) || s.Vram > 0 && Game.ShadersMadeBeside(20);
-        }
+        public bool PressHeld(int height) => Opening(height) && Game.QuietFor() < 60;
+        // The game itself isn't open yet: only that window is up, or its shaders are still being made.
+        public bool Opening(int height) => Game.Last is GameSample s && (StartWindow.Is(s.Vram, height) || s.Vram > 0 && Game.ShadersMadeBeside(20));
         public bool PressDue(double secs, int from, out bool space, out string say)
         {
             space = false; say = null; if (secs < from || (int)secs - pressedAt < 2) return false;

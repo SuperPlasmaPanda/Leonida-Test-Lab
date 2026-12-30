@@ -304,6 +304,11 @@ namespace Ltl
                 var told = string.Join(";", Runtimes.Folders(rexe, "LARP_").Select(kv => kv.Key + "=" + kv.Value));
                 if (told != (Os.Name == "Linux" ? "" : "LARP_DLSS_PATH=" + Path.Combine(rdir, "dlss"))) throw new Exception("the folders of a build's runtimes: " + told);
                 // (a download that stopped after DirectX, or a card of another maker since: the card's own upscaler is still to be fetched)
+                // (the parts reach the script as names of their own, only those it knows; found with Tequila 1.0.0 on 30 Dec 2026)
+                string told2(string text) => Runtimes.Command(text, "C:\\it's here\\get-runtimes.ps1", "D3D12,DLSS,SDL3"); const string begins = "& 'C:\\it''s here\\get-runtimes.ps1' -Components ", ends = "; if (-not $?) { exit 1 }";
+                foreach (var (text, want) in new[] { ("param([string[]]$Components = @('D3D12'))", "'D3D12','DLSS','SDL3'"), ("param($Components)", "'D3D12','DLSS','SDL3'"), ("param([string]$Components = 'D3D12')", "'D3D12,DLSS,SDL3'"),
+                    ("<#\n.PARAMETER Components\n#>\nparam(\n    [ValidateSet('D3D12', 'DLSS', 'FSR')]\n    [string[]]$Components = @('D3D12', 'DLSS'),\n    [switch]$Force\n)\nforeach ($c in ($Components | Select-Object -Unique)) {", "'D3D12','DLSS'") })
+                    if (told2(text) != begins + want + ends) throw new Exception("what a build's script is told: " + told2(text));
                 const string fetches = "param([string[]]$Components = @('D3D12','FSR','DLSS','XeSS'))";
                 if (!Runtimes.LacksUpscaler(fetches, new[] { rdir }, "amd")) throw new Exception("an AMD card without the FSR files: not noticed");
                 if (Runtimes.LacksUpscaler(fetches, new[] { rdir }, "nvidia")) throw new Exception("DLSS files that are there: taken as missing");

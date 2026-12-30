@@ -28,7 +28,10 @@ namespace Ltl
         static List<string> SameForTests(KnownBuild k)
         {
             if (string.IsNullOrEmpty(k?.Exe)) return new List<string>();
-            var picks = SameSettings.Read(Lab.Get(SameKey, "")); var own = SameOf(k, false); var lines = SameSettings.Lines(picks, own, true);
+            var picks = SameSettings.Read(Lab.Get(SameKey, "")); var own = SameOf(k, false);
+            // (a build with these in a file of its own takes them in a test only: the Lab writes that file, ForkTakes.Rows)
+            var names = own.Names; var kind = Engine.OfExe(k.Exe) ?? Engine.Victory; own.Names = n => names(n) || ForkTakes.Offers(kind, k.Exe, n);
+            var lines = SameSettings.Lines(picks, own, true);
             // (then what was set for this build alone on its Play page: a test is of the game as it is played. Not where new benchmarks
             //  were told to start without the picks)
             if (Lab.Get(SameKey + "Off", "0") != "1") lines.AddRange(SameSettings.FromPlay(PlayOverrides(k.Name), own, lines.Select(x => x.Key)));

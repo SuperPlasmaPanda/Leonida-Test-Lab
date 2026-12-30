@@ -155,6 +155,16 @@ namespace Ltl
                 m = Played(new Made { WorldAt = -1, Draws = "" }, false, null, "not counted: the deck was not recognised"); if ((int)m.TimedFrom != 240) throw new Exception("timed at " + m.TimedFrom);
                 m = Played(new Made { WorldAt = -1, Asks = new[] { "EXTERNAL=500" }, Draws = "" }, true, null, "from 500 s"); if ((int)m.TimedFrom != 500) throw new Exception("timed at " + m.TimedFrom);
             });
+            step("whole test: a build that makes its shaders in its own small window first is waited for, and then timed on the deck", () =>
+            {
+                // (EngineHook, 30 Dec 2026. Without the wait: timed at 240 s, before the game was open)
+                foreach (var opens in new[] { 65, 600 })
+                {
+                    var m = Played(new Made { DrawsAt = opens, Beside = true, Making = t => t > 8 && t < opens, WorldAt = opens + 60, DeckAt = opens + 64 }, true, null, "on the deck at", "!stopped after");
+                    if (m.TimedFrom < opens + 64 || m.TimedFrom > opens + 80 || m.Facts.Measurement.Trigger != "deck") throw new Exception($"opens at {opens}, timed at {m.TimedFrom}, {m.Facts.Measurement.Trigger}");
+                }
+                var never = new Made { DrawsAt = 100000, WorldAt = -1, Draws = "" }; never.Play(); if (never.Now > 700) throw new Exception("one that does nothing ends only after " + never.Now);
+            });
             step("whole test: the screen it was shown on is said, and when it is not the one asked for", () =>
             {
                 var world = new[] { "EXTERNAL=world:30" }; const string there = "DP-1, 2560x1440 at 144 Hz; the game's window is 2560x1440 there";

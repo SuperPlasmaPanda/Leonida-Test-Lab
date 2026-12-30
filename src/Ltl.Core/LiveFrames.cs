@@ -22,6 +22,8 @@ namespace Ltl
         // Where a flight is, from what the runner writes as it goes (<run>-route-now.txt, RouteProgress): the part being timed and for how
         // long, or in the wait before a part which one comes and when. Ms: how much of the newest frames is that part's, 0 in a wait: the
         // overlay's average and lows are of a part's own frames, as the result is. null: nothing told.
+        // A warm-up flies as the timed run does: said, or its first look at the numbers is taken for the result.
+        public static string Named(string label, string text) => Runner.IsWarmUp(label) ? "Warm-up: " + text : text;
         public static (string Text, double Share, double Ms, string Part)? FlightNow(IList<string> told, DateTime now)
         {
             DateTime? At(string key) => DateTime.TryParse(U.Key(told, key), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t) ? t : null;

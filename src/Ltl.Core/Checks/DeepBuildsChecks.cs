@@ -91,6 +91,18 @@ namespace Ltl
                 Must(of("NEW_RESOLUTION=4k", "output=1920x1080") == null, "4k was confirmed by a 1080p picture");
                 Must(of("NEW_RENDER_SCALE=quality", "display  drawn at 1280x720 output=2560x1440") == false && of("NEW_RENDER_SCALE=0.5", "display  1280x720 of 2560x1440") == true, "a render scale is not judged by the sizes");
             });
+            step("settings check: the size the world is drawn at before the upscaler is not the picture's (Warp 0.1.6)", () =>
+            {
+                // (as Warp 0.1.6 said it on 30 Dec 2026: its first benchmark was refused for "drawn at another size")
+                var log = new[] { "feature: the picture: 2560x1440", "feature: upscaler: DLSS, the world is to be drawn at 1712x960", "the world is drawn at 1712x960, and DLSS makes 2560x1440 of it" };
+                SettingsCheck.Result run(string[] lines, string size) => SettingsCheck.Run(new[] { "WARP_RESOLUTION=" + size, "WARP_UPSCALER=dlss", "WARP_UPSCALER_SCALE=0.6667" }, lines);
+                bool? of(SettingsCheck.Result r, string rule) => r.Items.First(i => i.Name == rule).Ok;
+                var r = run(log, "2560x1440"); Must(of(r, "Picture size") == true && of(r, "Upscaler mode") == true && of(r, "Upscaler / RR") == true, "refused as it was asked: " + r.Why);
+                Must(r.Upscaler.OutW == 2560 && r.Upscaler.OutH == 1440 && r.Upscaler.Drawn == "1712×960" && r.Upscaler.Kind == "dlss", $"the sizes: {r.Upscaler.Drawn} to {r.Upscaler.OutW}x{r.Upscaler.OutH}, {r.Upscaler.Kind}");
+                Must(of(run(log, "3840x2160"), "Picture size") == false && of(run(log, "1712x960"), "Picture size") == false, "another picture than asked passed");
+                Must(of(run(log.Take(1).ToArray(), "3840x2160"), "Picture size") == false && of(run(log.Take(1).ToArray(), "2560x1440"), "Picture size") == true, "without an upscaler the picture's own line is not read");
+                Must(of(run(log.Skip(1).Take(1).ToArray(), "2560x1440"), "Picture size") == null, "a size before the upscaler alone says nothing of the picture's");
+            });
             step("settings check: a DLSS feature gives the render and output sizes, not the window or a limit", () =>
             {
                 var log = new[] { "Ray Reconstruction: to be had", "upscaler: the engine begins with it: at most [1920, 1080], to [3840, 2160], marks 0x29",

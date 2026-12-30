@@ -55,13 +55,14 @@ namespace Ltl
 
         // Uncapped: the build's no-cap lines put into env (prefix: the build's own, exe: its program, for what it knows), and a
         // launcher's or test's other cap keys (FRAME_CAP, FPS_LIMIT, ...) taken out of it; with CAP=keep the test's own stay.
-        // Answers what it did, as lines (KEY=value, or KEY= for one taken out). Nothing for a warm-up (<setup>-warm).
+        // Answers what it did, as lines (KEY=value, or KEY= for one taken out). A warm-up too: it is played with the settings of the timed runs.
         static List<string> Uncapped(Run r, string prefix, string exe, Dictionary<string, string> env)
         {
             var did = new List<string>();
-            if (r.Label.EndsWith("-warm", StringComparison.OrdinalIgnoreCase)) return did;
             // (CAP=keep: the test's own cap lines are meant, as the settings explorer's are, and kept; else they are replaced too)
-            var mine = new HashSet<string>(r.Has("CAP=keep") ? r.Lines.Skip(1).Where(l => l.Contains("=")).Select(l => l.Split('=')[0].Trim()) : new string[0], StringComparer.OrdinalIgnoreCase);
+            // (but one that asks for no cap gets the build's own word for that: Cobalt 1.0.0 and NEAT 0.18.3 refuse "unlimited" and stay at 30)
+            var mine = new HashSet<string>(r.Has("CAP=keep") ? r.Lines.Skip(1).Select(l => l.Split('=', 2)).Where(p => p.Length == 2).GroupBy(p => p[0].Trim(), StringComparer.OrdinalIgnoreCase)
+                .Where(g => !(Community.CapName(g.Key) && Community.NoCap(g.Last()[1]))).Select(g => g.Key) : new string[0], StringComparer.OrdinalIgnoreCase);
             Func<string, bool> has = w => !string.IsNullOrEmpty(exe) && File.Exists(exe) && ExeWords.Has(exe, w, true);
             foreach (var l in Community.NoCapLines(prefix, has).Concat(BackgroundCaps(prefix, has)))
             {
@@ -74,6 +75,8 @@ namespace Ltl
             { env.Remove(k); did.Add(k + "="); }
             return did;
         }
+
+        internal static List<string> CapsGivenTo(string label, string prefix, string exe, Dictionary<string, string> env, params string[] lines) => Uncapped(new Run { Label = label, Lines = lines.Prepend(label).ToList() }, prefix, exe, env);   // (for the self-checks)
 
         // Such a cap a build has without being asked (Beer: 30 fps) is not gone when its setting is left out: it is set so high that it
         // caps nothing, in a build whose program knows the setting. The Test Lab gives the keyboard back, so a timed game often is there.

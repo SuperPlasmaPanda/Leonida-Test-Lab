@@ -79,8 +79,8 @@ namespace Ltl
                 return Refuse("not counted: this was a start screen or menu, not the game (a flat 30 fps" + (draws >= 0 ? $" with {draws:0} draws a frame" : ", and the deck was never seen") + ")");
             // Also not the game: next to nothing drawn at any frame rate, faster than the run's own frame cap,
             // or the card's memory far below what any build uses in the world.
-            // (a test's own cap counts only where it is kept: CAP=keep or a warm-up. The Lab takes it off any other, which then runs faster than it)
-            double cap = 0; if (Has("CAP=keep") || timing.WarmUp) foreach (var l in lines) { var m = Regex.Match(l, "^[A-Z0-9]+_" + SettingName.CapWords + @"=(\d+)$"); if (m.Success) cap = double.Parse(m.Groups[2].Value); }
+            // (a test's own cap counts only where it is kept: CAP=keep. The Lab takes it off any other, which then runs faster than it)
+            double cap = 0; if (Has("CAP=keep")) foreach (var l in lines) { var m = Regex.Match(l, "^[A-Z0-9]+_" + SettingName.CapWords + @"=(\d+)$"); if (m.Success) cap = double.Parse(m.Groups[2].Value); }
             if (draws >= 0 && draws < 500) bad = $"only {draws:0} draws a frame";
             else if (cap > 0 && fps > cap * 1.05) bad = $"{fps:0.0} fps, above its own {cap:0} fps cap";
             else if (cardMb >= 0 && cardMb < 3000) bad = $"the graphics card held only {cardMb / 1024:0.0} GB";

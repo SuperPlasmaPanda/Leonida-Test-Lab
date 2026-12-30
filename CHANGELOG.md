@@ -1,5 +1,15 @@
 # Changes
 
+## 4.0.6
+
+- The warm-up before a benchmark runs without a frame cap, as the timed run does. Before, builds with a cap of their own, such as Vodka Continued and Coroq, stayed at 60 fps in it. The overlay now says "Warm-up"
+- EngineHook: a benchmark opens in full screen, shows only the Lab's overlay, has motion blur off, and uses the resolution, upscaler, render scale and HDR you picked for all builds where EngineHook has them. The game's opening videos are left out
+- A build that makes its shaders in a window of its own before the game opens, such as EngineHook, is waited for in a benchmark of the deck. Before, the timing could start while the game wasn't open yet
+- When you stop a benchmark from inside the game, the Lab says that the build is still in your list
+- A benchmark of Warp 0.1.6 is no longer refused for "drawn at another size than it was set to". Its log names the size before DLSS first, and the Lab took that for the picture's
+- A build that fetches its NVIDIA and Microsoft files with its own script gets them when the script only takes the names it knows, as Tequila 1.0.0's does. Before, the script refused the Lab's list and the build couldn't start
+- "No fps cap" works in builds that refuse the word "unlimited", such as Cobalt and NEAT, also when a test or a launcher asks for it with that word. Before, they stayed at 30 fps
+
 ## 4.0.5
 
 - Vodka Continued could still stand at 60 fps when another build had left a cap in the Lab's save. What you picked in its own launcher now goes first, and the Play page goes over both

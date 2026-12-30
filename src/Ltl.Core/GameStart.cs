@@ -82,6 +82,8 @@ namespace Ltl
             // (full screen on the main screen, where the build does not do that itself)
             if (what.Screen) foreach (var (name, value, screen) in eng.PlaySettings(mainScreen ?? Engine.MainScreen)) if (!has(name)) { set[name] = value; g.Fill = screen ?? g.Fill; } else if (screen != null) g.Fill = Engine.ScreenNamed(set.TryGetValue(name, out var v) ? v : env[name]);
             if (what.PanelsOff) foreach (var key in Engine.OwnPanelSwitches(k.Exe)) set[key] = "0";   // (Engine.OwnPanels)
+            // (no cap in this build's own word: "unlimited" out of a launcher or an older pick is refused by some, which then stay at 30 fps)
+            if (eng.NoCap.Length == 0 && set.TryGetValue(eng.Env + "FRAME_RATE", out var rate) && Community.NoCap(rate)) set[eng.Env + "FRAME_RATE"] = Community.NoCap(w => ExeWords.Has(g.Program, w, true));
             // (a build with its cap in a file: Write makes the Lab's copy of it. A warm-up has no use for a cap)
             var cap = CapFile.Give(eng.Env, w => ExeWords.Has(g.Program, w, true), set, g.Cache ?? CacheOf(k, eng), test: false); if (what.Save) g.capFile = cap;
             // (a fork that refuses the setting for the save folder plays with its own saves, where its launcher has them)

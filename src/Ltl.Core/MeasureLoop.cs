@@ -64,6 +64,7 @@ namespace Ltl
             if (!timing.Timed && secs >= 6 && (window == IntPtr.Zero || game.DrawnByAnother) && FollowSecond()) window = game.Window();
             if (timing.Running(secs)) watch.TitleTime(game.Title(window));
             bool before = watch.Deck == null && watch.World == null && !timing.Timed;   // (not in its world yet)
+            if (before && watch.Opening(game.Height(window))) timing.NotOpen(secs);
             bool held = before && presses && watch.PressHeld(game.Height(window));
             if (held) { if (heldAt < 0) Say($"{label}: the game draws nothing yet, only the build's own first window is up or its shaders are being made: no key is pressed until that is over"); heldAt = secs; }
             if (before && presses && !held && !(game.ByItself && secs - Math.Max(0, heldAt) < Unaided) && flight?.Started != true && watch.PressDue(secs, pressFrom, out var space, out var first))

@@ -13,6 +13,19 @@ namespace Ltl
         internal static void Run(Action<string, Action> step)
         {
             void Must(bool ok, string what) { if (!ok) throw new Exception(what); }
+            step("reported bug: a warm-up runs without the build's own cap, as the timed run after it, and its overlay says what it is (Vodka Continued)", () =>
+            {
+                var f = Path.Combine(Lab.Scratch, "selftest-warm-cap" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+                try
+                {
+                    Directory.CreateDirectory(Lab.Scratch); File.WriteAllBytes(f, Encoding.ASCII.GetBytes("MZ\0LARP_FRAME_RATE\0unlimited\0LARP_VSYNC\0").Concat(new byte[1 << 20]).ToArray());
+                    string given(string label) { var env = new Dictionary<string, string> { ["LARP_FRAME_RATE"] = "60", ["LARP_MAX_FPS"] = "60" }; Runner.CapsGivenTo(label, "LARP_", f, env); return string.Join(" ", env.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)); }
+                    Must(given("a-1.0-r1").Contains("LARP_FRAME_RATE=unlimited") && !given("a-1.0-r1").Contains("=60"), "the timed run: " + given("a-1.0-r1"));
+                    Must(given("a-1.0-warm") == given("a-1.0-r1"), "the warm-up: " + given("a-1.0-warm"));
+                    Must(OverlayMath.Named("a-1.0-warm", "City 19 of 67 s") == "Warm-up: City 19 of 67 s" && OverlayMath.Named("a-1.0-r1", "City 19 of 67 s") == "City 19 of 67 s", "the overlay");
+                }
+                finally { File.Delete(f); }
+            });
             step("reported bug: a fork is only given the start options and the save folder setting it knows (EngineHook)", () =>
             {
                 const string refuses = "Runs a title\n\nUsage: enginehook.exe run --execute <EXE> [-- <TITLE_ARGS>...]\n\nOptions:\n      --strict\n      --execute\n  -h, --help\n";
@@ -31,7 +44,7 @@ namespace Ltl
                         return f;
                     }
                     Engine kin(string name, string env) => new Engine { Name = name, Shown = name, Exe = name, Exes = new[] { name }, Env = env, Console = true, VictoryKin = true, Run = Engine.Victory.Run };
-                    var hook = program("hooked", "ENGINEHOOK_DATA_DIR is no longer read: ENGINEHOOK_HOME names the whole data folder enginehook-settings.ini fps_cap uncapped first_start upscaler", refuses); var hooked = kin("hooked", "ENGINEHOOK_");
+                    var hook = program("hooked", "ENGINEHOOK_DATA_DIR is no longer read: ENGINEHOOK_HOME names the whole data folder enginehook-settings.ini fps_cap uncapped first_start upscaler internal_resolution render_scale 1440p perf_overlay title. motion_blur ENGINEHOOK_FULLSCREEN The title's own arguments, after `--`", refuses); var hooked = kin("hooked", "ENGINEHOOK_");
                     var other = program("usual", "LARP_DATA_DIR", knows); var usual = kin("usual", "LARP_");
                     KnownBuild build(string exe) => new KnownBuild { Name = "selftest-" + Path.GetFileName(exe), Dir = Path.GetDirectoryName(exe), Exe = exe, Args = "", Settings = new string[0] };
                     var from = new Dictionary<string, string> { ["PATH"] = Environment.GetEnvironmentVariable("PATH") };
@@ -48,7 +61,16 @@ namespace Ltl
                     var save = Path.Combine(root, "save"); Directory.CreateDirectory(Path.Combine(save, "7952987A", "saves")); File.WriteAllText(Path.Combine(save, "7952987A", "saves", "x"), "1");
                     var env = new Dictionary<string, string> { ["ENGINEHOOK_DATA_DIR"] = save }; ForkTakes.Home(hooked, hook, env, save, play.Cache);
                     Must(!env.ContainsKey("ENGINEHOOK_DATA_DIR") && File.Exists(Path.Combine(env["ENGINEHOOK_HOME"], "saves", "7952987A", "saves", "x")) && env["ENGINEHOOK_CACHE_DIR"] == play.Env["ENGINEHOOK_CACHE_DIR"], "a test: " + string.Join(" ", env));
-                    Must(File.ReadAllText(Path.Combine(env["ENGINEHOOK_HOME"], "enginehook-settings.ini")) == "fps_cap = uncapped\nupscaler = first_start\n", "a test is held at its own 60 fps");
+                    Must(File.ReadAllText(Path.Combine(env["ENGINEHOOK_HOME"], "enginehook-settings.ini")) is var file && file == "fps_cap = uncapped\nperf_overlay = off\ninternal_resolution = first_start\nupscaler = first_start\nrender_scale = first_start\ntitle.motion_blur = Off\n", "its settings in a test: " + file);
+                    Must(env["ENGINEHOOK_FULLSCREEN"] == "1", "a test opens in a window");
+                    // what the test asks for, in the file's own words; a value it doesn't have is left to it (one it doesn't know voids the file)
+                    var asks = new Dictionary<string, string> { ["ENGINEHOOK_RESOLUTION"] = "2560x1440", ["ENGINEHOOK_UPSCALER"] = "dlss", ["ENGINEHOOK_RENDER_SCALE"] = "0.6667", ["ENGINEHOOK_HDR"] = "1", ["ENGINEHOOK_FULLSCREEN"] = "0" }; ForkTakes.Home(hooked, hook, asks, save, play.Cache, "on");
+                    file = File.ReadAllText(Path.Combine(asks["ENGINEHOOK_HOME"], "enginehook-settings.ini")); Must(file == "fps_cap = uncapped\nperf_overlay = off\ninternal_resolution = 1440p\nupscaler = first_start\nrender_scale = 67\ntitle.motion_blur = On\n" && asks["ENGINEHOOK_FULLSCREEN"] == "0", "what the test asks for: " + file);
+                    asks["ENGINEHOOK_RESOLUTION"] = "3840x2160"; asks["ENGINEHOOK_UPSCALER"] = "fsr"; asks["ENGINEHOOK_RENDER_SCALE"] = "0.9"; ForkTakes.Home(hooked, hook, asks, save, play.Cache);
+                    file = File.ReadAllText(Path.Combine(asks["ENGINEHOOK_HOME"], "enginehook-settings.ini")); Must(file.Contains("internal_resolution = first_start\nupscaler = fsr\nrender_scale = first_start\n"), "a size and a scale it does not have: " + file);
+                    Must(ForkTakes.Offers(hooked, hook, "ENGINEHOOK_RENDER_SCALE") && !ForkTakes.Offers(hooked, hook, "ENGINEHOOK_MAGIC") && !ForkTakes.Offers(usual, other, "LARP_RENDER_SCALE"), "what the settings for every build can reach");
+                    // without the game's own argument it can start itself anew after its start screens, and the test has to begin again
+                    foreach (var g in new[] { GameStart.Of(build(hook), StartFor.Play, "series-x", from, true, () => "DP-1", hooked).Args, hooked.Args(null, StraightIn.PastVideos(hooked, hook, new List<string>())) }) Must(g.TrimEnd().EndsWith("-- " + StraightIn.Argument), "past its videos: " + g);
                     // shaders its own launcher made already: used where they are, by all three, unless the Lab's set is the fuller one (4.0.4 made them again)
                     string Uses(StartFor what) => GameStart.Of(build(hook), what, what == StartFor.Play ? "series-x" : null, from, false, () => "DP-1", hooked).Env["ENGINEHOOK_CACHE_DIR"]; string At(string dir, int bytes) { Directory.CreateDirectory(Path.Combine(dir, "p2")); File.WriteAllBytes(Path.Combine(dir, "p2", "pack"), new byte[bytes]); return dir; }
                     string beside = Path.GetDirectoryName(hook), ours = play.Env["ENGINEHOOK_CACHE_DIR"], theirs = At(Path.Combine(beside, "data", "cache"), 900), toml = Path.Combine(beside, "enginehook.toml"); if (Directory.Exists(ours)) Directory.Delete(ours, true);
