@@ -77,6 +77,8 @@ namespace Ltl
             // (full screen on the main screen, where the build does not do that itself)
             if (what.Screen) foreach (var (name, value, screen) in eng.PlaySettings(mainScreen ?? Engine.MainScreen)) if (!has(name)) { set[name] = value; g.Fill = screen ?? g.Fill; } else if (screen != null) g.Fill = Engine.ScreenNamed(set.TryGetValue(name, out var v) ? v : env[name]);
             if (what.PanelsOff) foreach (var key in Engine.OwnPanelSwitches(k.Exe)) set[key] = "0";   // (Engine.OwnPanels)
+            // (a fork that refuses the setting for the save folder plays with its own saves, where its launcher has them)
+            ForkTakes.Folders(eng, k.Exe, set, g.Cache);
             if (what.Shape) g.ShapeNote = PictureShape.Apply(eng, k.Exe, set, g.mine, out g.uwSize);
             foreach (var kv in set) if (string.IsNullOrEmpty(kv.Value)) env.Remove(kv.Key); else env[kv.Key] = kv.Value;
 
@@ -87,7 +89,7 @@ namespace Ltl
                 var saved = Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
                 if (what.SkipIntros && (skipIntros ?? StraightIn.On)) saved = StraightIn.PastVideos(eng, k.Exe, saved);
                 g.Args = eng == Engine.Victory ? $"run \"{Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {string.Join(" ", saved)}".Trim()
-                    : eng.Args(null, saved.Concat(eng.Console ? new[] { "--console", mode } : new string[0]).ToList());
+                    : eng.Args(null, saved.Concat(ForkTakes.Console(eng, k.Exe) ? new[] { "--console", mode } : new string[0]).ToList());
             }
             g.Dir = !what.ProgramFolder ? k.Dir : eng.Prepare != "" ? Lab.GameDir : Path.GetDirectoryName(k.Exe);
             return g;

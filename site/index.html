@@ -209,7 +209,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   <nav class="main" aria-label="Pages">
     <a href="#/">Find my PC</a><a href="#/board">Leaderboard</a><a href="#/builds">Builds</a><a href="#/compare">Compare</a><a href="#/how">How we test</a>
   </nav>
-  <a class="btn primary" href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.2" aria-label="Download the Lab">Download<span class="long"> the Lab</span></a>
+  <a class="btn primary" href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.3" aria-label="Download the Lab">Download<span class="long"> the Lab</span></a>
 </div></header>
 
 <main><div class="wrap" id="view"><p class="empty">Reading the board...</p></div></main>
@@ -672,7 +672,7 @@ function repeatGap(rows) {
     .map(f => (Math.max(...f) - Math.min(...f)) / (f.reduce((a, x) => a + x, 0) / f.length) * 100);
   return gaps.length ? { middle: median(gaps), widest: Math.max(...gaps) } : null;
 }
-const SOURCE = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/blob/v4.0.2/";
+const SOURCE = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/blob/v4.0.3/";
 // (each rule here is one in the code: RunnerSteps.cs, RunQuality.cs, RunValid.cs and Community.cs in the Lab, results.js on the server)
 function how(view) {
   const list = (...items) => h("dl", { class: "how" }, items.map(([t, ...d]) => h("div", {}, h("dt", {}, t), h("dd", {}, d))));
@@ -730,7 +730,7 @@ function how(view) {
       ["A careful fake can get through", "The Lab is open source, so anyone can read these rules. The server can't prove that a result came from a real PC. Someone who makes up a full set of believable frame times could pass."],
       ["Most rows are one person's", "The \"too fast\" check needs other PCs to compare with, so the first PC with a card and build has none. " + (rows.length ? `Right now ${shared || "none"} of the ${rows.length} rows ${shared === 1 ? "has" : "have"} more than one PC behind ${shared === 1 ? "it" : "them"}. ` : "") + "Look at Testers on the leaderboard: more is better."],
       ["Older tests aren't shown", "Before Lab 4.0 the test was another one, with other traffic every time. Its results can't be compared with these, so they aren't on this site any more. Labs before 4.0 still make that test."],
-      ["Older Labs may check less", "This page describes Lab 4.0.2. Open a row on the leaderboard to see which Lab timed it."],
+      ["Older Labs may check less", "This page describes Lab 4.0.3. Open a row on the leaderboard to see which Lab timed it."],
       ["Two runs are never identical", "The scene is the same, but the PC isn't. Other programs, heat and the graphics driver still make runs differ a little. " + (gap ? `Where one PC ran the same setup three times or more, its slowest and fastest runs were usually ${f1(gap.middle)}% apart, and ${f1(gap.widest)}% at most.` : "")],
       ["Two PCs are never identical", "Two people with the same card and processor can still get different fps, because of cooling, overclocking, drivers or other programs running."],
       ["Some logs say little", "If a build's log doesn't mention a setting, the Lab can't check it. The run still counts, unless it's the picture size or the upscaler's mode."],
@@ -753,7 +753,7 @@ function how(view) {
     h("p", { class: "t2" }, "You don't have to take our word for it. These are the rules as the programs run them: ",
       out(SOURCE + "src/Ltl.Core/RunValid.cs", "what counts as a run"), ", ", out(SOURCE + "src/Ltl.Core/Community.cs", "what may be shared"), " and ", out(SOURCE + "tools/report-relay/results.js", "what the server refuses"), ". ",
       "You can also open ", out(BOARD, "the raw results"), " this site is made from."),
-    h("p", { class: "t2" }, "The best check is your own PC. ", out("https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.2", "Download the Lab"), " and run the same test. To add your result, say yes when it asks about sharing, or press Share my result.")));
+    h("p", { class: "t2" }, "The best check is your own PC. ", out("https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.3", "Download the Lab"), " and run the same test. To add your result, say yes when it asks about sharing, or press Share my result.")));
 }
 
 // (until the results are there, and when they can't be reached, only the page that needs none is drawn: an empty table would say there are no results)

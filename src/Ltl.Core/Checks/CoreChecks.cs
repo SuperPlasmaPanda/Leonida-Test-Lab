@@ -42,7 +42,7 @@ namespace Ltl
             TesterChecks.Run(step);
             ReportNativeChecks.Run(step);   // (public issue 75: two builds with their program in a folder "native")
             Report68Checks.Run(step);   // (GitHub issue #68: builds side by side in one folder each have their own name)
-            Report75Checks.Run(step);
+            Report75Checks.Run(step); ForkTakesChecks.Run(step);
             Report70Checks.Run(step);   // (GitHub issues #49, #70, #71 and #72: NVIDIA's shader heap in Play, a build without its DirectX file)
             Report69Checks.Run(step);   // (GitHub issue #69: a build that calls off its own start did not crash)
             Report46Checks.Run(step);   // (GitHub issue #46: an added build has the name given to it)
