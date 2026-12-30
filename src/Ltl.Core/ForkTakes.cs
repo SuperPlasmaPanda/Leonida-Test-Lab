@@ -52,13 +52,21 @@ namespace Ltl
             set.Remove(eng.Env + "DATA_DIR");
             if (cache != null && !set.ContainsKey(eng.Env + "CACHE_DIR")) set[eng.Env + "CACHE_DIR"] = Path.Combine(cache, eng.Name);
         }
+        // Such a fork may keep its frame cap in a settings file in that folder, with no setting for it from outside (EngineHook: 60 fps without
+        // the file). The rows it fills in by the graphics card at its first start stay for it to fill in.
+        internal static void Uncapped(Engine eng, Func<string, bool> has, string home)
+        {
+            var name = eng.Env.TrimEnd('_').ToLowerInvariant() + "-settings.ini"; if (!has(name) || !has("fps_cap") || !has("uncapped")) return;
+            var lines = new List<string> { "fps_cap = uncapped" }; if (has("first_start")) lines.AddRange(new[] { "internal_resolution", "upscaler", "render_scale", "fsr4_model" }.Where(has).Select(row => row + " = first_start"));
+            File.WriteAllText(Path.Combine(home, name), string.Join("\n", lines) + "\n");
+        }
         // For a test: <HOME>/saves/7952987A holds what the Lab's save has in 7952987A.
         internal static void Home(Engine eng, string exe, IDictionary<string, string> env, string save, string cache)
         {
             if (!NoDataDir(eng, exe)) return;
             Folders(eng, exe, env, cache); var home = Path.Combine(save, "home"); var from = Path.Combine(save, "7952987A"); var to = Path.Combine(home, "saves", "7952987A");
             Directory.CreateDirectory(to); if (Directory.Exists(from)) U.CopyDir(from, to);
-            env[eng.Env + "HOME"] = home;
+            env[eng.Env + "HOME"] = home; Uncapped(eng, w => ExeWords.Has(exe, w, true), home);
         }
     }
 }

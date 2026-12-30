@@ -6,6 +6,7 @@
 - The Play page offers the frame cap for every build that has one, also before its first test. "Off" works in builds that take a number for it
 - Vodka Continued made all its shaders a second time in the Lab. If its own launcher has finished them, Play now uses those, and tests and warm-ups use a copy of them. That also goes for a build the Lab had already begun to make shaders for
 - Coroq takes its frame cap only from its own settings file, and stayed at 60 fps with a cap from the Lab. The Lab now gives it a copy of that file with the cap you pick on the Play page, and without any cap in tests. Your own file is only read
+- Tests of EngineHook run without its frame cap. It takes that only from its settings file and was held at 60 fps
 
 ## 4.0.3
 
