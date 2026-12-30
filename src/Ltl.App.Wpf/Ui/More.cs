@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Security;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -44,7 +45,7 @@ namespace Ltl
         void BusyThen(Action go)
         {
             if (Runner.Current != null || U.GameRunning() || Lab.Get("BusyCheck", "1") == "0") { go(); return; }
-            if (busyChecking) return; busyChecking = true;
+            if (busyChecking) { Toast("One moment", "Still looking at what else runs on this PC. Press it again when that is done.", WarnC, null); return; } busyChecking = true;
             System.Threading.Tasks.Task.Run(() =>
             {
                 List<string> busy; try { busy = Busy.List(); } catch { busy = new List<string>(); }
@@ -105,12 +106,13 @@ namespace Ltl
             if (had == ours) return null; if (had.Trim() == "") return ours;
             try
             {
-                var now = Json.Parse(had) as Dictionary<string, object>; var mine = (Dictionary<string, object>)Json.Parse(ours); if (now == null) return null; var key = mine.Keys.First();
-                if (!now.TryGetValue(key, out var s) || !(s is Dictionary<string, object> servers)) now[key] = servers = new Dictionary<string, object>();
-                var name = "leonida-test-lab"; var entry = ((Dictionary<string, object>)mine[key])[name];
-                if (servers.TryGetValue(name, out var was) && Json.Write(was) == Json.Write(entry)) return null;
-                if (now.Count == 1 && servers.Keys.All(k => k == name)) return ours;
-                servers[name] = entry; return Json.Write(now) + "\n";
+                // (a strict reader that keeps everything else as it is written, numbers too)
+                if (JsonNode.Parse(had) is not JsonObject now) return null; var mine = JsonNode.Parse(ours).AsObject(); var key = mine.First().Key;
+                if (now[key] is not JsonObject servers) now[key] = servers = new JsonObject();
+                var name = "leonida-test-lab"; var entry = mine[key][name];
+                if (JsonNode.DeepEquals(servers[name], entry)) return null;
+                if (now.Count == 1 && servers.All(s => s.Key == name)) return ours;
+                servers[name] = entry.DeepClone(); return now.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); return null; }
         }
@@ -118,7 +120,7 @@ namespace Ltl
         {
             Action<string, string> put = (rel, text) =>
             {
-                try { var f = Path.Combine(Lab.Root, rel); if (File.Exists(f)) { text = WithOwnServer(File.ReadAllText(f), text); if (text == null) return; } Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); File.WriteAllText(f, text); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                try { var f = Path.Combine(Lab.Root, rel); if (File.Exists(f)) { text = WithOwnServer(File.ReadAllText(f), text); if (text == null) return; } Directory.CreateDirectory(Path.GetDirectoryName(f)); if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); File.WriteAllText(f + ".new", text); File.Move(f + ".new", f, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             };
             string was = null; try { was = Json.S(Json.At(Json.At(Json.Parse(U.Read(Path.Combine(Lab.Root, ".mcp.json"))), "mcpServers"), "leonida-test-lab"), "command"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (where the Lab was when it last wrote these)
             put(".mcp.json", AgentJson()); put(".cursor/mcp.json", AgentJson()); put(".vscode/mcp.json", AgentJson(true));

@@ -14,13 +14,15 @@ namespace Ltl
         internal static Process Of(string exe, int gone, DateTime since)
         {
             if (string.IsNullOrEmpty(exe)) return null;
+            Process next = null;
             foreach (var p in Os.Processes.Named(Path.GetFileNameWithoutExtension(exe)))
                 try
                 {
-                    if (p.Id != gone && !p.HasExited && p.StartTime > since && Is(exe, Os.Processes.ProgramOf(p), Os.Processes.CommandLine(p.Id))) return p;
+                    if (next == null && p.Id != gone && !p.HasExited && p.StartTime > since && Is(exe, Os.Processes.ProgramOf(p), Os.Processes.CommandLine(p.Id))) next = p;
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (it ended meanwhile, or is not ours to read)
-            return null;
+                finally { if (p != next) p.Dispose(); }
+            return next;
         }
         internal static bool Is(string exe, string program, string commandLine) =>
             string.Equals(Path.GetFullPath(program), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase) && (commandLine ?? "").Split('\n')[0].Split(' ', '"').Contains(StraightIn.Argument);

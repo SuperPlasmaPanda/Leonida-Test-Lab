@@ -21,8 +21,8 @@ namespace Ltl
             }
             step("a benchmark's parts: a late first frame moves none of them, and a frozen part makes the run count for nothing", () =>
             {
-                // (the first frame 400 ms after the start; 20 ms a frame in the first ten seconds, 50 ms in the next)
-                var f = new List<(double, double)>(); for (double t = 400; t < 19990;) { double ms = t < 10000 ? 20 : 50; f.Add((t, ms)); t += ms; }
+                // (the first frame 400 ms after the start, none right at the end of a part, which would be the last of that part; 20 ms a frame in the first ten seconds, 50 ms in the next)
+                var f = new List<(double, double)>(); for (double t = 400.5; t < 19990;) { double ms = t < 10000 ? 20 : 50; f.Add((t, ms)); t += ms; }
                 var two = parts(f); Must(two.Count == 2 && Json.N(two[0], "frames") == 480 && Json.N(two[1], "frames") == 200, Json.Write(two));
                 var frozen = parts(f.Where(x => x.Item1 < 10000 || x.Item1 > 19900)); Must(frozen.Count == 2 && Json.S(frozen[1], "name") == "coast" && Json.N(frozen[1], "fps_median") == null, Json.Write(frozen));
                 var whole = FlightPlaces.Overall(new Dictionary<string, object> { ["fps_median"] = 50.0 }, frozen); Must(!whole.ContainsKey("fps_median") && FlightPlaces.Missing(whole) != null, Json.Write(whole));

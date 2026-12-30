@@ -55,8 +55,7 @@ namespace Ltl
                 int w = (int)(size >> 32), h = (int)size; Width = width > 0 && width < w ? width & ~1 : w; Height = Width == w ? h : (int)Math.Round(h * (double)Width / w) & ~1;
                 Must(MFCreateMediaType(out var want)); Must(want.SetGUID(MajorType, IsVideo)); Must(want.SetGUID(SubType, Rgb32)); Must(want.SetUINT64(FrameSize, (long)Width << 32 | (uint)Height));
                 Must(reader.SetCurrentMediaType(Video, IntPtr.Zero, want)); Free(want); KeepTimes();
-                Must(reader.GetCurrentMediaType(Video, out var got)); stride = got.GetUINT32(Stride, out var s) == 0 ? s : Width * 4; Must(got.GetUINT64(FrameSize, out size)); Free(got);
-                Width = (int)(size >> 32); Height = (int)size;
+                Must(reader.GetCurrentMediaType(Video, out var got)); Must(got.GetUINT64(FrameSize, out size)); Width = (int)(size >> 32); Height = (int)size; stride = got.GetUINT32(Stride, out var s) == 0 ? s : Width * 4; Free(got);
                 // (a card that takes the video and then can't show it is found out here, not in the middle of it)
                 if (onCard) { using (var first = Next()) first?.CopyTo(new int[Width * Height]); Seek(0); }
             }

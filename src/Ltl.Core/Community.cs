@@ -115,7 +115,7 @@ namespace Ltl
             if (LockedTest.IsBenchmark(Json.S(run, "route")) && (Json.L(run, "places") is var parts && parts.Count < 2 || parts.Any(p => !(Json.N(p, "seconds") >= MinSeconds)))) return "a part of the benchmark was cut short, or its own numbers are missing";
             if (check == null) return "no settings check";
             var bad = Json.L(check, "items").Where(i => Json.At(i, "ok") is bool b && !b).Select(i => Json.S(i, "name")).ToList();
-            var changed = Changes(run); if (changed.Count > MaxChanges) return $"{changed.Count} settings were changed (the board takes {MaxChanges})";
+            var changed = Changes(run, OwnDefaults(Json.S(run, "exe"))); if (changed.Count > MaxChanges) return $"{changed.Count} settings were changed (the board takes {MaxChanges})";
             if (changed.FirstOrDefault(c => Json.S(c, "setting").Length > MaxText) is object named) return $"the setting's name {Json.S(named, "setting")} is longer than the board takes ({MaxText} letters)";
             foreach (var c in changed) foreach (var k in new[] { "value", "why" }) if (Json.S(c, k)?.Length > MaxText) return $"the {(k == "why" ? "reason" : "value")} given for {Json.S(c, "setting")} is longer than the board takes ({MaxText} letters)";
             if (bad.Count > 0) return "the game's log shows " + string.Join(", ", bad) + " didn't apply";
@@ -139,6 +139,7 @@ namespace Ltl
             if (p != null) return $"frames held at {p:0} fps (a frame cap or V-sync)";
             // (without blur is part of the locked test; its emptier streets make it no result of an older version either)
             if ((LockedTest.Was(run) || LockedTest.IsBenchmark(Json.S(run, "route"))) && TestBlur.Of(run) != "off") return "motion blur was on: the board's test has it off";
+            if (RunTools.Slowing(Json.S(run, "tool_set")) is { Length: > 0 } slow) return $"recorded with {slow}: captures make a run slower";
             if (TimerOn(run)) return "the card timer was on: it costs about 2% fps";
             return null;
         }
@@ -191,13 +192,22 @@ namespace Ltl
 
         // The version the board shows a build under, from its name; "": the name has none, and the board refuses such a result.
         static string VersionOf(object run) => VersionIn(BuildProgram.NameOf(run) ?? "");
-        internal static string VersionIn(string name) { return U.Pretty(Regex.Replace(name, @" \([^)]*\)$", ""))[1] == "" ? "" : U.Pretty(name)[1]; }   // (a second program or path tracing is no version)
+        internal static string VersionIn(string name) { return Named(Regex.Replace(name, @" \([^)]*\)$", ""))[1] == "" ? "" : Named(name)[1]; }   // (a second program or path tracing is no version)
+        // A build's name and version for the board. One the person renamed keeps its version: from the new name if that has one ("Bloody
+        // GeForce 1.0.2"), else from the build's own.
+        internal static string[] Named(string name)
+        {
+            var given = U.Pretty(name); if (given[1] != "" && given[0] == U.Pretty(name, false)[0]) return given;
+            var own = U.Pretty(name, false); if (given[0] == own[0]) return own;
+            var said = U.Pretty(given[0], false); var tail = Regex.Match(name ?? "", @"\(([^)]*)\)$").Groups[1].Value;
+            return said[1] != "" ? new[] { said[0], tail == "" ? said[1] : said[1] + " · " + tail } : new[] { given[0], own[1] };
+        }
         // The Lab that measured the run, not the one that sends it: community_share also sends runs from earlier versions, which measured in other ways.
         static string MeasuredBy(object run) => Json.S(run, "test_lab_version") is string v && Regex.IsMatch(v, @"^\d+\.\d+\.\d+$") ? v : Report.Version;
         public static Dictionary<string, object> Make(object run, object check, string labId, string saveFingerprint, double[] frameMs = null)
         {
             var pc = Json.At(run, "pc"); var fr = Json.At(run, "frames"); var card = Json.At(run, "gpu_card"); var u = Json.At(check, "upscaler");
-            var p = U.Pretty(BuildProgram.NameOf(run) ?? "");
+            var p = Named(BuildProgram.NameOf(run) ?? "");
             var size = Size(run, check); int w = size?.Item1 ?? 0, h = size?.Item2 ?? 0;
             // (the PC's facts are of its main card: a game that drew on another one is sent with that card's memory and driver)
             var other = Json.S(card, "name") is { Length: > 0 } drew && drew != Json.S(pc, "gpu") ? card : null;
@@ -256,21 +266,26 @@ namespace Ltl
         public static List<object> Changes(object run, IEnumerable<string> defaults = null, bool ownScale = false)
         {
             string same(string l) { var kv = (l ?? "").Split(new[] { '=' }, 2); return kv.Length == 2 ? kv[0].Trim() + "=" + Meant(kv[1]) : (l ?? "").Trim(); }
-            var given = new HashSet<string>((defaults ?? new string[0]).Concat(Json.L(run, "launcher_settings").Select(Convert.ToString)).Select(same), StringComparer.OrdinalIgnoreCase);
+            string keyOf(string l) => (l ?? "").Split('=')[0].Trim();
+            // (a launcher's value that is another than the build's stated default is a choice made in that launcher: nativ64 on "high", whose own is medium)
+            var own = (defaults ?? new string[0]).ToList(); var stated = new HashSet<string>(own.Select(keyOf), StringComparer.OrdinalIgnoreCase); var ownSame = new HashSet<string>(own.Select(same), StringComparer.OrdinalIgnoreCase);
+            var launcher = Json.L(run, "launcher_settings").Select(Convert.ToString).ToList(); var chosen = launcher.Where(l => stated.Contains(keyOf(l)) && !ownSame.Contains(same(l))).ToList();
+            var given = new HashSet<string>(own.Concat(launcher.Except(chosen)).Select(same), StringComparer.OrdinalIgnoreCase);
             var why = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var part in (Json.S(run, "board_why") ?? "").Split(';'))
             { var m = Regex.Match(part, @"^\s*([A-Za-z0-9_]+)\s*:\s*(.+?)\s*$"); if (m.Success) why[m.Groups[1].Value] = m.Groups[2].Value; }
             // (a preset: its name stands for all its settings on the board, which has them behind it)
             var preset = why.TryGetValue("PRESET", out var named) ? named : Json.S(run, "benchmark_preset"); preset = string.IsNullOrWhiteSpace(preset) ? null : Public("", preset.Trim()); if (preset?.Length > 60 - PresetIs.Length) preset = preset.Substring(0, 60 - PresetIs.Length).Trim();
             var list = new List<object>();
-            foreach (var l in Json.L(run, "extra_settings").Select(Convert.ToString))
+            foreach (var l in chosen.Concat(Json.L(run, "extra_settings").Select(Convert.ToString)))
             {
                 var m = Regex.Match(l ?? "", @"^\s*([A-Z][A-Z0-9]*_)([A-Z0-9_]+)\s*=(.*)$"); if (!m.Success) continue;
                 string key = m.Groups[1].Value + m.Groups[2].Value, value = m.Groups[3].Value.Trim();
+                list.RemoveAll(o => Json.S(o, "setting") == key);   // (given twice: the game gets the last one, and the relay takes a setting once)
                 if (Regex.IsMatch(m.Groups[2].Value, StandardRx) && !(ownScale && Regex.IsMatch(m.Groups[2].Value, ScaleRx)) || given.Contains(same(key + "=" + value)) || (Regex.IsMatch(m.Groups[2].Value, OffAnyway) && Meant(value) == "0")) continue;
                 var c = new Dictionary<string, object> { ["setting"] = key, ["value"] = OneSpace(Public(key, value)) };
                 if (why.TryGetValue(key, out var w)) c["why"] = OneSpace(Public("", w)); else if (preset != null) c["why"] = PresetIs + preset;
-                list.RemoveAll(o => Json.S(o, "setting") == key); list.Add(c);   // (given twice: the game gets the last one, and the relay takes a setting once)
+                list.Add(c);
             }
             return list;
         }
@@ -335,7 +350,7 @@ namespace Ltl
         internal static void LookForWaiting() => SomethingWaits = !Answered && Waiting().Count > 0;
         static void Wait(string label)
         {
-            if (!Waiting().Contains(label)) lock (gate) { Directory.CreateDirectory(Dir); File.AppendAllText(WaitingFile, label + "\r\n"); }
+            lock (gate) if (!Waiting().Contains(label)) { Directory.CreateDirectory(Dir); File.AppendAllText(WaitingFile, label + "\r\n"); }
             Log($"waits for an answer {label}: sharing was not chosen yet"); SomethingWaits = true;
         }
         // The person's answer, for the runs that wait and all later ones. FollowAnswer sends them, on the thread it is called on; it goes
@@ -343,7 +358,7 @@ namespace Ltl
         internal static void Answer(bool share) { Lab.Set("ShareResults", share ? "1" : "0"); }
         internal static void FollowAnswer()
         {
-            if (!Answered) return; var waited = Waiting(); lock (gate) File.Delete(WaitingFile); SomethingWaits = false;
+            if (!Answered) return; List<string> waited; lock (gate) { waited = Waiting(); File.Delete(WaitingFile); } SomethingWaits = false;
             foreach (var label in waited) if (Report.RunDir(label) is string dir) Share(dir, label, false);
             SendPending();
         }
@@ -462,7 +477,7 @@ namespace Ltl
                         }
                         catch (WebException e) when (e.Response is HttpWebResponse hr && (int)hr.StatusCode is 400 or 413)
                         {   // (refused for good, or too big, which it stays: one that is tried for ever keeps every later one waiting behind it. kept in a folder of its own, not tried again, and not one of the person's results on the board)
-                            string why; using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
+                            string why; using (hr) using (var rd = new StreamReader(hr.GetResponseStream())) why = rd.ReadToEnd();
                             refused = true; Log($"refused {Path.GetFileName(f)}: {(why.Length > 200 ? why.Substring(0, 200) : why)}");
                         }
                         var to = refused ? Refused : Sent; lock (gate) { Directory.CreateDirectory(to); File.Move(f, Path.Combine(to, Path.GetFileName(f)), true); }
@@ -481,19 +496,19 @@ namespace Ltl
             {
                 var req = (HttpWebRequest)WebRequest.Create(Relay("board?systems=all&groups=1&locked=1")); req.UserAgent = "Leonida-Test-Lab/" + Report.Version; req.Timeout = 15000;
                 string text; using (var resp = (HttpWebResponse)req.GetResponse()) using (var rd = new StreamReader(resp.GetResponseStream())) text = rd.ReadToEnd();
-                var o = Json.Parse(text); if (Json.B(o, "ok")) { Directory.CreateDirectory(Dir); U.Write(keep, text); when = "now"; return Rows(o); }
+                var o = Json.Parse(text); if (Json.B(o, "ok")) { var rows = Rows(o); Directory.CreateDirectory(Dir); U.Write(keep, text); when = "now"; return rows; }   // (kept only once it could be read)
             }
             catch (Exception e) { Log("board: " + e.Message); }
             if (!File.Exists(keep)) return null;
             when = File.GetLastWriteTime(keep).ToString("d MMM HH:mm", U.Inv);
-            return Rows(Json.Parse(U.Read(keep)));
+            try { return Rows(Json.Parse(U.Read(keep))); } catch (Exception e) { Log("board, the one kept: " + e.Message); when = null; return null; }
         }
         // The feed's PC rows of this system, each with its row of the leaderboard as "group" ("groups": the places of its PC rows in "rows").
         // An outlier that waits for a second PC is in none; a relay that is not the newest sends no groups: Group works them out then.
         internal static object Rows(object feed)
         {
             var rows = Json.At(feed, "rows") as List<object>; ready = Json.At(feed, "groups") is List<object>;
-            if (ready) foreach (var g in Json.L(feed, "groups")) foreach (var i in Json.L(g, "rows")) if (rows[Convert.ToInt32(i)] is Dictionary<string, object> r) r["group"] = g;
+            if (ready && rows != null) foreach (var g in Json.L(feed, "groups")) foreach (var i in Json.L(g, "rows")) { int idx = Convert.ToInt32(i); if (idx >= 0 && idx < rows.Count && rows[idx] is Dictionary<string, object> r) r["group"] = g; }
             return Ours(rows);
         }
         static bool ready;   // (the relay sent the leaderboard worked out: it keeps deck spins of different lengths apart)
@@ -569,7 +584,7 @@ namespace Ltl
         // the numbers as the relay sends them
         static void AsSent(Row x, object g)
         {
-            x.Pcs = (int)Json.N(g, "pcs").Value; x.Runs = (int)Json.N(g, "runs").Value; x.Fps = Json.N(g, "fps") ?? 0; x.Low1 = Json.N(g, "low_1") ?? 0; x.Low01 = Json.N(g, "low_01") ?? double.NaN;
+            x.Pcs = (int)(Json.N(g, "pcs") ?? 0); x.Runs = (int)(Json.N(g, "runs") ?? 0); x.Fps = Json.N(g, "fps") ?? 0; x.Low1 = Json.N(g, "low_1") ?? 0; x.Low01 = Json.N(g, "low_01") ?? double.NaN;
             x.FpsMin = Json.N(g, "fps_min") ?? 0; x.FpsMax = Json.N(g, "fps_max") ?? 0; x.Ram = Json.N(g, "ram_gb") ?? double.NaN; x.LimitedBy = Json.S(g, "limited_by"); x.LabVersions = string.Join(", ", Json.L(g, "lab_versions"));
         }
         // The same by the same rule, for a relay that does not send them yet, or a board kept from it: goes when that one is replaced.

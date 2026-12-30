@@ -208,15 +208,22 @@ namespace Ltl
         public readonly List<F> Frames = new List<F>();   // (the last 60 s)
         public LiveFrames(string path) { this.path = path; }
 
+        // (its first bytes, the header and the first frame's times: a new capture in the old one's place begins otherwise, whatever its size)
+        const int Start = 2048; byte[] start;
+        bool SameStart(Stream s) { if (start == null) return true; var now = new byte[start.Length]; s.Seek(0, SeekOrigin.Begin); return s.ReadAtLeast(now, now.Length, false) == now.Length && now.AsSpan().SequenceEqual(start); }
         // New frames since the last call; false when the file is not there yet.
         public bool Update(List<F> added)
         {
             if (!File.Exists(path)) return false;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                if (fs.Length < pos) { pos = 0; partial = ""; iT = -1; tScale = 1; enc = Encoding.UTF8; Frames.Clear(); }   // (rewritten: a flight run's capture is cut to the flight when it ends)
-                fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[fs.Length - pos]; int got = fs.Read(buf, 0, buf.Length);
+                long len = fs.Length;
+                if (len < pos || (pos > 0 && !SameStart(fs))) { start = null; PresentMode = Sync = Tearing = ""; pos = 0; partial = ""; iT = -1; tScale = 1; enc = Encoding.UTF8; Frames.Clear(); }   // (rewritten: a flight run's capture is cut to the flight when it ends)
+                if (len == pos) return true;
+                fs.Seek(pos, SeekOrigin.Begin); var buf = new byte[len - pos]; int got = fs.Read(buf, 0, buf.Length);
                 // PresentMon writes its standard output as UTF-16 (with its mark): whole characters only, then
+                if (pos == 0 && got == 1) return true;
+                if (start == null || start.Length < Start) start = pos == 0 ? buf.AsSpan(0, Math.Min(got, Start)).ToArray() : start;
                 int skip = 0;
                 if (pos == 0 && got >= 2 && buf[0] == 0xFF && buf[1] == 0xFE) { enc = Encoding.Unicode; skip = 2; }
                 if (enc == Encoding.Unicode) got -= (got - skip) % 2;
@@ -225,7 +232,7 @@ namespace Ltl
                 partial = last < 0 ? text : text.Substring(last + 1); if (last < 0) return true;
                 foreach (var raw in text.Substring(0, last).Split('\n'))
                 {
-                    var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Split(',');
+                    var l = raw.TrimEnd('\r').Trim('\uFEFF'); if (l == "") continue; var c = l.Contains('"') ? U.CsvRows(l)[0] : l.Split(',');   // (quoted: a game's file name with a comma in it)
                     if (iT < 0) { var h = c.ToList(); iT = h.IndexOf("TimeInMs"); iMs = h.IndexOf("MsBetweenPresents"); iCpu = h.IndexOf("MsCPUBusy"); iGpu = h.IndexOf("MsGPUBusy"); iShow = h.IndexOf("MsUntilDisplayed"); iTaken = h.IndexOf("MsUntilTaken");
                         iDisp = h.IndexOf("MsBetweenDisplayChange"); iLat = Math.Max(h.IndexOf("MsAllInputToPhotonLatency"), h.IndexOf("MsAllInputUntilTaken")); iCw = h.IndexOf("MsCPUWait"); iGw = h.IndexOf("MsGPUWait"); iAe = h.IndexOf("MsAnimationError");
                         iType = h.IndexOf("FrameType"); iMode = h.IndexOf("PresentMode"); iSync = h.IndexOf("SyncInterval"); iTear = h.IndexOf("AllowsTearing");
@@ -240,7 +247,7 @@ namespace Ltl
                     var f = new F { T = N(iT) * tScale, Ms = N(iMs), Cpu = N(iCpu), Gpu = N(iGpu), ToScreen = N(iShow), Shown = N(iDisp), Latency = N(iLat), CpuWait = N(iCw), GpuWait = N(iGw), AnimErr = N(iAe) };
                     if (!(f.Ms > 0)) continue;
                     int iSeen = iShow >= 0 ? iShow : iTaken; f.Dropped = iSeen >= 0 && iSeen < c.Length && c[iSeen] == "NA"; f.Told = iSeen >= 0 && iSeen < c.Length && c[iSeen] != "";   // (never reached the screen: PresentMon writes NA)
-                    var ty = S(iType); f.Generated = ty != "" && ty != "Application" && ty != "NotSet" && ty != "NA";
+                    f.Generated = FrameGen.KindOf(S(iType)) == FrameGen.Kind.Generated;
                     if (S(iMode) != "") PresentMode = S(iMode); if (S(iSync) != "") Sync = S(iSync); if (S(iTear) != "") Tearing = S(iTear);
                     Frames.Add(f); added?.Add(f);
                 }

@@ -291,6 +291,12 @@ namespace Ltl
                 r = Flying(out e, last: "bench route: finished: 1 zones, nonsense"); Played(Fly(r, e), false, null, "not counted: invalid route summary");
                 r = Flying(out e, last: ""); Played(Fly(r, e), false, null, "the camera flight did not end in");
                 r = Flying(out e); var m = Fly(r, e); m.Touches = t => t > 80 && t < 81.5; Played(m, false, "REDO=1", "keyboard or mouse while timed");
+                // (where every run is the same, the camera follows nobody: one key is let pass and told, a person who goes on is not)
+                foreach (bool goesOn in new[] { false, true })
+                {
+                    r = Flying(out e); m = Fly(r, e); m.Locked = true; m.Touches = t => t > 80 && t < (goesOn ? 95 : 81.5);
+                    if (goesOn) Played(m, false, "REDO=1", "keyboard or mouse while timed", "DS4Windows"); else Played(m, true, null, "doesn't follow them", "!not counted");
+                }
                 r = Flying(out e); m = Fly(r, e); m.Making = t => t > 60; Played(m, false, "REDO=1", "shaders were compiled while it flew", "run once more"); r = Flying(out e); m = Fly(r, e, "REDO=1"); m.Making = t => t > 60; Played(m, true, null, "on its repeat: kept");
                 // (a benchmark's wait between two parts: shaders of the next place and a window over the game there hurt no timed frame)
                 foreach (bool inPart in new[] { false, true })
@@ -314,6 +320,13 @@ namespace Ltl
                 r = Flying(out e, last: Worst(200)); Played(Fly(r, e), true, null, "!stood still");
                 r = Flying(out e, last: Worst(2013)); m = Fly(r, e); m.FrameStarts = () => Even(0, 40, 25).Where(t => t < 10 || t > 12).ToList(); Played(m, true, null, "!stood still");   // (the game itself froze)
             });
+            step("whole test: an add-on that never finds the game's code ends the test with a reason, but not while shaders are made", () =>
+            {
+                Runner.RouteProgress Up(bool known) => new Runner.RouteProgress { HostUp = true, Known = known };
+                var m = Played(new Made { Route = Up(false) }, false, null, "the camera flight never started"); if (m.Now < 600 || m.Now > 620) throw new Exception($"ended after {m.Now} s");
+                m = Played(new Made { Route = Up(false), Making = t => t < 700 }, false, null, "the camera flight never started"); if (m.Now < 990) throw new Exception($"ended after {m.Now} s, 700 s of them making shaders");
+                var late = Up(true); Played(new Made { Route = late, Each = x => { if (x.Now > 900 && late.Finished == null) late.Finished = "bench route: FAILED: over"; } }, false, null, "!never started");
+            });
             step("whole test: no frames seen: the queue waits, unless the game's card crashed", () =>
             {
                 var m = Played(new Made { NoFrames = true }, false, null, "recorded no frames"); if (!m.Done.Contains("queue paused")) throw new Exception("the next tests run for nothing");
@@ -327,6 +340,18 @@ namespace Ltl
                 var m = new Made { Generated = true }; if (m.Play().Eligible != false || m.Facts.Rejection != "frame generation was on" || string.IsNullOrEmpty(m.Facts.SummaryRow)) throw new Exception("generated frames: " + m.Facts.Result);
                 Played(new Made { SecondAt = 9 }, true, null, "the game runs as a second process (victory.exe)");
                 // (it draws in the second program, and is in its world before the Lab has looked for one: PengVIn, 27 Dec 2026)
+                // (whose frames count where the system doesn't tell: a small starter beside the game it started, Tequila 0.8.2; a game with a small tool of its own; a game still loading alone)
+                foreach (var (own, others, game) in new[] { (60.0, new[] { (7, 9000.0, true), (8, 40.0, true) }, 7), (60, new[] { (7, 9000.0, false) }, 5), (60, new[] { (7, 300.0, true) }, 5), (9000, new[] { (7, 9500.0, true) }, 5), (300, new (int, double, bool)[0], 5) })
+                    if (GameStarter.Game(5, own, others) is var g && g != game) throw new Exception($"a program of {own} MB: {g} is taken for the game, not {game}");
+                // (and the add-on goes where that second program loads it from: Tequila 0.8.1's flight never started, its add-on lay beside the starter alone)
+                var top = Lab.R("selftest-starter"); try
+                {
+                    foreach (var d in new[] { "native", "tools" }) Directory.CreateDirectory(Path.Combine(top, d));
+                    foreach (var file in new[] { "tequila.exe", Path.Combine("native", "tequila.exe"), Path.Combine("tools", "other.exe") }) File.WriteAllText(Path.Combine(top, file), "");
+                    var inner = string.Join(",", Runner.InnerFolders(Path.Combine(top, "tequila.exe")).Select(Path.GetFileName)); if (inner != "native") throw new Exception("the programs it may start lie in: " + inner);
+                    if (Runner.InnerFolders(Path.Combine(top, "native", "tequila.exe")).Count > 0) throw new Exception("the game itself has none inside");
+                }
+                finally { if (Directory.Exists(top)) Directory.Delete(top, true); }
                 foreach (var from in new[] { 2.0, 12 }) { var r = Flying(out var e, from); Played(new Made { SecondAt = 0, SecondDraws = true, WindowAt = 0, Making = t => false, Route = r, Each = e }, true, null, "the game runs as a second process (victory.exe)"); }
             });
             step("whole test: a game that froze before the test ended does not count; a hitch, a slow game and a file that ends early do", () =>

@@ -59,7 +59,12 @@ namespace Ltl
             lock (infoCache) infoCache.Remove(label);
             lock (frameCache) frameCache.Remove(label);
             lock (picCache) { picCache.Remove(label); picSoft.Remove(label); }
-            lock (pmGate) pmCache?.Remove(label);
+            lock (pmGate)
+            {
+                pmCache?.Remove(label);
+                // (a line with the name alone: what stands before it is no longer the run's)
+                try { var cf = Lab.R("pm-cache.csv"); if (U.Lines(cf).LastOrDefault(l => l == label || l.StartsWith(label + ",", StringComparison.Ordinal)) is { } last && last != label) U.Append(cf, label); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            }
             lock (DeepView.deepCache) DeepView.deepCache.Remove(label);
             RunTools.Forget(label); SavedResult.Forget(label);
             Forgotten?.Invoke(label);
@@ -171,7 +176,7 @@ namespace Ltl
                 if (pmCache == null)
                 {
                     var kept = new Dictionary<string, double[]>();
-                    foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 3) kept[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
+                    foreach (var l in U.Lines(cf)) { var p = l.Split(','); if (p.Length == 1) kept.Remove(p[0]); if (p.Length == 3) kept[p[0]] = p[1] != "" ? new[] { U.D(p[1]), U.D(p[2]) } : null; }
                     pmCache = kept;
                 }
                 if (pmCache.TryGetValue(label, out var c)) return c;
@@ -359,7 +364,7 @@ namespace Ltl
 
         // Builds tested before (Results\Internal\launchers): folder, victory.exe, arguments, settings.
         static readonly Dictionary<string, string> exeIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); static Engine[] exeInBy;   // (a folder's game exe, looked for once with the kinds of build known then)
-        public static void ForgetPrograms() { lock (exeIn) exeIn.Clear(); }
+        public static void ForgetPrograms() { lock (exeIn) exeIn.Clear(); BuildProgram.Forget(); }
         public static List<KnownBuild> KnownBuilds()
         {
             var list = new List<KnownBuild>();
@@ -445,8 +450,8 @@ namespace Ltl
             else if ((m = Regex.Match(p, @"^https?://[^/]+/[^/]+/([^/#?]+)/(?:(?:src/branch|releases/tag|releases/download)/([^/#?]+)|releases(?:/latest)?/?$)")).Success) n = Regex.Replace(m.Groups[1].Value, @"\.git$", "") + (m.Groups[2].Success ? "-" + m.Groups[2].Value : "");   // (a Forgejo site's)
             else if (Regex.IsMatch(p, "^https?://")) { try { n = Path.GetFileNameWithoutExtension(new Uri(p).AbsolutePath); } catch { n = "build"; } }
             else if (File.Exists(p) && BuildFile.Packed(p)) n = Path.GetFileName(p);
-            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(p)) n = U.BuildName(Path.GetDirectoryName(p));
-            else n = U.BuildName(p);
+            else if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Os.Processes.IsProgram(p)) n = BuildNames.For(Path.GetDirectoryName(p));
+            else n = BuildNames.For(p);
             n = Regex.Replace(n, @"\.(zip|tar|tgz|txz|7z|AppImage)$|\.tar\.\w+$", "", RegexOptions.IgnoreCase);
             return Regex.Replace(Regex.Replace(n, @"\.git$", ""), "[^A-Za-z0-9._-]", "-");
         }
@@ -455,12 +460,14 @@ namespace Ltl
         public static bool LabelTaken(string label) { try { return U.Read(Lab.R(label + "-status.txt")).TrimStart().StartsWith("done"); } catch { return false; } }
         // Has any test finished on this PC?
         public static bool AnyFinished() { try { return Directory.EnumerateFiles(Lab.Results, "*-status.txt").Any(f => LabelTaken(Path.GetFileName(f).Replace("-status.txt", ""))); } catch { return false; } }
+        // A test that was refused before anything of it began (its queue file, or too little room on the disk): its name is free again.
+        internal static bool NeverBegan(string status) => Regex.IsMatch(status ?? "", @"^\s*not run: (queue file refused|only [\d.,]+ GB free)");
         public static bool NameUsed(string name)
         {
-            if (File.Exists(Lab.R(name + "-status.txt"))) return true;
+            if (Used(Lab.R(name + "-status.txt"))) return true; static bool Used(string f) { try { return File.Exists(f) && !NeverBegan(U.Read(f)); } catch { return true; } }
             // (the test just taken from the queue: it has no status file for a moment)
             try { var cur = Lab.R("current-run.txt"); if (File.Exists(cur) && U.First(cur).StartsWith(name + "-")) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Length > 0) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try { if (Directory.GetFiles(Lab.Results, name + "-*-status.txt").Any(Used)) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // (queued, paused or held: a set waiting anywhere has the name too)
             foreach (var d in new[] { Lab.Queue, Lab.Paused, Lab.R("queue-held") }) try { if (Directory.Exists(d) && Directory.GetFiles(d, "*.txt").Any(f => U.First(f).StartsWith(name + "-"))) return true; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return false;
@@ -483,9 +490,22 @@ namespace Ltl
         public static string Enqueue(string fileName, IEnumerable<string> lines, string into = null)
         {
             var staging = Lab.R("queue-staging"); Directory.CreateDirectory(staging);
-            var f = FreePath(staging, fileName); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
-            into ??= Lab.Queue; Directory.CreateDirectory(into); var dest = FreePath(into, fileName);
-            File.Move(f, dest); return dest;
+            var f = Path.Combine(staging, Guid.NewGuid().ToString("N") + ".txt"); U.Write(f, string.Join("\r\n", lines) + "\r\n");   // (CRLF, no BOM: as a queue file written by hand)
+            into ??= Lab.Queue; Directory.CreateDirectory(into);
+            for (int tries = 0; ; tries++)
+            {
+                var dest = FreePath(into, fileName);
+                try { File.Move(f, dest); return dest; }
+                catch (IOException) when (File.Exists(dest) && tries < 20) { }   // (another took the name in this very moment: the next one)
+                catch { File.Delete(f); throw; }
+            }
+        }
+        // Several that belong together: all or none. One that can't be queued takes those before it out again.
+        public static void EnqueueAll(IList<string> names, IList<List<string>> files)
+        {
+            var done = new List<string>();
+            try { for (int i = 0; i < files.Count; i++) done.Add(Enqueue(names[i], files[i])); }
+            catch { foreach (var d in done) try { File.Delete(d); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } throw; }
         }
         // A path in dir for fileName that no file has yet: name.txt, else name_02.txt, name_03.txt, ... (nothing is written
         // over). '_' (0x5F) sorts after '.' (0x2E), so in the queue's ordinal name order the copy runs right after the

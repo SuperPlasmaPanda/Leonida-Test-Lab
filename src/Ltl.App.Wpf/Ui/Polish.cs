@@ -223,7 +223,7 @@ namespace Ltl
                     var kk = k; var r = bestOf(k); var p = U.Pretty(k.Name);
                     items.Add(new KItem { Icon = "\uE7FC", Title = p[0] + (p[1] != "" ? "  " + p[1] : ""), Meta = r != null ? fpsOf(r) + " fps" : "not tested yet",
                         Pick = () => { E<ComboBox>("BuildBox").SelectedItem = kk; if (playMode) { playPick = kk.Name; playPicked = true; Lab.Set("PlayPick", kk.Name); SafeRefresh(); } else if (r != null) { ToggleRow(r); benchSig = null; ShowBench(); } },
-                        Ctrl = () => { if (playMode) PlayBuild(kk.Name); else { benchOpen.Add(kk.Name); benchSig = null; ShowBench(); } } });
+                        Ctrl = () => { if (playMode) PlayBuild(kk.Name); else if (r != null) { benchOpen.Add(r.Line); benchSig = null; ShowBench(); } else Toast(p[0], "Not tested yet: there are no runs to show", WarnC, null); } });
                 }
                 if (found.Count > 0 && box.Text.Trim() != "")
                 {

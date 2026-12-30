@@ -18,7 +18,7 @@ namespace Ltl
                 var dir = ExportDir(l); if (Directory.Exists(dir)) { all.AddRange(Directory.GetFiles(dir, "screenshot-*")); all.AddRange(PartPictures.InFolder(dir).Select(p => p.File)); }
                 var w = S(a, "which") ?? "deck"; if (w == "list") return all;
                 List<string> pick = w == "deck" ? all.Where(f => Path.GetFileName(f).Contains("deck")).Take(1).ToList() : w == "end" ? all.Where(f => Regex.IsMatch(Path.GetFileName(f), @"shot-end|screenshot-end\.")).Take(1).ToList()
-                    : w == "parts" ? all.Where(f => f.EndsWith(".png")).ToList() : w == "all" ? all.Where(f => Path.GetDirectoryName(f) == Lab.Results).Take(6).ToList() : all.Where(f => Path.GetFileName(f) == w).ToList();
+                    : w == "parts" ? all.Where(f => f.EndsWith(".png")).ToList() : w == "all" ? (all.Any(f => Path.GetDirectoryName(f) == Lab.Results) ? all.Where(f => Path.GetDirectoryName(f) == Lab.Results) : all).Take(6).ToList() : all.Where(f => Path.GetFileName(f) == w).ToList();
                 if (pick.Count == 0) return $"No such picture for {l} (which: deck, end, parts, all, list or a file name; list shows {all.Count}).";
                 return new D { ["label"] = l, ["pictures"] = pick, ["__images"] = pick };
             });
@@ -42,7 +42,7 @@ namespace Ltl
                 var b = S(a, "build"); var d = Path.Combine(Lab.Builds, b); if (!Directory.Exists(d)) return $"No build '{b}'.";
                 object git = null; var head = Path.Combine(d, ".git", "HEAD");
                 if (File.Exists(head)) { var h = U.First(head); var sha = h; if (h.StartsWith("ref: ")) { var rf = Path.Combine(d, ".git", Paths.Local(h.Substring(5))); sha = File.Exists(rf) ? U.First(rf) : "(packed)"; } git = new D { ["head"] = h, ["commit"] = sha }; }
-                object launch = null; var c = U.Lines(Path.Combine(Lab.R("launchers"), Regex.Replace(d, @"[:\\/ ]+", "_") + ".txt"));
+                object launch = null; var c = U.Lines(Runner.LaunchFile(d));
                 if (c.Length >= 4) launch = new D { ["from"] = c[0], ["exe"] = c[1], ["arguments"] = c[2], ["folder"] = c[3], ["settings"] = c.Skip(4).ToList() };
                 var o = Origin(d);
                 return new D { ["name"] = b, ["path"] = d, ["source_code"] = File.Exists(Path.Combine(d, "Cargo.toml")),

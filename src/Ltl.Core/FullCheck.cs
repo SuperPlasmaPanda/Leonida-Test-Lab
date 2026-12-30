@@ -22,7 +22,7 @@ namespace Ltl
         sealed class GiveWay : Exception { public GiveWay(string why) : base(why) { } }   // (the PC is needed for something else: its step begins again later)
 
         static string FileIn(string dir) => Path.Combine(dir, "full-check.json");
-        internal static bool Going(string dir) => File.Exists(FileIn(dir)) && Read(dir) is var s && Json.S(s, "verdict") == null && TryVersion.Open(s) != null;
+        internal static bool Going(string dir) => File.Exists(FileIn(dir)) && Read(dir) is var s && Json.S(s, "verdict") == null && TryVersion.Runs(s);
         static D Read(string dir) { for (int i = 0; ; i++) try { return (D)Json.Parse(U.Read(FileIn(dir))); } catch (Exception) when (i < 20) { Thread.Sleep(50); } }
 
         // ---- what the tool does: begin it, or look how far it is ----

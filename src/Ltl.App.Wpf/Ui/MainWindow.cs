@@ -261,8 +261,10 @@ namespace Ltl
         static string PlayMovedFile => Lab.R("play-set-aside.txt");
         void PlayMovedBack(IEnumerable<string> moved)
         {
-            foreach (var f in moved.ToList()) { try { if (File.Exists(f)) File.Move(f, Data.FreePath(Lab.Queue, System.IO.Path.GetFileName(f))); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
-            playMoved.Clear(); playPaused = false; try { File.Delete(PlayMovedFile); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            var stuck = new List<string>();   // (held open by another program: kept in the file, the next game or start tries them again)
+            foreach (var f in moved.ToList()) { try { if (File.Exists(f)) File.Move(f, Data.FreePath(Lab.Queue, System.IO.Path.GetFileName(f))); } catch (Exception skipped) { Diagnostics.Skipped(skipped); stuck.Add(f); } }
+            playMoved.Clear(); playMoved.AddRange(stuck); playPaused = false;
+            try { if (stuck.Count > 0) File.WriteAllLines(PlayMovedFile, stuck); else File.Delete(PlayMovedFile); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
 
         // ---------------- refresh ----------------

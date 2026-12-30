@@ -10,6 +10,17 @@ namespace Ltl
 {
     static class Sys
     {
+        // A file the program carries inside it, put in its place whole when it is missing or another version's. Written under a name of
+        // its own first: the window and an agent can start at once. False: it was there already.
+        public static bool Unpack(string name, string file, bool program = false)
+        {
+            byte[] bytes; using (var s = typeof(Sys).Assembly.GetManifestResourceStream("Ltl." + name) ?? throw new FileNotFoundException("This Test Lab was built without its file " + name)) { bytes = new byte[s.Length]; s.ReadExactly(bytes); }
+            if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) return false;
+            Directory.CreateDirectory(Path.GetDirectoryName(file)); var part = $"{file}.new-{Environment.ProcessId}-{Environment.CurrentManagedThreadId}";
+            try { File.WriteAllBytes(part, bytes); if (program && !OperatingSystem.IsWindows()) File.SetUnixFileMode(part, (UnixFileMode)0b111_101_101); File.Move(part, file, true); }
+            finally { File.Delete(part); }
+            return true;
+        }
         public static string Text(string file)
         {
             try { return File.ReadAllText(file).Trim(); }

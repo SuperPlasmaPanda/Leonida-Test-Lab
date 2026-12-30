@@ -28,7 +28,7 @@ namespace Ltl
             var shown = recent.Take(railCount).ToList(); string day = null;
             bool manyDays = shown.Select(r => Day(StartedOf((r.Labels ?? "").Split('|').Last()))).Distinct().Count() > 1;
             if (recent.Count == 0) sp.Children.Add(Tx(resultsIn ? "No tests yet." : "Reading your results...", 11, Txt3C));
-            string buildOf(string label) => runInfo.TryGetValue(label, out var ri) ? ri.Build : Report.BuildName(label);
+            string buildOf(string label) => runInfo.TryGetValue(label, out var ri) && !string.IsNullOrEmpty(ri.Build) ? ri.Build : Report.BuildName(label);   // (an old run can lack its build: the test's own name then)
             var twice = shown.Select(r => buildOf((r.Labels ?? "").Split('|').Last())).Distinct().GroupBy(b => U.Pretty(b)[0]).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();   // (versions or programs of one build: each says which)
             bool firstRow = true;
             foreach (var r in shown)
@@ -136,9 +136,10 @@ namespace Ltl
                     at(Num(dtx, 13, dc, FontWeights.SemiBold), ri, 3);
                 }
                 // from the runs' own records (the middle run of each)
-                var la = MiddleRun(a); var lb2 = MiddleRun(b); var da = DeepView.DeepOf(la); var db = DeepView.DeepOf(lb2);
+                var la = MiddleRun(a); var lb2 = MiddleRun(b); var da = DeepView.DeepOf(la); var db = DeepView.DeepOf(lb2); bool unlike = da?.LatencyMs != null && db?.LatencyMs != null && da.LatencyKind != db.LatencyKind;
                 foreach (var x in new[] {
-                    Tuple.Create("latency ms", da?.LatencyMs, db?.LatencyMs, false, "0", da?.LatencyKind ?? db?.LatencyKind ?? ""),
+                    // (each over its own stretch: input to screen and present to screen are not the same, no difference is told between them)
+                    Tuple.Create("latency ms", da?.LatencyMs, db?.LatencyMs, false, "0", unlike ? $"A: {da.LatencyKind}. B: {db.LatencyKind}. These are not the same thing, so they are not compared" : da?.LatencyKind ?? db?.LatencyKind ?? ""),
                     Tuple.Create("smooth %", da?.SmoothPct, db?.SmoothPct, true, "0", "Frames within ±10% of the median frame time"),
                     // (only like with like: a chip's power (older AMD cards) is less than a whole card's, so those are not compared)
                     Tuple.Create("fps per watt", da?.PowerKind == db?.PowerKind || da?.FpsPerWatt == null || db?.FpsPerWatt == null ? da?.FpsPerWatt : null, da?.PowerKind == db?.PowerKind || da?.FpsPerWatt == null || db?.FpsPerWatt == null ? db?.FpsPerWatt : null, true, "0.00",
@@ -148,7 +149,7 @@ namespace Ltl
                     if (x.Item2 == null && x.Item3 == null) continue;
                     ri++; mt.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
                     var nmx = Tx(x.Item1, 13, Txt2C); nmx.ToolTip = x.Item6; at(nmx, ri, 0); at(Num(F1(x.Item2, x.Item5), 13), ri, 1); at(Num(F1(x.Item3, x.Item5), 13), ri, 2);
-                    string dtx = "", dc = Txt3C; if (x.Item2 > 0 && x.Item3 != null) { var pd = (x.Item3.Value - x.Item2.Value) / x.Item2.Value * 100; dtx = pd.ToString("+0;-0;0", U.Inv) + "%"; dc = Math.Abs(pd) < 2 ? Txt3C : (pd > 0) == x.Item4 ? GoodC : BadC; }
+                    string dtx = "", dc = Txt3C; if (x.Item2 > 0 && x.Item3 != null && !(unlike && x.Item1 == "latency ms")) { var pd = (x.Item3.Value - x.Item2.Value) / x.Item2.Value * 100; dtx = pd.ToString("+0;-0;0", U.Inv) + "%"; dc = Math.Abs(pd) < 2 ? Txt3C : (pd > 0) == x.Item4 ? GoodC : BadC; }
                     at(Num(dtx, 13, dc, FontWeights.SemiBold), ri, 3);
                 }
                 sp.Children.Add(mt);
@@ -229,6 +230,7 @@ namespace Ltl
                         if (ms[i] > bmax) { bmax = ms[i]; bt = tAt; }
                         if (slow[i]) dots.Add(Tuple.Create(new Point(x0 + pw * tAt / Math.Max(secs, 0.1), ph - ph * Math.Min(ms[i], yMax) / yMax), i));
                     }
+                    if (bi >= 0) pts.Add(new Point(x0 + pw * bt / Math.Max(secs, 0.1), ph - ph * Math.Min(bmax, yMax) / yMax));
                     bool faint = d.x.Item3.StartsWith("#1 "); cv.Children.Add(new Polyline { Points = pts, Stroke = Brush(d.x.Item2), StrokeThickness = faint ? 1 : 1.4, Opacity = faint ? 0.5 : 0.9, StrokeLineJoin = PenLineJoin.Round });
                     if (!faint) { var deep = DeepView.DeepOf(d.x.Item1); var byIdx = deep?.Spikes.ToDictionary(s => s.Index) ?? new Dictionary<int, Spike>();
                         foreach (var dp in dots.Take(300)) { var p = dp.Item1; var e = new Ellipse { Width = 7, Height = 7, Fill = Brush(d.x.Item2), Stroke = Brush(BgC), StrokeThickness = 1, Cursor = Cursors.Help, ToolTip = byIdx.TryGetValue(dp.Item2, out var sk) ? sk.Text : $"Spike {ms[dp.Item2]:0} ms" }; ToolTipService.SetInitialShowDelay(e, 80); Canvas.SetLeft(e, p.X - 3.5); Canvas.SetTop(e, p.Y - 3.5); cv.Children.Add(e); } }

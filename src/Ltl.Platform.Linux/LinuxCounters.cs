@@ -72,7 +72,7 @@ namespace Ltl
         {
             var card = cards.GameCard(pid) ?? cards.Main(); var lines = new List<string> { Columns };
             var disk = DiskOf(Lab.GameDir); var threads = new GameThreads();
-            long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = LinuxCards.Drm(pid, card);
+            long sh0 = shaderBytes?.Invoke() ?? -1; var a = new Snapshot(pid, disk); var t0 = a.At; var drm0 = card != null && !LinuxCards.ByNvidia(card) ? LinuxCards.Drm(pid, card) : null;
             using (var smi = LinuxCards.ByNvidia(card) ? new NvidiaByProgram(pid) : null) using (var ring = FrameRing.OfGame(pid))
             {
                 var counted = ring?.Counted() ?? default;
@@ -176,7 +176,7 @@ namespace Ltl
                 var f = line.TrimStart('#', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (line.StartsWith("# gpu")) { names = f; return; }
                 int at(string n) => names == null ? -1 : Array.IndexOf(names, n); if (line.StartsWith("#") || at("pid") < 0 || at("fb") < 0 || f.Length < names.Length) return;
-                bool held = U.TryD(f[at("fb")], out var used); lock (one) if (held) each[(f[0], f[at("pid")])] = (used, DateTime.Now); if (f[at("pid")] != pid) return;
+                bool held = U.TryD(f[at("fb")], out var used); lock (one) if (held) { each[(f[0], f[at("pid")])] = (used, DateTime.Now); if (each.Count > 100) foreach (var old in each.Where(x => (DateTime.Now - x.Value.At).TotalSeconds > 60).Select(x => x.Key).ToList()) each.Remove(old); } if (f[at("pid")] != pid) return;
                 // (on a PC with two NVIDIA cards a game has a line for each, with next to nothing on the one it does not draw on)
                 lock (one) { if (f[0] != card && card != null && each.TryGetValue((card, pid), out var most) && (DateTime.Now - most.At).TotalSeconds < 5 && most.Mb >= used) return; card = f[0]; this.at = DateTime.Now; busy = at("sm") >= 0 && U.TryD(f[at("sm")], out var b) ? b : 0; mb = at("fb") >= 0 && U.TryD(f[at("fb")], out var m) ? m : (double?)null; }
         }

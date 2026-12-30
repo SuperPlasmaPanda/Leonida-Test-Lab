@@ -120,6 +120,11 @@ namespace Ltl
                 Func<string, bool> knows = w => w == "NEWGAME_CONFIG" || w == "new.toml"; Must(BuildConfig.Of(exe, root, "NEWGAME_", knows) == f, "not found"); Must(BuildConfig.Of(exe, root, "NEWGAME_", w => w == "new.toml") == null, "taken for a program that does not read one");
                 var copy = BuildConfig.CopyFor(f, Path.Combine(root, "test")); Must(copy != f && File.ReadAllLines(copy).SequenceEqual(new[] { "fps = 60" }), string.Join("; ", File.ReadAllLines(copy)));
             }));
+            step("a launcher's --config gets the copy also where the Lab's folder has spaces in its name", () =>
+            {
+                foreach (var (args, to, want) in new[] { ("--play --config new.toml --x 1", "/a b/new.toml", "--play|--config|" + U.Quote("/a b/new.toml") + "|--x|1"), ("--config=new.toml", "/a b/new.toml", "--config=" + U.Quote("/a b/new.toml")), ("--config \"my own.toml\" --x", "/a/new.toml", "--config|/a/new.toml|--x"), ("--config gone.toml", null, "--config|gone.toml") })
+                { var said = BuildConfig.InArgs(args, _ => to, out var with); var got = string.Join("|", said.Split(' ').Select(x => BuildConfig.Said(x, with))); Must(got == want, got); }
+            });
             step("frame generation counts as on only where a file surely turns it on", () =>
             {
                 string says(params (string File, string Value)[] files) => SettingsStudy.FrameGeneration(SettingsStudy.Rows("NEWGAME_", new[] { "NEWGAME_FRAME_GENERATION" }, files.Select(x => new SettingsStudy.Found { File = x.File, Key = "frame_generation", Value = x.Value }))[0]);

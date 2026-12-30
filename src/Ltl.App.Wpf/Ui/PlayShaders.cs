@@ -30,7 +30,7 @@ namespace Ltl
         string ShaderTip(KnownBuild k)
         {
             var w = Lab.Get("ShaderWarm:" + k.Name, null);
-            return "Its shader cache (the game's compiled shaders and pipelines)" + (w != null ? $"\nLast warmed up {Ago(DateTime.Parse(w))}" : "") + "\nClick for: warm up, clear, open folder";
+            return "Its shader cache (the game's compiled shaders and pipelines)" + (w != null && DateTime.TryParse(w, out var wd) ? $"\nLast warmed up {Ago(wd)}" : "") + "\nClick for: warm up, clear, open folder";
         }
         void ShaderMenu(KnownBuild k, Button at)
         {
@@ -68,7 +68,8 @@ namespace Ltl
             try
             {
                 foreach (var p in System.Diagnostics.Process.GetProcesses())
-                {
+                    using (p)
+                    {
                     try
                     {
                         if (!Engine.ProcNames.Contains(p.ProcessName) || !U.GameProc(p)) continue;
@@ -134,7 +135,7 @@ namespace Ltl
             warming = k.Name; Runner.Warming = k.Name; warmPid = 0; warmStopped = false; warmLine = line; linePaused = false; playMoreSig = null; FillPlayMore(k, k.Name);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                var t0 = DateTime.Now; long awakeAt = 0; bool ok = false; string first = null;   // (first: what the person has to do before a warm-up can work)
+                var t0 = DateTime.Now; long awakeAt = 0; bool ok = false; string first = null, missing = null;   // (first: what the person has to do before a warm-up can work)
                 try
                 {
                     if (Runtimes.Missing(k.Exe))
@@ -147,8 +148,9 @@ namespace Ltl
                     var start = GameStart.Of(k, StartFor.WarmUp);
                     if (!start.WarmArgs(WarmCmd(k.Exe))) { first = "Play this build once first: it warms up the shaders its first start lists"; throw new Exception(first); }
                     using var progress = new CompileProgress(k.Name, log, log + ".err", new[] { CacheOf(k) }.Where(Directory.Exists));
+                    string threads = null; double mostMb = 0;
                     if (Hustler.Lacks(k.Exe, warmUp: true) is string parts) { first = parts; throw new Exception(parts); }
-                    if (!start.Kind.OwnProgram && ShaderThreads.Give(k.Exe, string.IsNullOrEmpty(start.Kind.Env) ? "VICTORY_" : start.Kind.Env, start.Env, withGame: false) is { Length: > 0 } given) Runner.Event($"{k.Name}: warm-up: {given}, as this PC's memory allows");
+                    if (!start.Kind.OwnProgram && ShaderThreads.Give(k.Exe, string.IsNullOrEmpty(start.Kind.Env) ? "VICTORY_" : start.Kind.Env, start.Env, withGame: false) is { Length: > 0 } given && (threads = given) != null) Runner.Event($"{k.Name}: warm-up: {given}, as this PC's memory allows");
                     Hustler.Give(k.Exe, start.Env);
                     int id = Os.Processes.Start(k.Exe, start.Args, start.Dir, log, log + ".err", start.Block(), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
@@ -156,6 +158,7 @@ namespace Ltl
                     while (Os.Processes.Alive(id))
                     {
                         if (line) Gently(wp); System.Threading.Thread.Sleep(2000);
+                        try { if (wp != null) { wp.Refresh(); mostMb = Math.Max(mostMb, wp.PrivateMemorySize64 / 1048576.0); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                         if (Environment.TickCount64 - awakeAt > 30000) { awakeAt = Environment.TickCount64; try { Os.Windows.KeepAwake(false); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (hours with nobody there: the PC does not go to sleep over it)
                         // the newest "N / M" or "processed: N" the build wrote, shown on the Shaders button
                         try
@@ -167,10 +170,10 @@ namespace Ltl
                         }
                         catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     }
-                    warmStep = warmPhase = warmNums = ""; warmPct = -1;
+                    warmStep = warmPhase = warmNums = ""; warmPct = -1; ShaderThreads.Keep(k.Exe, threads, mostMb, (DateTime.Now - t0).TotalSeconds);
                     // done only when it ended by itself without an error
                     int code = -1; try { if (wp != null) { wp.WaitForExit(5000); code = wp.ExitCode; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-                    wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir); if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
+                    wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir) && (missing = Runner.NotAllMade(U.Read(log) + "\n" + U.Read(log + ".err"))) == null; progress.Failed = !ok; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
                 catch (Exception ex) { try { File.AppendAllText(log + ".err", "\r\nTest Lab warm-up error: " + ex + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                 try { Hustler.TakeBack(); } catch (Exception ex) { Diagnostics.Log("take the Lab's lines out of env.ini", ex); }   // (off the window's thread, where an error nobody takes closes the Lab, and a test with it)
@@ -180,12 +183,13 @@ namespace Ltl
                     var a = U.Read(log).Trim(); var b = U.Read(log + ".err").Trim();
                     return a != "" && b != "" ? a + "\r\n--- stderr ---\r\n" + b : b != "" ? b : a;
                 };
-                string whyFail = first ?? $"{(DateTime.Now - t0).TotalMinutes:0.0} min";
-                if (!ok && !warmStopped && first == null)
+                string whyFail = first ?? missing ?? $"{(DateTime.Now - t0).TotalMinutes:0.0} min";
+                if (!ok && !warmStopped && first == null && missing == null)
                 {
                     var lastErr = fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => Regex.IsMatch(l, @"(?i)error|fail|missing|cannot|panic|not found|denied"))
                         ?? fullLog().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
-                    if (!string.IsNullOrEmpty(lastErr) && lastErr.Contains("0x887E0003")) whyFail = "Missing D3D12Core.dll — run Get runtimes or the build's launcher once";
+                    if (Runner.PlayFirst(fullLog())) whyFail = "Play this build once first: it warms up the shaders its first start lists";   // (RYUKI: "nothing to make yet: play once so the game lists its pipelines")
+                    else if (!string.IsNullOrEmpty(lastErr) && lastErr.Contains("0x887E0003")) whyFail = "Missing D3D12Core.dll — run Get runtimes or the build's launcher once";
                     else if (!string.IsNullOrEmpty(lastErr)) whyFail = lastErr.Length > 90 ? lastErr.Substring(0, 90) + "…" : lastErr;
                 }
                 Stats.Warmup(k.Name, (DateTime.Now - t0).TotalSeconds, ok ? "done" : warmStopped ? "stopped" : "failed", whyFail);   // (only when the person turned anonymous stats on)
@@ -197,8 +201,9 @@ namespace Ltl
         void FetchRuntimes(KnownBuild k)
         {
             if (warming != null || Runner.Current != null || (playProc != null && !playProc.HasExited)) return;
+            if (runtimesFor != null) { Toast("Already downloading", "The runtimes of " + runtimesFor, Txt2C, null); return; }
             if (fetching != null) { Toast("Already downloading", "The runtimes of " + fetching, Txt2C, null); return; }
-            fetching = k.Name;
+            fetching = Runner.Fetching = k.Name;
             var log = Lab.R(System.IO.Path.Combine("play", k.Name + "-runtimes.log"));
             Toast("Downloading runtimes…", Runtimes.ComponentsFor(Os.Cards.Main()), Txt2C, null);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
@@ -206,7 +211,7 @@ namespace Ltl
                 string err; try { err = Runtimes.Ensure(k.Exe, log, null, force: true); } catch (Exception ex) { err = ex.Message; }
                 win.Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    fetching = null;
+                    fetching = Runner.Fetching = null;
                     if (err == null) Toast("Runtimes ready", U.Pretty(k.Name)[0], GoodC, () => ShowLabText("Runtimes log", () => U.Read(log)));
                     else Toast("Runtime download failed", err.Length > 90 ? err.Substring(0, 90) + "…" : err, BadC, () => ShowLabText("Runtimes log", () => U.Read(log)));
                 }));

@@ -5,7 +5,7 @@
 <p align="center"><img src="docs/img/main.png" width="760" alt="The Play page: one card per build"></p>
 
 <p align="center">
-  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.0"><b>Download 4.0.0</b></a> ·
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.1"><b>Download 4.0.1</b></a> ·
   <a href="docs/USER-GUIDE.md"><b>How to use it</b></a> ·
   <a href="#new-in-40">New in 4.0</a> ·
   <a href="#first-benchmark">First benchmark</a> ·
@@ -34,10 +34,8 @@ own save, your settings and your controller.
   of its runs. **Show older versions** puts a build's older versions there too.
 - **The same test every time.** Cars, people, traffic lights, wind, clouds, time, weather and the
   camera are now the same in every run, and motion blur is off.
-  Before, two runs of one build could differ because the streets did. (Windows, also in
-  builds that bring their own script program. On Linux it works for nativ64 and PengVIn. In other
-  Linux builds, and in builds that aren't made from VIctory, cars, people, wind and clouds still differ: those results are
-  marked and have no place in the ranking.)
+  Before, two runs of one build could differ because the streets did. Now the test
+  uses the same cars and people in every build.
 - **A broken test doesn't count.** When cars or people of the test are missing, people stand stiff, or the wheels of its cars stand still,
   the run isn't counted, and you see why.
 - **An easier start.** Pick a build, press one button, and see what it reached and how other builds
@@ -113,25 +111,24 @@ Every change is in the [changelog](CHANGELOG.md).
 
 ## Download
 
-Get the file for your system from the [4.0.0 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.0).
+Get the file for your system from the [4.0.1 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.1).
 
 **Windows 10 or 11**
 
-1. Download `Leonida-Test-Lab-4.0.0.zip`.
+1. Download `Leonida-Test-Lab-4.0.1.zip`.
 2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
 3. The first start asks where your game is (your own dump; no game files are in here).
 
 **Linux (64-bit)**
 
-1. Download `leonida-test-lab-4.0.0-linux-x64.tar.gz`.
+1. Download `leonida-test-lab-4.0.1-linux-x64.tar.gz`.
 2. Unpack it anywhere and start `leonida-test-lab`. It is one file with everything inside.
 3. The first start asks where your game is.
 
-**Updating:** from 2.0.13 or newer, press **Update** in the title bar. From an older version, close the Test Lab and
-unzip the new version over the old folder. Your builds, results and settings carry over.
+**Updating from 2.0.13 or newer:** press **Update** in the title bar. Your builds, results and settings carry over.
 
-Or do it by hand: close the Test Lab and unzip the new version over the old folder. Your settings, builds and
-results stay.
+**Updating from an older version (Windows):** its Update button can't install this one. Close the Test Lab and unzip
+the new version over the old folder. Your settings, builds and results stay.
 
 Don't open the same folder with 3.1 or older after that: old and new results would get mixed.
 

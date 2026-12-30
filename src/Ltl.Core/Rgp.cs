@@ -36,7 +36,7 @@ namespace Ltl
         public class Session
         {
             public Process P; public string Output, Log; readonly StringBuilder text = new StringBuilder();
-            public void Add(string line) { lock (text) text.AppendLine(line); try { File.AppendAllText(Log, line + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+            public void Add(string line) { lock (text) { text.AppendLine(line); try { File.AppendAllText(Log, line + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } }
             public string Text { get { lock (text) return text.ToString(); } }
         }
 
@@ -88,8 +88,12 @@ namespace Ltl
         public static void Stop(Session s)
         {
             if (s?.P == null) return;
-            try { if (!s.P.HasExited) { s.P.StandardInput.WriteLine("q"); s.P.StandardInput.Flush(); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            try { if (!s.P.WaitForExit(10000)) s.P.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try
+            {
+                try { if (!s.P.HasExited) { s.P.StandardInput.WriteLine("q"); s.P.StandardInput.Flush(); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                try { if (!s.P.WaitForExit(10000)) s.P.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            }
+            finally { try { s.P.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
         }
 
         static string LastLine(string t)

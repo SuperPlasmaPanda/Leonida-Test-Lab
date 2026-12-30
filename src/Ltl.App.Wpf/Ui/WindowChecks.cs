@@ -194,6 +194,8 @@ namespace Ltl
             {
                 Row at(string label, int hour) => new Row { Label = label, Started = hour == 0 ? DateTime.MinValue : new DateTime(2026, 12, 27, hour, 0, 0) };
                 var got = string.Join(" ", InOrder(new[] { at("a", 9), at("b", 12), at("b2", 0), at("copied", 10), at("copied2", 0) }).Select(r => r.Label)); if (got != "a copied copied2 b b2") throw new Exception(got);
+                // (an old run that tells only the time of day is not one of today)
+                var old = at("old", 0); old.When = "09:15"; got = string.Join(" ", InOrder(new[] { at("a", 9), old, at("b", 12) }).Select(r => r.Label)); if (got != "a old b") throw new Exception(got);
             });
             step("window: names beside dots lie on no other name and no dot", () =>
             {
@@ -403,6 +405,29 @@ namespace Ltl
                 }
                 finally { ui.playMode = play; ui.playPick = null; ui.playPicked = false; }
             });
+            step("window: a build's runs at 4K and at 1440p are never averaged, Compare takes the ticked ones, and a build in the person's own folder can't be deleted", () =>
+            {
+                using var lab = new MadeUpLab(ui); bool play = ui.playMode; var own = Path.Combine(Lab.Data, "selftest-own");
+                void Run(string label, string build, double fps, int width, int height)
+                {
+                    lab.Run(label, build, fps); File.WriteAllText(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "settings-check.json"), $"{{\"items\":[],\"upscaler\":{{\"kind\":\"dlss\",\"mode\":\"quality\",\"ratio\":0.67,\"output_width\":{width},\"output_height\":{height}}}}}");
+                }
+                string Lines() { ui.benchSig = null; ui.ShowBench(); return string.Join(" ", ui.benchLines.Select(l => $"{l.Build}={U.F(l.Fps, "0.0")} of {l.Runs} at {l.Best.Size}")); }
+                try
+                {
+                    ui.playMode = false; Run("wc-a-1.0-r1", "wc-a-1.0", 30, 3840, 2160); Run("wc-a-1.0-r2", "wc-a-1.0", 40, 2560, 1440); Run("wc-a-1.0-r3", "wc-a-1.0", 42, 2560, 1440); lab.Run("wc-a-1.0-r4", "wc-a-1.0", 44); Run("wc-b-1.0-r1", "wc-b-1.0", 35, 3840, 2160);
+                    ui.Settle(); Is(Lines(), "wc-a-1.0=42.0 of 3 at 1440p wc-b-1.0=35.0 of 1 at 2160p", "the leaderboard"); if (!ui.sizesDiffer) throw new Exception("the sizes are not told");
+                    var ln = ui.benchLines[0]; if (!TextIn(ui.RunsView(ln, 900)).Any(t => t.Contains("2160p") && t.Contains("other picture settings, not in the average"))) throw new Exception("its runs: " + string.Join("; ", TextIn(ui.RunsView(ln, 900))));
+                    ui.SetSlot(0, ln.Best); Is(ui.cmp[0].Labels + " " + ui.cmp[0].Fps, "wc-a-1.0-r2|wc-a-1.0-r3|wc-a-1.0-r4 42.0", "compared by itself");
+                    ui.Tick(ln, "wc-a-1.0-r4", false); Is(ui.cmp[0].Labels + " " + ui.cmp[0].Fps, "wc-a-1.0-r2|wc-a-1.0-r3 41.0", "one taken out"); ui.resultsStamp = -1; ui.Settle(); Is(ui.cmp[0].Fps, "41.0", "after the results were read again"); Is(U.F(ui.benchLines[0].Fps, "0.0"), "42.0", "the leaderboard's own number");
+                    ui.Tick(ln, "wc-a-1.0-r1", true); Is(ui.cmp[0].Labels, "wc-a-1.0-r1|wc-a-1.0-r2|wc-a-1.0-r3", "one of the others put in"); ui.Tick(ln, "wc-a-1.0-r1", false); ui.Tick(ln, "wc-a-1.0-r4", true); Is(ui.cmp[0].Fps + " " + ui.ticks.Count, "42.0 0", "as it was");
+                    Directory.CreateDirectory(own); lab.Build("wc-a-1.0"); ui.playMode = true; ui.buildsStamp = null; ui.Settle(); var box = ui.E<ComboBox>("BuildBox"); box.ItemsSource = ((IEnumerable<KnownBuild>)box.ItemsSource).Append(new KnownBuild { Name = "wc-mine-1.0", Dir = own, Exe = Path.Combine(own, "victory.exe") }).ToList();
+                    string Label(string build) => ui.BuildMenu(build, null).Items.OfType<MenuItem>().Select(i => i.Header as string).Single(h => h is "Delete build…" or "Remove build…");
+                    Is(Label("wc-mine-1.0") + " " + Label("wc-a-1.0"), "Remove build… Delete build…", "the menu");
+                    HiddenBuild.Hide("wc-mine-1.0", new string[0], new Tuple<string, string>[0]); HiddenBuild.Back("wc-mine-1.0"); Is(HiddenBuild.All().Count.ToString(), "0", "added again after it was removed");
+                }
+                finally { ui.ticks.Clear(); ui.playMode = play; if (Directory.Exists(own)) Directory.Delete(own, true); }
+            });
             step("window: the fps so far of a test being timed, and a comparison exported away from the window's thread", () =>
             {
                 ui.DrawLive((DateTime.UtcNow.AddSeconds(-10), 44, new List<double> { 40, 41.5, 39.25 })); Is(ui.TB("NowFps").Text + "|" + ui.E<FrameworkElement>("NowLive").Visibility, "39.3 fps|Visible", "a test being timed"); if (!ui.TB("NowLeft").Text.EndsWith("s left of 44")) throw new Exception(ui.TB("NowLeft").Text);
@@ -475,7 +500,7 @@ namespace Ltl
                     foreach (var name in new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", "Settings.txt", tool, font }) Put(from, name, "new"); foreach (var name in new[] { "CHANGELOG.md", "LICENSE.txt", "Settings.txt", tool }) Put(here, name, "old");
                     KeepParts(from, here, kept); CopyParts(from, here);
                     Is(string.Join(" ", new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", font, tool, "Settings.txt" }.Select(Has)), "new new new new new old", "after the update");
-                    PutBack(kept, here); Is(string.Join(" ", new[] { "CHANGELOG.md", "LICENSE.txt", tool, "Settings.txt" }.Select(Has)), "old old old old", "after one that failed");
+                    PutBack(kept, here); Is(string.Join(" ", new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", font, tool, "Settings.txt", "new-files.txt" }.Select(Has)), "old old none none old old none", "after one that failed");
                 }
                 finally { Directory.Delete(dir, true); }
             });

@@ -150,7 +150,7 @@ namespace Ltl
                 }
             }
             var flags = setFlags.Concat(rows.SelectMany(r => r.Flags.Select(x => $"{r.Label}: {x}"))).ToList();
-            var o2 = new D { ["table"] = Table(rows, mt, mr, diff), ["verdict"] = verdict, ["tool_set"] = sets.Count == 1 ? RunTools.Shown(sets[0].Key) : sets.Count == 0 ? null : "mixed: " + string.Join(" / ", sets.Select(g => RunTools.Shown(g.Key))), ["flags"] = flags, ["trusted"] = flags.Count == 0, ["settings_that_differ"] = differ,
+            var o2 = new D { ["table"] = Table(rows, mt, mr, diff), ["verdict"] = verdict, ["tool_set"] = sets.Count == 1 ? RunTools.Shown(sets[0].Key) : sets.Count == 0 ? null : "mixed: " + string.Join(" / ", sets.Select(g => RunTools.Shown(g.Key))), ["flags"] = flags, ["trusted"] = flags.Count == 0 && t.Count >= RunQuality.Enough && f.Count >= RunQuality.Enough, ["settings_that_differ"] = differ,
                 ["means"] = new D { ["test"] = mt, ["reference"] = mr, ["difference_test_minus_reference"] = diff },
                 ["columns"] = "average fps = all frames over the timed seconds (the verdict uses it); median fps = the middle frame, the number the leaderboards show; 1%, 0.1% = lows (a benchmark of several parts: each of these is the average of its parts' own); stut = stutters (over twice the usual frame just before, and 8 ms or more over it); RAM = the game's RAM (pc-activity col 8), VRAM = the card's used video memory (col 14; vram_game: the game's own, col 13), shared = the game's shared GPU memory (col 15), all MB, means of the timed seconds; commit = the game's committed MB at the last memory.csv row; priv/inRAM = copystat \"memory:\" private MB and the part in memory; windows/over = copystat \"memory, windows:\" MB of windows and MB of title memory under them. Means count only usable runs (finished, timed by PresentMon from the deck); tool_set: the capture tools the runs used." };
             if (detail) o2["runs"] = rows.Select(r => (object)new D { ["label"] = r.Label, ["group"] = r.Group, ["status"] = r.Status, ["usable"] = r.Usable, ["tool_set"] = RunTools.Shown(r.ToolSet), ["fps_average"] = r.Fps, ["fps_median"] = r.FpsMedian, ["fps_1pct_low"] = r.Low1, ["fps_01pct_low"] = r.Low01,
@@ -246,7 +246,7 @@ namespace Ltl
             if (tf.Length > 0)
             {
                 var sk = U.Key(tf, "start_utc"); if (sk != null && DateTime.TryParse(sk, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var sv)) start = sv;
-                int.TryParse(U.Key(tf, "seconds"), out secs); int.TryParse(U.Key(tf, "from_s"), out from);
+                if (int.TryParse(U.Key(tf, "seconds"), out var sv2) && sv2 > 0) secs = sv2; if (int.TryParse(U.Key(tf, "from_s"), out var fv)) from = fv;
             }
             else
             {
@@ -278,21 +278,21 @@ namespace Ltl
 
             // The game's log: copystat lines, switch_check, shader-replace refusals, nvprofile errors, what happened while timed.
             bool found = string.IsNullOrEmpty(switchCheck); int made = 0; double madeRate = 0; bool pressure = false, pressureTimed = false;
-            bool nvProfileDenied = false; int shaderRefused = 0;
-            var log = Lab.R(label + "-ztrx.err");
+            bool nvProfileDenied = false, heapThere = SettingsCheck.HeapInRun(dir); int shaderRefused = 0;
+            var logs = new[] { "-ztrx.err", "-ztrx.log" }.Select(x => Lab.R(label + x)).Where(File.Exists).ToArray();   // (a game writes to either, or to both)
             // (no heavy reading on the game's drive while a run is going: once this call has read 64 MB of logs, the
             //  rest wait for a gap between runs)
-            long size = 0; bool logSkipped = false; try { if (File.Exists(log)) size = new FileInfo(log).Length; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            long size = 0; bool logSkipped = false, logThere = logs.Length > 0; try { size = logs.Sum(x => new FileInfo(x).Length); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (reads.Going && size > 0)
             {
-                if (size > reads.Left) { logSkipped = true; r.Flags.Add($"log: not read ({size >> 20} MB, and a run is going: this call reads at most 64 MB of logs then): ask again between runs"); log = ""; found = true; }
+                if (size > reads.Left) { logSkipped = true; r.Flags.Add($"log: not read ({size >> 20} MB, and a run is going: this call reads at most 64 MB of logs then): ask again between runs"); logs = new string[0]; found = true; }
                 else reads.Left -= size;
             }
-            foreach (var l in ReadLines(log))
+            foreach (var l in logs.SelectMany(ReadLines))
             {
                 if (!found && l.IndexOf(switchCheck, StringComparison.OrdinalIgnoreCase) >= 0) found = true;
                 if (l.Contains("copystat: memory:")) r.MemoryLine = l; else if (l.Contains("memory, windows:")) r.WindowsLine = l;
-                if (!nvProfileDenied && HeapNote.LogSaysMissing(l)) nvProfileDenied = true;
+                if (!nvProfileDenied && HeapNote.Missing(l, heapThere)) nvProfileDenied = true;
                 if (l.Contains("shader replacement refused:")) shaderRefused++;
                 if (start == null) continue;
                 bool pipe = (l.Contains("pipeline") || l.Contains("shader translated")) && (ShaderLines.Made(l) || l.Contains("pipelines per second"));
@@ -312,7 +312,7 @@ namespace Ltl
             if (File.Exists(tz)) { var pz = U.Csv(tz).FirstOrDefault(z => z.Get("zone") == "pipeline: make"); if (pz != null && U.D(pz.Get("count")) > 0 && made == 0) r.Flags.Add($"pipelines: Tracy's \"pipeline: make\" ran {U.D(pz.Get("count")):0} times while timed"); }
             if (!string.IsNullOrEmpty(switchCheck) && !logSkipped)   // (a log not read says so in its own flag)
             {
-                if (!File.Exists(log)) { if (group == "test") r.Flags.Add("switch: no game log to look for the switch_check text in"); }
+                if (!logThere) { if (group == "test") r.Flags.Add("switch: no game log to look for the switch_check text in"); }
                 else if (group == "test" && !found) r.Flags.Add($"switch: \"{switchCheck}\" is not in its log: did the setting take effect?");
                 else if (group == "ref" && found) r.Flags.Add($"switch: \"{switchCheck}\" is in a reference's log: is the change in the base too?");
             }
@@ -321,7 +321,7 @@ namespace Ltl
 
             // The picture.
             if (trigger != "route") r.Picture.Add(r.DeckSeen ? "deck" : "DECK NOT SEEN");   // (a flight goes by the deck, or not at all)
-            try { var aj = Path.Combine(dir, "analysis.json"); if (File.Exists(aj)) { var p = Json.At(Json.Parse(U.Read(aj)), "picture"); if (p != null) { r.LikeForLike = Json.B(p, "like_for_like"); r.Picture.Add(r.LikeForLike.Value ? "like for like" : "not like for like"); } } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            try { var aj = Path.Combine(dir, "analysis.json"); if (File.Exists(aj)) { var p = Json.At(Json.Parse(U.Read(aj)), "picture"); if (Json.At(p, "like_for_like") is bool alike) { r.LikeForLike = alike; r.Picture.Add(r.LikeForLike.Value ? "like for like" : "not like for like"); } } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             var shot = Lab.R(label + "-deck.jpg"); if (!File.Exists(shot)) shot = Path.Combine(dir, "screenshot-deck.jpg");
             r.Luma = Luma(shot);
             return r;

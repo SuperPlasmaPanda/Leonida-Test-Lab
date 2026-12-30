@@ -294,9 +294,9 @@ namespace Ltl
                 c.Fps = g.Is.FpsText; c.FpsUnit = " fps"; c.LowText = "   1% low " + g.Is.LowText; c.FpsColor = Brush(i == 1 ? AccC : TxtC);
                 c.BarFrac = Math.Max(0.02, Math.Min(1, g.Is.Fps / top)); c.BarTip = $"{g.Is.FpsText} fps, {g.Is.Fps / top * 100:0}% of the fastest build";
                 // the change since this build's previous version (the newest older one on the board), from its results of the same test at the same settings
-                var older = every.Where(o => o.Item1 != g.Build && BuildVersion.Newer(g.Build, o.Item1)).ToList();
+                var older = every.Where(o => o.Item1 != g.Build && BuildVersion.Newer(g.Build, o.Item1)).ToList(); var outdated = BuildVersion.Past(older.Select(o => o.Item1));
                 var test = every.FirstOrDefault(o => o.Item1 == g.Build && o.Item2 == g.Best.Med)?.Item3;
-                var prev = older.Where(o => test != null && o.Item3 == test && !older.Any(q => BuildVersion.Newer(q.Item1, o.Item1))).OrderByDescending(o => o.Item2).FirstOrDefault();
+                var prev = older.Where(o => test != null && o.Item3 == test && !outdated.Contains(o.Item1)).OrderByDescending(o => o.Item2).FirstOrDefault();
                 if (prev != null)
                 {
                     double d = g.Best.Med - prev.Item2; var pv = U.Pretty(prev.Item1)[1]; if (pv == "") pv = prev.Item1;
@@ -319,8 +319,8 @@ namespace Ltl
             }).Concat(fresh.Select(b =>
             {
                 var c = NewCard(b.Name, b, U.Pretty(b.Name), list, pins.Contains(b.Name), plays);
-                c.Pic = CardImage(b.Name, new BoardRow[0]); c.RankText = b.New && c.LowText == "Not benchmarked yet" ? "new" : "–"; c.RankBg = Brush("#B3120F18"); c.RankFg = Brush("#D9D2E2");
-                c.Fps = ""; c.FpsUnit = ""; c.LowText = NoFps(b.Name, b, Series); c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
+                c.LowText = NoFps(b.Name, b, Series); c.Pic = CardImage(b.Name, new BoardRow[0]); c.RankText = b.New && c.LowText == "Not benchmarked yet" ? "new" : "–"; c.RankBg = Brush("#B3120F18"); c.RankFg = Brush("#D9D2E2");
+                c.Fps = ""; c.FpsUnit = ""; c.FpsColor = Brush(TxtC); c.ListMeta = c.MetaLine;
                 c.Tip = $"{b.Name}\n{c.LowText}\nClick to pick, double-click to play, right-click for more";
                 return c;
             })).OrderBy(c => order.IndexOf(c.Build)).Concat(groups.Count + fresh.Count == 0 && E<ComboBox>("BuildBox").ItemsSource != null ? new[] { new BuildCard { IsAdd = true, AddTitle = find != "" ? "No build matches \u201C" + find + "\u201D" : hidden.Count > 0 ? "Add a build" : "Add your first build", AddSub = (find != "" ? "Add one: a link, a folder or " : "a link, a folder or ") + Words.AnExe } } : new BuildCard[0]).ToList();
@@ -436,20 +436,20 @@ namespace Ltl
         // The newest deck picture of a build's runs (any of them, not only its best), big enough for a card; cached.
         // Deck pictures not found yet are looked for one at a time on one worker (finding one can mean looking at each of a
         // run's screenshots); the cards are filled again when the line is empty. True: being looked for now.
-        static readonly HashSet<string> deckAsked = new HashSet<string>(); static readonly Queue<string> deckLine = new Queue<string>(); static bool deckWorking;
+        static readonly Queue<string> deckLine = new Queue<string>(); static bool deckWorking;
         static bool DeckLater(string label)
         {
-            lock (deckAsked)
+            lock (deckLine)
             {
                 // (looked for again when it is not known: a run still going on gets new pictures)
                 if (deckLine.Contains(label) || deckNow == label) return true;
-                deckAsked.Add(label); deckLine.Enqueue(label); if (deckWorking) return true; deckWorking = true;
+                deckLine.Enqueue(label); if (deckWorking) return true; deckWorking = true;
             }
             System.Threading.Tasks.Task.Run(() =>
             {
                 while (true)
                 {
-                    string l; lock (deckAsked) { if (deckLine.Count == 0) { deckWorking = false; deckNow = null; break; } l = deckNow = deckLine.Dequeue(); }
+                    string l; lock (deckLine) { if (deckLine.Count == 0) { deckWorking = false; deckNow = null; break; } l = deckNow = deckLine.Dequeue(); }
                     try { Data.Picture(l); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), DispatcherPriority.Background);
@@ -485,15 +485,18 @@ namespace Ltl
         // filled again once every asked-for picture is in; wait: read it here (one picture, a run's own page)
         static readonly HashSet<string> picsLoading = new HashSet<string>();
         static Action picsReady;
+        // (a large library's pictures are not all kept for good: past 200 the ones read first go, and are read again when shown)
+        static readonly Queue<string> picsInOrder = new Queue<string>();
+        static void KeepPic(string path, ImageSource img) { lock (bigPics) { if (!bigPics.ContainsKey(path)) picsInOrder.Enqueue(path); bigPics[path] = img; while (picsInOrder.Count > 200) bigPics.Remove(picsInOrder.Dequeue()); } }
         static ImageSource BigPic(string path, bool wait = false)
         {
             if (path == null) return null; lock (bigPics) if (bigPics.TryGetValue(path, out var have)) return have;
-            if (wait) { ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } lock (bigPics) bigPics[path] = img; return img; }
+            if (wait) { ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } KeepPic(path, img); return img; }
             lock (bigPics) { if (!picsLoading.Add(path)) return null; }
             System.Threading.Tasks.Task.Run(() =>
             {
                 ImageSource img = null; try { img = GameCrop.Pic(path, 720); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-                bool last; lock (bigPics) { bigPics[path] = img; picsLoading.Remove(path); last = picsLoading.Count == 0; }
+                bool last; lock (bigPics) { KeepPic(path, img); picsLoading.Remove(path); last = picsLoading.Count == 0; }
                 if (last) Application.Current?.Dispatcher.BeginInvoke(new Action(() => picsReady?.Invoke()), DispatcherPriority.Background);
             });
             return null;

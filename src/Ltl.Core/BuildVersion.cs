@@ -44,6 +44,21 @@ namespace Ltl
             return false;
         }
 
+        // The ones of these builds that a newer version among them takes the place of. Dates and numbers together can go round in a
+        // circle (a newer than b, b than c, c than a): of those, none is the older one, or every version would be gone.
+        public static HashSet<string> Past(IEnumerable<string> builds) => Past(builds, Released);
+        internal static HashSet<string> Past(IEnumerable<string> builds, Func<string, DateTime?> released)
+        {
+            var past = new HashSet<string>();
+            foreach (var family in builds.Distinct().Where(b => Of(b) != null).GroupBy(b => Of(b).Item1))
+            {
+                var all = family.ToList(); var above = all.ToDictionary(b => b, b => all.Where(o => Newer(o, b, released)).ToList());
+                HashSet<string> Over(string b) { var seen = new HashSet<string>(); var next = new Stack<string>(above[b]); while (next.Count > 0) if (next.Pop() is var o && seen.Add(o)) foreach (var x in above[o]) next.Push(x); return seen; }
+                var over = all.ToDictionary(b => b, Over); past.UnionWith(all.Where(b => over[b].Any(o => !over[o].Contains(b))));
+            }
+            return past;
+        }
+
         // When a build's version came out: the newest program (.exe) in its folder in Builds\ (a release's files keep the
         // times they were made when unpacked); for a build whose folder is gone, when the Test Lab first ran it (its
         // earliest run's settings file), as each version is tested once it is out. Null when neither is known.

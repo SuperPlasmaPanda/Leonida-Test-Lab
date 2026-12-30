@@ -90,7 +90,7 @@ namespace Ltl
         string FlightHost();                 // the Lab's camera flight for builds with no script host of their own, where it is a library put into the game by its environment (Linux: libltl-flight.so, by LD_PRELOAD); null: none (on Windows it is ltl-route-bench.dll, put beside the game)
         string CardTimer();                  // the Lab's card timer, for load: it times the card's work in any build and writes it where the Lab hook would (LTL-timer-<pid>, read by HookReader); null: not there
         bool Alive(int pid);
-        int Drawing(int pid) => pid;         // the program of the same start whose frames the Lab's frame timer gets (Linux: a build that starts its game as a second program); pid itself when it draws, or nobody does yet
+        int Drawing(int pid) => pid;         // the program of the same start whose frames the Lab's frame timer gets (a build that starts its game as a second program); pid itself when it draws, or nobody does yet
         long StartTicks(int pid);            // when it started (this system's own unit; 0: gone, or not told). With the id, one process for good
         string Lacks(string program);        // what this system does not have that the program cannot start without, in words; null: nothing (always so on Windows, where the Lab puts the runtime beside it)
         bool IsProgram(string file);         // a program this system starts itself: an .exe on Windows, a runnable ELF file (an AppImage too) on Linux
@@ -165,6 +165,7 @@ namespace Ltl
         ICardReader Reader(Card c);          // its readings now, asked again and again (the overlay)
         bool PreferFast(string exe);         // the system's own choice of card for a program; true when it was set now
         void ForgetFast();                   // the choices PreferFast made, taken back
+        string ShaderHeap(string exe) => null;   // NVIDIA's shader heap for this program as the driver has it, read only: "ok ...", "missing: ..."; null: no such setting here, or not told
     }
 
     public interface ICardReader : IDisposable { CardReading Now(); }

@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Windows;
 
 namespace Ltl
 {
@@ -22,14 +23,26 @@ namespace Ltl
         // marked in its tools file, so its results say the overlay was on.
         internal static void BenchOverlayOn(int pid, string label)
         {
-            var ui = Current; if (ui == null || ui.win == null || BenchOverlayMode == "off") return;
+            var ui = Current; if (ui == null || ui.win == null) return;   // (off: its window is there all the same, unseen, for the key that stops the test)
             try
             {
                 var p = Process.GetProcessById(pid);
                 ui.win.Dispatcher.BeginInvoke(new Action(() => ui.OverlayStart(p, label)));
-                U.Write(Lab.R(label + "-overlay.txt"), BenchOverlayMode == "detailed" ? "overlay=on (detailed: shown over the game; the card's heaviest work from the Lab's card timer where that is on; a build's own hook is not read in detail for it; frame times from the run's own PresentMon)" : "overlay=on (small: shown over the game; reads the run's own frame times, nothing more captured)");   // (into its tools file: WriteTools)
+                if (BenchOverlayMode != "off") U.Write(Lab.R(label + "-overlay.txt"), BenchOverlayMode == "detailed" ? "overlay=on (detailed: shown over the game; the card's heaviest work from the Lab's card timer where that is on; a build's own hook is not read in detail for it; frame times from the run's own PresentMon)" : "overlay=on (small: shown over the game; reads the run's own frame times, nothing more captured)");   // (into its tools file: WriteTools)
             }
             catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
+        }
+        // Stops the test from inside its game, which stays above every other window: with one screen the Lab can't be reached there.
+        internal const string StopKey = "Ctrl+Shift+F12";
+        internal static void StopByKey(string label) { var ui = Current; ui?.win?.Dispatcher.BeginInvoke(new Action(() => ui.StopTest(label))); }
+        // The tests that wait are paused, or the next one's game would be in front again at once.
+        void StopTest(string label)
+        {
+            if (Runner.Current != label) return; Runner.Event($"{label}: stopped with {StopKey}");
+            QueuePause.On(); int wait = MoveAll(Lab.Queue, Lab.Paused).Count;
+            if (Following.Name is string first && label.StartsWith(first + "-")) StopFirstTest(first);
+            else { Skip(); SafeRefresh(); Toast("Test stopped", wait == 0 ? "Nothing else is waiting" : $"{wait} waiting {(wait == 1 ? "test is" : "tests are")} paused: \"Resume\" goes on", Txt2C, null); }
+            if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal; win.Activate();
         }
         // A picture of the screen (the last way the runner has of the game's own) is taken without the overlay on it.
         internal static void WithoutOverlay(Action take)

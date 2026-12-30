@@ -31,10 +31,12 @@ namespace Ltl
         internal static RunVideo Read(string[] note, string root)
         {
             var file = U.Key(note, "FILE")?.Trim(); if (string.IsNullOrEmpty(file) || !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) return null;
-            file = file.Replace('\\', Path.DirectorySeparatorChar);
+            file = file.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
             if (file.StartsWith("//") || file.StartsWith(@"\\")) return null;   // (never another PC's: opening it would sign in there)
             if (!U.TryD(U.Key(note, "START"), out var start) || !U.TryD(U.Key(note, "SECONDS"), out var seconds) || start < 0 || seconds <= 0) return null;
-            var v = new RunVideo { File = Path.GetFullPath(Path.Combine(root, file)), Start = start }; var zones = FlightTrim.Zones(note, "ZONES"); if (zones.Count == 0) zones.Add((0, seconds));
+            var full = Path.GetFullPath(Path.Combine(root, file));
+            if (full.StartsWith(@"\\") || (Uri.TryCreate(full, UriKind.Absolute, out var u) && u.IsUnc)) return null;
+            var v = new RunVideo { File = full, Start = start }; var zones = FlightTrim.Zones(note, "ZONES"); if (zones.Count == 0) zones.Add((0, seconds));
             // (a game that crashed: the video ends before the test's last part does)
             foreach (var (from, to) in zones) if (Math.Min(to, seconds) - from > 0.1) v.Parts.Add((start + from, start + Math.Min(to, seconds)));
             return v.Parts.Count == 0 ? null : v;

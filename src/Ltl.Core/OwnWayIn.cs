@@ -83,7 +83,7 @@ namespace Ltl
         {
             if (NotFor(exe)) { said?.Invoke("Start screens: this build ended when the game passed them by itself, so they are passed with keys"); return; }
             // (the Lab closed meanwhile: the game gets its own code back first, or its picture would stay black)
-            bool closing = false; Thread it = null; EventHandler close = (_, _) => { Volatile.Write(ref closing, true); it.Join(2000); };
+            bool closing = false; Thread it = null; EventHandler close = (_, _) => { Volatile.Write(ref closing, true); if (it != null && it.IsAlive) try { it.Join(2000); } catch (ThreadStateException) { } };
             it = new Thread(() =>
             {
                 try

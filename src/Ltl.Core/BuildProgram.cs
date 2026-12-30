@@ -69,17 +69,20 @@ namespace Ltl
         // the results keep their names when the build is deleted.
         static readonly ConcurrentDictionary<string, string> words = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); static string readFrom; static readonly object gate = new object();
         static string Kept => Lab.R("build-programs.txt");
+        // The builds are looked at anew: one replaced in its place can have another first program. One that is gone keeps its word.
+        static readonly ConcurrentDictionary<string, bool> again = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        internal static void Forget() { foreach (var k in words.Keys) again[k] = true; }
         static string WordOf(string build, string exe)
         {
             if (string.IsNullOrEmpty(build) || string.IsNullOrEmpty(exe)) return "";
             try
             {
                 lock (gate) if (readFrom != Kept) { words.Clear(); foreach (var l in U.Lines(Kept)) { int i = l.LastIndexOf('|'); if (i > 0) words[l.Substring(0, i)] = l.Substring(i + 1).Trim(); } readFrom = Kept; }
-                var key = Path.GetFullPath(exe); if (words.TryGetValue(key, out var kept)) return kept;
+                var key = Path.GetFullPath(exe); if (words.TryGetValue(key, out var kept) && (!again.TryRemove(key, out _) || !File.Exists(key))) return kept;
                 if (!File.Exists(key)) return "";
                 var top = Path.GetDirectoryName(key); while (!string.IsNullOrEmpty(top) && !build.Equals(Path.GetFileName(top), StringComparison.OrdinalIgnoreCase)) top = Path.GetDirectoryName(top);
                 if (string.IsNullOrEmpty(top)) return "";
-                var word = Word(top, Engine.FindExe(top), key); lock (gate) if (words.TryAdd(key, word)) U.Append(Kept, key + "|" + word + "\r\n");
+                var word = Word(top, Engine.FindExe(top), key); lock (gate) if (word != kept) { words[key] = word; U.Append(Kept, key + "|" + word + "\r\n"); }   // (the last line about a program counts)
                 return word;
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); return ""; }

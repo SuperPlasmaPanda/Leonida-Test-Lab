@@ -15,6 +15,14 @@ namespace Ltl
         public readonly int WorldWait = 30, FixedAt = 240, Limit;
         public int Seconds;   // (a flight's: its capture's limit, then the flight's own length)
         public double? Flown; // (a flight's own length, exactly, once its capture is cut to it)
+        // EXTERNAL= as a time: "world", "world:<seconds>" or "<seconds>" (a day at most). False for anything else, "deck" too.
+        public static bool StartOf(string asked, out bool world, out int? seconds)
+        {
+            world = false; seconds = null; var m = Regex.Match(asked ?? "", @"^(?:(world)(?::(\d+))?|(\d+))$"); if (!m.Success) return false;
+            world = m.Groups[1].Success; var n = world ? m.Groups[2] : m.Groups[3]; if (!n.Success) return true;
+            if (!int.TryParse(n.Value, out var s) || s > 86400) return false;
+            seconds = s; return true;
+        }
         public RunTiming(string label, IEnumerable<string> asked, bool flight)
         {
             this.label = label; Flight = flight; var lines = asked.ToList();
@@ -23,10 +31,11 @@ namespace Ltl
             // (TIMED=: how many seconds are timed; 30 unless the test says otherwise)
             Seconds = Report.TimedSeconds(U.Key(lines, "TIMED")); Limit += Math.Max(0, Seconds - 30);
             var ext = flight ? null : U.Key(lines, "EXTERNAL");
-            if (int.TryParse(ext, out var at)) { DeckTest = false; FixedAt = at; Limit = Math.Max(Limit, at); }   // (asked to be timed later than its limit: it was always closed before)
+            bool told = StartOf(ext, out bool world, out int? secs);
+            if (told && !world && secs is int at) { DeckTest = false; FixedAt = at; Limit = Math.Max(Limit, at); }   // (asked to be timed later than its limit: it was always closed before)
             // EXTERNAL=world[:N]: for any engine. The world is told by GameWatch.CheckWorld; timing starts when nothing is
             // being compiled any more, min(N, 30) s after the world at the earliest, max(N, 180) s at the latest.
-            if (ext != null && ext.StartsWith("world")) { WorldTest = true; DeckTest = false; FixedAt = int.MaxValue; var wm = Regex.Match(ext, @"^world:(\d+)$"); if (wm.Success) WorldWait = int.Parse(wm.Groups[1].Value); }
+            if (ext != null && ext.StartsWith("world")) { WorldTest = true; DeckTest = false; FixedAt = int.MaxValue; if (world && secs is int wait) WorldWait = wait; }
             // A warm-up is there to make the shaders: no time limit ends it while they are still being made (nativ64 1.8.6 made them
             // for far longer than the 240 s after which a run is timed without its deck, behind a black screen, 21 Dec 2026).
             WarmUp = Runner.IsWarmUp(label); Patient = lines.Contains("FROM=agent") || WarmUp;

@@ -254,10 +254,10 @@ namespace Ltl
         static readonly Regex sizesOut = new Regex(@"\b(present|output|display)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4}).*?\b(?:optimal_|max_)?(render|input)\w*\s*[=:]\s*\[?(\d{3,4})\s*[x×,]\s*(\d{3,4})", RegexOptions.IgnoreCase);
         static readonly Regex named = new Regex(@"\b(?:upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality(?:_value)?)\s*[=:]\s*""?([a-z_-]+)", RegexOptions.IgnoreCase);
         // A DLSS creation record gives the render size followed by the output. Ignore earlier "at most" limits.
-        public const string MadeFor = @"\b(?:DLSS|Ray Reconstruction): made for \[(\d{3,4}),\s*(\d{3,4})\] to \[(\d{3,4}),\s*(\d{3,4})\]";
+        public const string MadeFor = @"\b(?:(?:DLSS|Ray Reconstruction): made for|DLSS made in \d+ ms:) \[?(\d{3,4})(?:,\s*|x)(\d{3,4})\]? to \[?(\d{3,4})(?:,\s*|x)(\d{3,4})\]?";
         public const string Feature = MadeFor + @"|\bDLSS: feature made render=\d{3,4}x\d{3,4} output=\d{3,4}x\d{3,4}\b";
-        // Such a record in the words of the other ("made for [a, b] to [c, d]" as "feature made render=axb output=cxd"); any other line as it is.
-        public static string LabelSizes(string line) => line.Contains("made for [", StringComparison.OrdinalIgnoreCase)
+        // Such a record in the words of the other ("made for [a, b] to [c, d]", "DLSS made in 144 ms: axb to cxd" as "feature made render=axb output=cxd"); any other line as it is.
+        public static string LabelSizes(string line) => line.Contains("made for [", StringComparison.OrdinalIgnoreCase) || line.Contains("DLSS made in ", StringComparison.OrdinalIgnoreCase)
             ? Regex.Replace(line, MadeFor, "DLSS: feature made render=$1x$2 output=$3x$4", RegexOptions.IgnoreCase) : line;
         public const string LineRx = MadeFor + @"|(render|input)\w*\s*[=:]\s*\[?\d{3,4}\s*[x×,]\s*\d{3,4}|(upscaler_mode|upscale_mode|dlss_mode|quality_mode|perf_?quality)\s*[=:]";
         // nativ64's lines of the upscaler really drawing. Its earlier line (what=sr_active present=) counts from the window's size,
@@ -394,7 +394,7 @@ namespace Ltl
         internal static string[] Plain(IList<string> log) => log.Any(l => l.Contains('\u001b')) ? log.Select(l => Report.Ansi.Replace(l, "")).ToArray() : log as string[] ?? log.ToArray();
         // Pure: every rule against the log. Ok: false when any asked setting shows it didn't apply, true when all asked ones show,
         // null when some can't be told (or nothing was checked).
-        public static Result Run(IEnumerable<string> asked, IList<string> log, Measured frames = null, Dictionary<string, string> game = null)
+        public static Result Run(IEnumerable<string> asked, IList<string> log, Measured frames = null, Dictionary<string, string> game = null, bool heapThere = false)
         {
             log = Plain(log);
             var r = new Result(); var a0 = Asked(asked); var bad = new List<string>(); int checkedN = 0;
@@ -410,7 +410,8 @@ namespace Ltl
                 r.Items.Add(new Item { Name = c.Name, Asked = a, Said = said, Ok = ok, Proof = proof });
             }
             // the build's NVIDIA shader-heap setting (the Lab's driver profile) refused: always a finding, asked or not
-            var heap = log.FirstOrDefault(HeapNote.LogSaysMissing);
+            // (heapThere: the driver has the bigger heap for this program, so a line about two settings is about the other one)
+            var heap = log.FirstOrDefault(l => HeapNote.Missing(l, heapThere));
             if (heap != null) { bad.Add("NVIDIA profile"); r.Items.Add(new Item { Name = "NVIDIA profile", Asked = { "the build's shader-heap setting" }, Said = heap.Trim(), Ok = false, Proof = { heap.Length > 300 ? heap.Substring(0, 300) + "…" : heap } }); }
             r.Upscaler = Upscale.Read(log); r.Started = StartedWith.Read(log);
             var given = asked.GroupBy(l => l.Trim('\uFEFF').Trim().Split('=')[0]).ToDictionary(g => g.Key, g => g.Last()); bool labs(string l) => given.TryGetValue(l.Split('=')[0], out var g) && g.EndsWith(LabsOwn);
@@ -434,16 +435,18 @@ namespace Ltl
         };
         // Checks a log file against a switches list. skip: header lines that are not the game's (a Play log starts with the Lab's own
         // three lines, its Settings line among them).
-        public static Result Of(string dir, IEnumerable<string> asked, string logFile, string source, int skip = 0)
+        public static Result Of(string dir, IEnumerable<string> asked, string logFile, string source, int skip = 0, Func<bool> heapThere = null)
         {
             bool kept = File.Exists(logFile); var whole = kept ? Plain(File.ReadAllLines(logFile).Skip(skip).ToArray()) : new string[0]; var log = Window(whole); var game = HeldSettings.Of(source);
-            var read = Run(asked, log, log.Length == 0 ? null : Measured.OfRun(dir, source, whole), game); var r = log.Length == 0 ? new Result { Why = "No game log was kept, so its settings can't be checked." } : read;
+            var read = Run(asked, log, log.Length == 0 ? null : Measured.OfRun(dir, source, whole), game, log.Any(HeapNote.LogSaysMissing) && (heapThere?.Invoke() ?? HeapInRun(dir))); var r = log.Length == 0 ? new Result { Why = "No game log was kept, so its settings can't be checked." } : read;
             r.Source = source; r.Page = SettingsRows.Of(read, asked, whole, kept, U.Lines(Lab.R(source + "-timed.txt")), game); return r;
         }
+        // (a test: its run.json has the heap as the driver had it)
+        internal static bool HeapInRun(string dir) { try { return dir != null && Json.S(Json.Parse(U.Read(Path.Combine(dir, "run.json"))), "shader_heap") != null; } catch (Exception skipped) { Diagnostics.Skipped(skipped); return false; } }
         // The same, written into dir as settings-check.json. Never throws (a check must not break a run).
-        public static Result Save(string dir, IEnumerable<string> asked, string logFile, string source, int skip = 0)
+        public static Result Save(string dir, IEnumerable<string> asked, string logFile, string source, int skip = 0, Func<bool> heapThere = null)
         {
-            try { var r = Of(dir, asked, logFile, source, skip); U.Write(Path.Combine(dir, "settings-check.json"), Json.Write(ToJson(r))); return r; }
+            try { var r = Of(dir, asked, logFile, source, skip, heapThere); U.Write(Path.Combine(dir, "settings-check.json"), Json.Write(ToJson(r))); return r; }
             catch (Exception e) { Diagnostics.Log("settings check", e, source); return null; }
         }
     }

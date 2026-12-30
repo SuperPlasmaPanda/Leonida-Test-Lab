@@ -16,6 +16,33 @@ namespace Ltl
     public static partial class Runner
     {
         // ---------------- building ----------------
+        // Why the compiler gave up, in its own words: its first error, not the "could not compile" that follows from it. Null: it named none.
+        internal static string CompilerSays(IEnumerable<string> log)
+        {
+            var errors = log.Select(l => l.Trim()).Where(l => Regex.IsMatch(l, @"^error(\[E\d+\])?:|^cargo not found$|: fatal error ")).ToList();
+            var said = errors.FirstOrDefault(l => !Regex.IsMatch(l, "could not compile|aborting due to")) ?? errors.FirstOrDefault(); if (said == null) return null;
+            // (a build script that failed says why further down, below its "panicked at" line)
+            var all = log.Select(l => l.Trim()).Where(l => l != "").ToList(); int at = all.FindIndex(l => l.Contains(" panicked at "));
+            if (said.Contains("failed to run custom build command"))
+            {
+                var why = all.FirstOrDefault(l => l.Contains(": fatal error ")) ?? all.FirstOrDefault(l => l.Contains("program not found") || l.Contains("failed to find tool")) ?? (at >= 0 ? string.Join(" ", all.Skip(at + 1).Take(2)) : null);
+                if (why != null) said = Regex.Replace(said, @"^.*for `(\S+).*$", "$1's build script failed: ") + why;
+            }
+            said = U.NoUserFolder(Regex.Replace(said, @"^error(\[E\d+\])?:\s*", "")); return said.Length > 200 ? said.Substring(0, 200) + "..." : said;
+        }
+        // A warm-up that had nothing to do yet, by its own words: the build lists its shaders while it is played for the first time.
+        internal static bool PlayFirst(string said) => Regex.IsMatch(said ?? "", @"nothing to (make|do|compile|warm up) yet\b.*\b(play|run|start)\b", RegexOptions.IgnoreCase);
+        // A warm-up that ended as if all was well and still says that shaders are missing (Bloody on a full disk: "what is compiled cannot
+        // be written: is the disk full?", "not every pipeline is compiled: 74827 of 111476"); null: nothing of the kind. A handful that a
+        // build can't make is no failure.
+        internal static string NotAllMade(string said)
+        {
+            said ??= ""; bool full = Regex.IsMatch(said, @"\b(is the disk full|disk is full|no space left|not enough (disk )?space)\b", RegexOptions.IgnoreCase);
+            var m = Regex.Matches(said, @"\bnot (?:every|all)\b[^\r\n]*?(\d[\d,]*) of (\d[\d,]*)", RegexOptions.IgnoreCase).LastOrDefault();
+            long N(int g) => long.TryParse(m.Groups[g].Value.Replace(",", ""), out var n) ? n : 0;
+            bool few = m != null && N(1) < N(2) * 0.99; if (!full && !few) return null;
+            return (full ? "The disk is full" : "Not all were made") + (few ? $": {N(1):N0} of {N(2):N0} shaders are made" : ": not all shaders could be kept") + (full ? ". Free up space and warm up again" : ". Warm up again to go on");
+        }
         static int Cargo(string args, string tree, string targetDir, string log, Run r)
         {
             if (!File.Exists(Toolchain.Cargo)) { U.Write(log, "cargo not found"); return 1; }

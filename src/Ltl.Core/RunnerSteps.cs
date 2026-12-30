@@ -20,6 +20,8 @@ namespace Ltl
             // InWorld: the world is shown and the flight is about to start (PresentMon starts then); About: the route's own
             // "about N s once in the world"
             internal bool InWorld;
+            // HostUp: the Lab's add-on is in the game; Known: it found the game's code and read its route (before that it does nothing, and waits for good in a game it doesn't know)
+            internal bool HostUp, Known;
             internal int About;
             internal RouteResult Result;
             // Trying: a trial flies on whatever is wrong with its scene; StopTrial: but is stopped where its route tells of a fault.
@@ -70,6 +72,7 @@ namespace Ltl
                     }
                     else
                     {
+                        if (line.Contains("universal host started")) HostUp = true; if (Regex.IsMatch(line, @" loaded, \d+ zone")) Known = true;
                         if (line.Contains("the world is shown") || line.Contains("zone ")) Started = true;
                         if (line.Contains("the world is shown") || line.Contains("screen faded in")) InWorld = true;
                         var ab = Regex.Match(line, @"about (\d+) s once in the world"); if (ab.Success) About = int.Parse(ab.Groups[1].Value);
@@ -151,8 +154,8 @@ namespace Ltl
                 bool othersCan = !labsOwn && !RouteBench.ZoneWords(routeFile);
                 if (eng != null && eng.Flight != "" && !labsOwn)
                 {
-                    var say = eng.Flight.Split(' '); var folder = Lab.R(r.Label + "-control");
-                    env[say[0]] = folder; foreach (var s in say.Skip(1)) { var kv = s.Split(new[] { '=' }, 2); env[kv[0]] = kv[1]; }
+                    var say = eng.Flight.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries); var folder = Lab.R(r.Label + "-control");
+                    env[say[0]] = folder; foreach (var s in say.Skip(1)) { var kv = s.Split(new[] { '=' }, 2); if (kv.Length == 2) env[kv[0]] = kv[1]; }
                     scriptFlight = new ScriptFlight(folder, routeFile, routeResultsFile, t => Event($"{r.Label}: {t}"));
                     routeModeNote = eng.Shown + "'s Lua console";
                 }
@@ -188,7 +191,7 @@ namespace Ltl
                     env["LARP_ROUTE_HOST_DIR"] = RouteBench.PrepareHost(exe); OnlyOurs();
                     bool ownLoader = File.Exists(existingXinput); if (ownLoader || hasBuiltinHost) env["LTL_OTHER_HOST"] = "1";
                     if (ownLoader) beside = dllSrc;
-                    else { StagedFile.Copy(dllSrc, existingXinput, StubList); if (!r.Has("GUARD=0")) env["LTL_INPUT_GUARD"] = "1"; }
+                    else { StagedFile.Copy(dllSrc, existingXinput, StubList); BesideInner(exe, dllSrc); if (!r.Has("GUARD=0")) env["LTL_INPUT_GUARD"] = "1"; }
                     routeModeNote = addon != null ? "the trial's add-on " + Path.GetFileName(addon) : "universal ltl-route-bench.dll";
                 }
                 // (some builds fly LARP_BENCH_ROUTE by themselves: they are not told of it, or two would move the camera. A trial's add-on may
@@ -248,6 +251,7 @@ namespace Ltl
                     var rtErr = Runtimes.Ensure(exeP, Lab.R(r.Label + "-runtimes.log"));
                     Event(rtErr == null ? $"{r.Label}: downloaded runtimes ({Runtimes.ComponentsFor(Os.Cards.Main())})" : $"{r.Label}: runtime download failed: {rtErr}");
                 }
+                BuildNames.Keep((r.Key("REPO") ?? r.Tree).Trim().Trim('"'), r.Tree);
                 var lr = LauncherSetup(r, true, cacheDir, out var whyNot);
                 if (lr == null) SaveLaunch(r.Tree, new Launch { From = "its own defaults (" + (whyNot ?? "no launcher found") + ")", Exe = exeP, Dir = Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep });
                 // (A launcher read from its text (launch.ps1) names no exe: the build's own is kept with it, or the BUILD menu,
@@ -258,6 +262,7 @@ namespace Ltl
                 if (Hustler.Lacks(exeP) is string parts) Event($"{U.BuildName(r.Tree)} was added but can't start yet: {parts}");
                 else if (Hustler.Lacks(exeP, warmUp: true) is string list) Event($"{U.BuildName(r.Tree)} was added and can be played, but its shaders can't be made beforehand: {list}");
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
+                HiddenBuild.Back(U.BuildName(r.Tree));   // (one removed or hidden before, added again: to be seen again)
                 Event($"added: {U.BuildName(r.Tree)} (in the BUILD menu)");
                 // (how it handles its settings, known from the start: BuildSettings)
                 try { var prog = lr != null && File.Exists(lr.Exe) ? lr.Exe : exeP; var picked = (r.Key("REPO") ?? "").Trim().Trim('"'); var bn = U.BuildName(r.Tree);
@@ -276,7 +281,7 @@ namespace Ltl
             // 3b. PRELOAD=1: `victory preload` first, as the build's own launcher does with "PRELOAD SHADERS": every shader
             // translated and the pipelines made into the driver's cache, so the timed run does not make them on the spot.
             // By the same victory.exe the run starts (the driver keeps pipelines by program path), in the same home.
-            var rtExe = launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : eng.Built(r.Tree, target);
+            var rtExe = exeLine != "" ? exeLine : launch != null && !string.IsNullOrEmpty(launch.Exe) ? launch.Exe : eng.Built(r.Tree, target);
             if (Runtimes.Missing(rtExe))
             {
                 r.Progress("Downloading runtimes", 8);
@@ -328,13 +333,14 @@ namespace Ltl
             string launchArgs = launch?.Args;
             // The build's own settings file, where its launcher hands one to the game: the test gets a copy. What the test and the
             // Test Lab set themselves wins over it (a switch in the environment does, in the game).
+            string configCopy = null;
             if (r.Has("LAUNCHER=1") || r.Has("LAUNCHER=capture"))
                 try
                 {
                     string px = own ?? "VICTORY_", program = exeLine != "" ? exeLine : rtExe, config = null; bool asked = r.Lines.Skip(1).Any(l => l.Contains("--config") || l.StartsWith(px + "CONFIG="));
                     // (one its launcher names itself is the player's: the game writes into the file it is given)
                     string named(string f) { try { f = Path.GetFullPath(Path.Combine(string.IsNullOrEmpty(launch?.Dir) ? r.Tree : launch.Dir, f.Trim('"'))); return File.Exists(f) ? BuildConfig.CopyFor(f, data + "-config") : null; } catch (ArgumentException) { return null; } }
-                    if (!asked && launch != null) launchArgs = Regex.Replace(launch.Args, @"(?<=(?:^|\s)--config[ =])\S+", m => named(m.Value) is string to && !to.Contains(' ') ? to : m.Value);
+                    if (!asked && launch != null) launchArgs = BuildConfig.InArgs(launch.Args, named, out configCopy);
                     if (!asked && env.TryGetValue(px + "CONFIG", out var theirs)) { if (named(theirs) is string to) env[px + "CONFIG"] = to; }
                     else if (!asked && launchArgs?.Contains("--config") != true) config = BuildConfig.Of(program, TopOf(r), px);
                     if (config != null) { env[px + "CONFIG"] = BuildConfig.CopyFor(config, data + "-config"); Event($"{r.Label}: the build's own settings file is passed on: {Path.GetFileName(config)}"); }
@@ -377,7 +383,7 @@ namespace Ltl
                 if (launch.Dir != "" && Directory.Exists(launch.Dir)) workDir = Paths.Bare(launch.Dir);
                 // One --console only: VIctory stops at once when it is given twice (`victory play` builds' launchers pass
                 // their console, and a test's ARGS=--console ... came on top). The test's own wins: it is what the run is named for.
-                var lArgs = launchArgs.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                var lArgs = launchArgs.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => BuildConfig.Said(x, configCopy)).ToList();
                 if (ConsoleArg(extraArgs) != null && ConsoleArg(lArgs) != null)
                 {
                     Event($"{r.Label}: its ARGS has --console {ConsoleArg(extraArgs)} and its launcher passes --console {ConsoleArg(lArgs)}: the launcher's is left out (a second --console stops the game)");
@@ -417,6 +423,7 @@ namespace Ltl
             WaitForThePlayer(r, 10); U.KillGame();   // (only a game of the runner's own: one left from an earlier run)
             r.Progress("Starting the game", 10);
             File.Delete(Lab.R(r.Label + "-timed.txt"));   // (a redo's earlier window)
+            foreach (var old in new[] { Captures.Trace(r.Label), Captures.Trace(r.Label + "-after"), Lab.R(r.Label + ".rgp") }) if (old != null) File.Delete(old);   // (and its recordings, which would be shown as this one's)
             // (and everything else an earlier try of this name left: never read or exported as this try's)
             foreach (var old in new[] { "-started-with.txt", "-game-settings.txt", "-crash.txt", "-pack-settings.txt", "-overlay.txt", "-timer.txt", "-timer.log", "-gpu-crash.txt", "-presentmon.csv", "-presentmon.done", "-route-now.txt", "-captures-interrupted.txt", "-caption.csv", "-telemetry.csv", "-threads.csv", "-threads-by-second.csv", "-thread-waits.csv", "-nvidia.csv", "-gpu.csv", "-gpu-card.txt", "-rgp.log", "-memory.csv", "-from-start.csv", "-start-threads.csv", "-shader-files.csv", "-deck.jpg", "-state.csv", "-presentmon-whole.csv", "-hook.csv", "-hook.json", "-after-cpu.txt", "-after-threads.txt", "-framegen.txt" }) File.Delete(Lab.R(r.Label + old));
             try { foreach (var old in Directory.GetFiles(Lab.Results, r.Label + "-shot-*.jpg")) File.Delete(old); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
@@ -485,11 +492,13 @@ namespace Ltl
             facts.Measurement = Measurement.Capture(routeFile, workDir, env, !r.Has("PRESS=0")); facts.Measurement.Locked = facts.Locked;
             KeyScripts.ForBuild(eng, env);   // (after the measurement: it keeps the script file's checksum)
             lifetime.Advance(RunLifetime.Phase.Launch);
-            if (r.Skipped) throw new SkipTest();
-            var game = LaunchGame(r, exe, gameArgs, workDir, env, beside);
+            // (no game: what records already is ended, nobody else would)
+            void NothingToRecord() { if (rgpSession != null) Rgp.Stop(rgpSession); if (wprOn) Event($"{r.Label}: the recording was thrown away, the game did not start ({Os.Helper.Request("cancel_capture", new[] { r.Label }, 65000)})"); }
+            if (r.Skipped) { NothingToRecord(); throw new SkipTest(); }
+            int? game; try { game = LaunchGame(r, exe, gameArgs, workDir, env, beside); } catch { NothingToRecord(); throw; }
             // (as Play does: a desktop that opens a full-screen game beside the Lab, whichever screen the game asked for; nothing on Windows)
             if (game is int started && exactScreen != null) { var fill = exactScreen; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen((uint)started, fill); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }); }
-            if (!game.HasValue) return null;
+            if (!game.HasValue) { NothingToRecord(); return null; }
             if (wprOn && Os.Name == "Linux") { var g = Os.Helper.Request("wpr", new[] { "game", r.Label, game.Value.ToString() }, 15000); if (!g.StartsWith("ok")) Event($"{r.Label}: the recorder was not told which program is the game: {g}"); }
             var session = new BenchmarkSession
             {

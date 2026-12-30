@@ -81,7 +81,7 @@ namespace Ltl
             var dirs = new List<string> { tree, Path.GetDirectoryName(exe) }.Where(Directory.Exists).ToList(); if (Directory.Exists(tree)) dirs.AddRange(Directory.GetDirectories(tree));
             return dirs.Select(Directory.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
         }
-        static string Stamp(string tree, string exe) { var f = new FileInfo(Hustler.Library(exe) ?? exe); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{LastFilled(tree, exe).Ticks}"; }
+        static string Stamp(string tree, string exe) { var f = new FileInfo(Hustler.Library(exe) ?? exe); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{LastFilled(tree, exe).Ticks}|{SettingsStudy.Changed(tree).Ticks}"; }   // (a settings file edited in its place too)
         public static object Kept(string build) { try { var t = U.Read(FileOf(build)); return t == "" ? null : Json.Parse(t); } catch { return null; } }
         static bool Fresh(string build, string tree, string exe) => Json.S(Kept(build), "read_from") == Stamp(tree, exe);
 
@@ -207,6 +207,7 @@ namespace Ltl
                 foreach (var f in files) if (Readable.IsMatch(f)) yield return f;
             }
         }
+        internal static DateTime Changed(string tree) => Files(tree).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
         public static List<Row> Of(string tree, string exe, string prefix)
         {
             var pairs = new List<Found>();

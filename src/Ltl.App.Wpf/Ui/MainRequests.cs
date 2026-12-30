@@ -87,25 +87,28 @@ namespace Ltl
                             }
                         case "agent_test":
                             {
-                                // (Maintenance) The agent interface tried as an AI tool uses it: through pipes.
-                                var exe = Process.GetCurrentProcess().MainModule.FileName; var o = new StringBuilder();
+                                // (Maintenance) The agent interface tried as an AI tool uses it: through pipes. On a worker: each call can take its time.
+                                var exe = Process.GetCurrentProcess().MainModule.FileName; var o = new StringBuilder(); var more = (Json.S(data, "cli") ?? "").Split('\n').Select(x => x.Trim()).Where(x => x != "").ToList();
                                 Func<string, string, string> run = (args, input) =>
                                 {
                                     using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = Lab.Root }))
-                                    { var rd = p.StandardOutput.ReadToEndAsync(); p.StandardInput.Write(input); p.StandardInput.Close(); if (!p.WaitForExit(20000)) { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } return rd.Result; }
+                                    { var rd = p.StandardOutput.ReadToEndAsync(); p.StandardInput.Write(input); p.StandardInput.Close(); if (!p.WaitForExit(20000)) { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } return rd.Wait(5000) ? rd.Result : "(no answer)"; }
                                 };
+                                System.Threading.Tasks.Task.Run(() => { try {
                                 o.AppendLine("== mcp"); o.AppendLine(run("agent mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"lab_status\",\"arguments\":{\"events\":3}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"get_picture\",\"arguments\":{\"label\":\"foxhound-1127-0152-r1\"}}}\n"));
                                 o.AppendLine("== cli leaderboard"); o.AppendLine(run("agent leaderboard \"{\\\"console\\\":\\\"series-x\\\",\\\"limit\\\":2}\"", ""));
                                 o.AppendLine("== cli compare"); o.AppendLine(run("agent compare \"{\\\"a\\\":\\\"fox\\\",\\\"b\\\":\\\"foxhound-link2\\\"}\"", ""));
                                 o.AppendLine("== cli what_differs"); o.AppendLine(run("agent what_differs \"{\\\"a\\\":\\\"fox\\\",\\\"b\\\":\\\"foxhound-link2\\\"}\"", ""));
                                 o.AppendLine("== cli background_check"); o.AppendLine(run("agent background_check \"{}\"", ""));
                                 // "cli": more calls to try, one per line: "<tool> <json>"
-                                foreach (var line in (Json.S(data, "cli") ?? "").Split('\n').Select(x => x.Trim()).Where(x => x != ""))
+                                foreach (var line in more)
                                 {
                                     var sp = line.IndexOf(' '); var tool = sp < 0 ? line : line.Substring(0, sp); var js = sp < 0 ? "{}" : line.Substring(sp + 1);
                                     o.AppendLine("== cli " + tool); o.AppendLine(run("agent " + tool + " \"" + js.Replace("\"", "\\\"") + "\"", ""));
                                 }
-                                U.Write(Lab.R("agent-test.txt"), o.ToString()); note = "agent interface tried (agent-test.txt)"; break;
+                                U.Write(Lab.R("agent-test.txt"), o.ToString());
+                                } catch (Exception e) { U.Write(Lab.R("agent-test.txt"), o + "failed: " + e.Message); } });
+                                note = "the agent interface is being tried: agent-test.txt is written when that is done"; break;
                             }
                         case "analyze":
                             {

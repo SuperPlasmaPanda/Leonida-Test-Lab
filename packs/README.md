@@ -47,6 +47,8 @@ Lines of `key=value`:
 | `play` | `NAME=value`, any number: for Play only, where neither the build nor the person sets it (`{main_screen}`: the main screen's name; `{main_screen_sdl}`: as SDL names it). For a build that opens in a small window by itself |
 | `exact_screen` | `NAME=value NAME=value`: used in a test instead of a window as large as the picture when one screen is exactly that size (`{screen}`: its name; `{screen_sdl}`: as SDL names it, `DP-2 27"`), as a window with a title bar does not fit there and is made smaller |
 | `own` | `NAME=value`, any number: what the build does when that setting is not given. A run that gives the same value changed nothing, so the board does not mark it |
+| `values` | `NAME=value,value`, any number: values a setting takes that the Test Lab can't read out of the program itself. Play's list then offers them |
+| `starter` | a file of this repository that the Test Lab starts the build with and that has to lie beside its program. One without it is told which file is missing and where to get it |
 | `uncapped` | `NAME=value`, any number: how its frame cap and V-sync are turned off |
 | `step` | extra build steps, in order (below) |
 

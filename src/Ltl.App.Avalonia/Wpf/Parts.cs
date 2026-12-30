@@ -243,7 +243,10 @@ namespace Ltl
         {
             if (asked || running.Count == 0) return; asked = true;
             var w = Application.Current?.Windows.FirstOrDefault(x => x.IsVisible);
-            if (w != null) w.RequestAnimationFrame(_ => Move()); else DispatcherTimer.RunOnce(Move, TimeSpan.FromMilliseconds(16));
+            if (w == null) { DispatcherTimer.RunOnce(Move, TimeSpan.FromMilliseconds(16)); return; }
+            // (a window closed before it answers never does: another one is asked then)
+            bool answered = false; EventHandler closed = null; closed = (s, e) => { w.Closed -= closed; if (answered) return; answered = true; asked = false; Ask(); };
+            w.Closed += closed; w.RequestAnimationFrame(_ => { w.Closed -= closed; if (answered) return; answered = true; Move(); });
         }
         static void Move()
         {

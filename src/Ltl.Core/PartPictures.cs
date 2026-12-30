@@ -129,11 +129,19 @@ namespace Ltl
         internal static void Forget(string label, string folder) { foreach (var f in Own(label).Concat(In(folder)).Concat(Directory.GetFiles(Lab.Results, "*-" + Pattern + ".bmp")).Distinct()) File.Delete(f); }
         static string[] Own(string label) => Directory.GetFiles(Lab.Results, label + "-" + Pattern + "*");   // (also what a try that broke off left)
         static string[] In(string folder) => Directory.Exists(folder) ? Directory.GetFiles(folder, Pattern) : new string[0];
-        // Into the run's folder (moved: they are large), and the oldest of all runs away when they take too much room.
-        internal static void Move(string label, string folder)
+        // Into the run's folder and the oldest of all runs away when they take too much room.
+        // A copy first: a report that can't be finished is thrown away with all that is in it, and is written again later. (was: the run's
+        // folder this one takes the place of. A report made a second time brings the pictures the first one had)
+        internal static void Copy(string label, string folder, string was)
         {
-            var mine = Own(label).Where(f => f.EndsWith(".png")).ToList(); if (mine.Count == 0) return;
-            foreach (var f in mine) File.Move(f, Path.Combine(folder, Path.GetFileName(f).Substring(label.Length + 1)), true);
+            foreach (var f in In(was)) File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), true);
+            foreach (var f in Own(label).Where(f => f.EndsWith(".png"))) File.Copy(f, Path.Combine(folder, Path.GetFileName(f).Substring(label.Length + 1)), true);
+        }
+        // The report stands: the first ones go.
+        internal static void Copied(string label, string folder)
+        {
+            var mine = Own(label).Where(f => f.EndsWith(".png") && File.Exists(Path.Combine(folder, Path.GetFileName(f).Substring(label.Length + 1)))).ToList(); if (mine.Count == 0) return;
+            foreach (var f in mine) File.Delete(f);
             foreach (var f in TooMany(new DirectoryInfo(Lab.Export).EnumerateFiles(Pattern, SearchOption.AllDirectories).Select(f => (f.FullName, f.Length, f.LastWriteTimeUtc)), Most)) File.Delete(f);
         }
         internal static List<string> TooMany(IEnumerable<(string File, long Bytes, DateTime At)> all, long most)

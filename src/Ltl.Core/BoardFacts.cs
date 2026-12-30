@@ -47,6 +47,13 @@ namespace Ltl
             return (shared, builds.Select(b => differ.Select(i => own(b, i)).Where(v => v != null).ToList()).ToArray());
         }
 
+        // The picture a run drew: its size, and the upscaler with its mode. null: not known. Runs that differ in it are never averaged:
+        // 4K costs far more than 1440p, whatever the game was drawn at before. (Not from the game's log, which is long: of every run.)
+        internal static (string Size, string Upscaler) Picture(object run, string label)
+        {
+            if (run == null) return (null, null);
+            var f = Of(run, Json.Parse(U.Read(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "settings-check.json")))); return (f[UpscalerFact - 1], f[UpscalerFact]);
+        }
         // The files of a run, read.
         public static string[] OfRun(string label) => Of(SavedResult.ReadReport(label), CheckOf(label));
         static object CheckOf(string label) => Report.RunDir(label) is string dir ? Community.CheckOf(dir) : null;

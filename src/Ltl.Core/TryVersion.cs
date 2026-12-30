@@ -103,8 +103,8 @@ namespace Ltl
             while (true)
             {
                 var f = Path.Combine(inside, run + "-status.txt"); status = File.Exists(f) ? U.Read(f).Trim() : ""; bool late = DateTime.Now > DateTime.Parse(Json.S(state, "started"), U.Inv).AddMinutes(TestMinutes);
-                if (late && Open(state) != null && !Data.Over(status)) EndTest(state, () => Data.Over(File.Exists(f) ? U.Read(f).Trim() : ""));
-                if (Data.Over(status) || late || Open(state) == null) break;
+                if (late && Runs(state) && !Data.Over(status)) EndTest(state, () => Data.Over(File.Exists(f) ? U.Read(f).Trim() : ""));
+                if (Data.Over(status) || late || !Runs(state)) break;
                 if (DateTime.Now >= until || stopped(2000)) return new D { ["name"] = Json.S(state, "name"), ["going_on"] = status == "" ? "its test has not started yet" : status, ["self_checks"] = Json.S(state, "self_checks"), ["note"] = "Call try_version with only the name to go on waiting." };
             }
             stopped(3000);   // (its report is written right after)
@@ -170,9 +170,11 @@ namespace Ltl
         internal static Process Open(D state)
         {
             if (Json.N(state, "pid") is not double pid) return null;
-            try { var p = Process.GetProcessById((int)pid); return Math.Abs((p.StartTime.ToUniversalTime() - DateTime.Parse(Json.S(state, "pid_started"), U.Inv, System.Globalization.DateTimeStyles.RoundtripKind)).TotalSeconds) < 2 ? p : null; } catch { return null; }
+            Process p = null; try { p = Process.GetProcessById((int)pid); if (Math.Abs((p.StartTime.ToUniversalTime() - DateTime.Parse(Json.S(state, "pid_started"), U.Inv, System.Globalization.DateTimeStyles.RoundtripKind)).TotalSeconds) < 2) return p; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            p?.Dispose(); return null;
         }
-        static bool Going(string dir) { var f = Path.Combine(dir, "try.json"); if (!File.Exists(f)) return false; var s = Json.Parse(U.Read(f)) as D; return s != null && Json.S(s, "verdict") == null && Open(s) != null; }
+        static bool Going(string dir) { var f = Path.Combine(dir, "try.json"); if (!File.Exists(f)) return false; var s = Json.Parse(U.Read(f)) as D; return s != null && Json.S(s, "verdict") == null && Runs(s); }
+        internal static bool Runs(D state) { using var p = Open(state); return p != null; }
         // A test that takes too long is ended by the copy itself, which then takes its own files out of the build again.
         static void EndTest(D state, Func<bool> over)
         {
@@ -194,7 +196,7 @@ namespace Ltl
         static void Close(D state)
         {
             if (Open(state) is Process p) using (p) { try { if (!Linux) p.CloseMainWindow(); if (!p.WaitForExit(15000)) p.Kill(true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
-            if (Open(state) == null) TakeOut(Path.Combine(Json.S(state, "folder"), "Data", "Results", "Internal"));
+            if (!Runs(state)) TakeOut(Path.Combine(Json.S(state, "folder"), "Data", "Results", "Internal"));
             if (Json.S(state, "turn") is string turn) PcTurns.Change((l, now) => { l.Done(turn, now); return 0; });
         }
     }

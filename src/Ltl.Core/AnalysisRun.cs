@@ -28,7 +28,6 @@ namespace Ltl
         public AnalysisRun(string dir)
         {
             this.dir = dir; specs = new Dictionary<string, ChartSpec>();
-            foreach (var old in Directory.GetFiles(dir, "analysis-*.png")) { try { File.Delete(old); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
             run = new Dictionary<string, object>(); try { run = Json.Parse(U.Read(F("run.json"))) as Dictionary<string, object> ?? run; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             RouteResult.OneLow(run); fr = Json.At(run, "frames") as Dictionary<string, object>; result = Json.S(run, "result") ?? "";
             sys = SystemWords.Of(Json.S(run, "label")); pageFile = sys.PageFile;

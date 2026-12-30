@@ -32,12 +32,20 @@ namespace Ltl
         {
             var all = names.ToList(); var best = all.Where(n => (Linux ? forLinux : forWindows).IsMatch(n)).OrderByDescending(n => Score(n, vendor)).FirstOrDefault();
             // (a build for another system would only fail later, with a message that does not say why)
-            if (Linux && (best == null || Score(best, vendor) <= -200))
+            if (!Linux && best != null && Foreign(best)) throw new Exception($"this release has no build for Windows on this PC's kind of processor (it has {best})");
+            if (Linux && (best == null || Foreign(best)))
             {
                 var other = best ?? all.FirstOrDefault(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)); if (other != null) throw new Exception($"this release has no build for Linux (it has {other}). Use the link of the project's page instead of the release to compile its source code, if it can be compiled for Linux");
             }
             var shut = all.FirstOrDefault(n => closed.IsMatch(n)); if (best == null && shut != null) throw new Exception($"this release has its build as {shut}, and the Test Lab can only unpack {Opens}. Unpack it yourself, then add its folder");
             return best;
+        }
+        // Made for another system or another kind of processor, by its name. (one that names this one too, "windows-linux", is for both)
+        const string ForWindows = @"(?<!dar)win(dows|32|64|-|_|\.|\d)|\.exe$|msvc", ForLinux = "linux|appimage|ubuntu|steamos";
+        static bool Foreign(string n)
+        {
+            bool Says(string what) => Regex.IsMatch(n, what, RegexOptions.IgnoreCase);
+            return Says("aarch64|arm64") && !Says("x64|x86_64|amd64") || Says(@"macos|\bmac\b|darwin|android|" + (Linux ? ForWindows : ForLinux)) && !Says(Linux ? ForLinux : ForWindows);
         }
         static int Score(string n, string vendor)
         {
@@ -47,14 +55,13 @@ namespace Ltl
             if (Linux)
             {
                 if (Regex.IsMatch(n, @"linux|appimage|ubuntu|steamos")) s += 50;
-                if (Regex.IsMatch(n, @"(?<!dar)win(dows|32|64|-|_|\.|\d)|\.exe$|msvc|macos|\bmac\b|darwin|android|aarch64|arm64")) s -= 300;
+                if (Foreign(n)) s -= 300;
                 if (Regex.IsMatch(n, @"x64|x86_64|amd64")) s += 5;
                 if (n.EndsWith(".appimage")) s += 3;   // (it brings its own libraries: it starts on older systems too)
             }
             else
             {
-                if (Regex.IsMatch(n, @"linux|macos|\bmac\b|darwin|android")) s -= 50;
-                if (Regex.IsMatch(n, @"aarch64|arm64")) s -= 50;   // (for another kind of processor: it does not start on this PC)
+                if (Foreign(n)) s -= 300;
                 if (Regex.IsMatch(n, @"win|x64|x86_64")) s += 5;
             }
             foreach (var v in new[] { "nvidia", "amd", "intel" }) if (Regex.IsMatch(n, $@"(?<![a-z]){v}(?![a-z0-9])") || (v == "amd" && Regex.IsMatch(n, @"(?<![a-z])radeon(?![a-z])")) || (v == "intel" && Regex.IsMatch(n, @"(?<![a-z])arc(?![a-z0-9])"))) s += v == vendor ? 20 : -20;

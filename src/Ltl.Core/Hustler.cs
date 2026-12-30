@@ -112,7 +112,18 @@ namespace Ltl
             }
             return null;
         }
-        const string MakeWord = "pc-program";
+        const string MakeWord = "pc-program", Unnamed = "hustler.exe";
+        internal static string Ready(string bin, string library) => Directory.GetFiles(bin, "*.exe").Where(f => !Path.GetFileName(f).Equals(Unnamed, StringComparison.OrdinalIgnoreCase) && File.GetLastWriteTimeUtc(f) >= File.GetLastWriteTimeUtc(library) && string.Equals(Library(f), library, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        // Such a tool whose library is not beside it yet: the build's own launcher puts it there, and makes the program, when it is set
+        // up (Bloody). The launcher's file name then, the program nearest to the top; null: nothing of the kind.
+        public static string NotSetUp(string tree)
+        {
+            if (!Directory.Exists(tree ?? "")) return null;
+            var programs = LauncherCopy.FilesOf(tree).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Count(c => c is '\\' or '/')).ThenBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+            var tool = programs.FirstOrDefault(f => new FileInfo(f).Length < 64 << 20 && File.ReadAllBytes(f).AsSpan().IndexOf(Encoding.ASCII.GetBytes(MakeWord)) >= 0);
+            return tool == null || Named(File.ReadAllBytes(tool), Path.GetDirectoryName(tool)) != null || programs[0] == tool ? null : Path.GetFileName(programs[0]);
+        }
         internal static bool AnySystem;   // (for the self-checks, which run on Linux too)
 
         // The program's file name and its version's name, as the build's own start files give them to the tool.
@@ -120,7 +131,7 @@ namespace Ltl
         {
             foreach (var f in folders.Where(Directory.Exists).SelectMany(Directory.GetFiles).Where(f => Regex.IsMatch(f, @"\.(cmd|bat|ps1)$", RegexOptions.IgnoreCase)).OrderBy(f => f.Length).ThenBy(f => f, StringComparer.OrdinalIgnoreCase))
                 if (Regex.Match(U.Read(f), "\\b" + MakeWord + @"\s+""[^""\r\n]*""\s+""(?:[^""\r\n]*[\\/])?([\w.-]+\.exe)""(?:[ \t]+""([\w .-]*)"")?") is { Success: true } m) return (m.Groups[1].Value, m.Groups[2].Value);
-            return ("hustler.exe", "");
+            return (Unnamed, "");
         }
 
         // Where the program goes. Never over the tool itself, which can't be written while it runs (Golden Hour: its own launcher, not a
@@ -134,6 +145,8 @@ namespace Ltl
             var game = Path.Combine(Lab.GameDir ?? "", "game_scarlett_master.exe"); if (!Lab.GameOk(Lab.GameDir)) return (null, Engine.Victory.Missing);
             // (a build known by its program's folder has its start files one folder up)
             var bin = Path.GetDirectoryName(maker.Library); var (file, version) = Asked(Paths.Bare(tree).Equals(Paths.Bare(bin), StringComparison.OrdinalIgnoreCase) ? new[] { bin, Path.GetDirectoryName(bin) } : LauncherCopy.FilesOf(tree).Select(Path.GetDirectoryName).Distinct());
+            // (made already by the build's own launcher, under a name no start file tells: Bloody. Older than the library: made anew)
+            if (file == Unnamed && Ready(bin, maker.Library) is string ready) return (ready, null);
             var exe = ProgramAt(bin, file, maker.Tool);
             var said = U.Run(maker.Tool, $"{MakeWord} \"{game}\" \"{exe}\"" + (version != "" ? $" \"{version}\"" : ""), Path.GetDirectoryName(maker.Tool), 180000, out var code) ?? "";
             U.Write(Lab.R("hustler-program.log"), said);

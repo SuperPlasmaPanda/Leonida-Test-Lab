@@ -44,6 +44,12 @@ if not exist "%TESTEXE%" (
 if exist "%REPO%tests" (
     xcopy /e /i /q /y "%REPO%tests" "%TESTDIR%\tests" >nul || (echo FAILED: could not copy the tests folder to "%TESTDIR%\tests". & exit /b 1)
 )
+if exist "%REPO%app" (
+    xcopy /e /i /q /y "%REPO%app" "%TESTDIR%\Data\App" >nul || (echo FAILED: could not copy the app folder to "%TESTDIR%\Data\App". & exit /b 1)
+)
+if exist "%REPO%tools\ltl-route-bench\routes" (
+    xcopy /e /i /q /y "%REPO%tools\ltl-route-bench\routes" "%TESTDIR%\Data\App\RouteBench" >nul || (echo FAILED: could not copy routes to "%TESTDIR%\Data\App\RouteBench". & exit /b 1)
+)
 rem The window capture tool, as a release has it in Data\App\Capture (the self-test's "capture tool:" line).
 "%PS%" -NoProfile -ExecutionPolicy Bypass -File "%CAPSTAGE%" -Into "%TESTDIR%\Data\App" || (echo FAILED: building or copying the capture tool ^(tools\ltl-capture\stage.ps1^) failed, see above. & exit /b 1)
 if not exist "%TESTDIR%\Data\App\Capture\capture-window.exe" (

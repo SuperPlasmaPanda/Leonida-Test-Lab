@@ -217,6 +217,10 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
                 Same(string.Join("|", U.Pretty("zq-0.8.1 (native, path tracing)")), "Zq|0.8.1 · native, path tracing");
+                // (dates a day apart and numbers together: 3 is newer than 2, 2 than 1, and 1, which came out last, than 3)
+                var day = new DateTime(2026, 12, 1); var outAt = new Dictionary<string, DateTime?> { ["zq-0.1"] = day.AddHours(40), ["zq-0.2"] = day.AddHours(20), ["zq-0.3"] = day, ["zq-0.0"] = day.AddDays(-9) };
+                var gone = BuildVersion.Past(outAt.Keys, b => outAt[b]); Must(gone.SetEquals(new[] { "zq-0.0" }), "hidden as older: " + string.Join(", ", gone));
+                Must(BuildVersion.Past(new[] { "zq-0.1", "zq-0.2", "zz-0.1" }, null).SetEquals(new[] { "zq-0.1" }), "the older version stays");
                 Must(BuildVersion.Newer("zq-0.8.2 (path tracing)", "zq-0.8.1 (path tracing)", null) && !BuildVersion.Newer("zq-0.8.2", "zq-0.8.1 (path tracing)", null) && !BuildVersion.Newer("zq-0.8.2 (path tracing)", "zq-0.8.1", null), "one hides the other as older");
                 string on = "Native PT: first live dispatch succeeded lane=Sun owner=PathTracing(2)", loading = "Native PT suspended: loading";
                 bool? said(params string[] log) => SettingsCheck.Run(full, log).Items.FirstOrDefault(i => i.Name == "Path tracing")?.Ok;

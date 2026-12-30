@@ -55,7 +55,7 @@ namespace Ltl
             if (Has("ext_idle_notifier_v1") && Bind("wl_seat", 5, null) != 0)
             {
                 // (a notice after a quarter of a second without input, and one when it begins again)
-                bool all = offered["ext_idle_notifier_v1"].version >= 2; uint notifier = Bind("ext_idle_notifier_v1", 2, null), idle; lock (w.Lock) { idle = w.New((op, r) => idleSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, all ? 2 : 1, idle, 250u, bound["wl_seat"]); }
+                bool all = VersionOf("ext_idle_notifier_v1") >= 2; uint notifier = Bind("ext_idle_notifier_v1", 2, null), idle; lock (w.Lock) { idle = w.New((op, r) => idleSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, all ? 2 : 1, idle, 250u, bound["wl_seat"]); }
                 // (the other kind of notice, which a program that keeps the screen on holds back: idle by one and not by the other means that there is one)
                 if (all) lock (w.Lock) { idle = w.New((op, r) => quietSince = op == 0 ? Environment.TickCount64 - 250 : -1); w.Send(notifier, 1, idle, 250u, bound["wl_seat"]); }
             }
@@ -82,7 +82,8 @@ namespace Ltl
         public List<Screen> Screens() { w.Sync(); lock (w.Lock) return screens.Values.ToList(); }
         public void Power(Screen s, bool on) { if (s.Switch != 0) w.Send(s.Switch, 0, on ? 1u : 0u); }
         public Screen ScreenOf(Window x) { lock (w.Lock) return screens.GetValueOrDefault(x.Screen); }
-        bool Has(string what) => offered.ContainsKey(what);
+        bool Has(string what) => VersionOf(what) > 0;
+        uint VersionOf(string what) { lock (w.Lock) return offered.TryGetValue(what, out var o) ? o.version : 0; }
         // An offered thing, taken in the newest version both know; 0: this desktop does not have it.
         uint Bind(string what, uint newest, Action<int, WireReader> events)
         {
@@ -136,10 +137,11 @@ namespace Ltl
         }
 
         // A window goes to another screen, into the workspace shown there (as COSMIC's own shortcut does). The workspaces are asked for only here.
+        // (the desktop tells its workspaces once, and then what changes: kept as long as the connection)
+        readonly List<(HashSet<uint> on, HashSet<uint> spaces)> groups = new(); readonly HashSet<uint> shown = new();
         public bool MoveTo(Window x, string screen)
         {
-            if (!offered.TryGetValue("zcosmic_toplevel_manager_v1", out var m) || m.version < 4) return false; var manager = Bind("zcosmic_toplevel_manager_v1", 4, null); if (manager == 0) return false;
-            var groups = new List<(HashSet<uint> on, HashSet<uint> spaces)>(); var shown = new HashSet<uint>();
+            if (VersionOf("zcosmic_toplevel_manager_v1") < 4) return false; var manager = Bind("zcosmic_toplevel_manager_v1", 4, null); if (manager == 0) return false;
             var list = Bind("ext_workspace_manager_v1", 1, (op, r) =>
             {
                 if (op == 0) { var g = (on: new HashSet<uint>(), spaces: new HashSet<uint>()); groups.Add(g); w.Listen(r.U(), (o, e) => { if (o == 1) g.on.Add(e.U()); else if (o == 2) g.on.Remove(e.U()); else if (o == 3) g.spaces.Add(e.U()); else if (o == 4) g.spaces.Remove(e.U()); }); }
@@ -217,7 +219,7 @@ namespace Ltl
         public uint? LastInput() { if (!Has("ext_idle_notifier_v1")) return null; lock (w.Lock) return unchecked((uint)(idleSince < 0 ? Environment.TickCount64 : idleSince)); }
 
         // Whether LastInput goes by input alone, also while a program keeps the screen on.
-        public bool TellsTouch => offered.TryGetValue("ext_idle_notifier_v1", out var o) && o.version >= 2 && Has("wl_seat");
+        public bool TellsTouch => VersionOf("ext_idle_notifier_v1") >= 2 && Has("wl_seat");
         // Nobody uses the PC, but a program keeps the screen on.
         public bool KeptOn() { w.Sync(); lock (w.Lock) return TellsTouch && idleSince >= 0 && Environment.TickCount64 - idleSince > 2000 && quietSince < 0; }
 
@@ -228,7 +230,9 @@ namespace Ltl
             why = null; uint sources = Need("ext_foreign_toplevel_image_capture_source_manager_v1", 1, "a picture of the game's window"), copies = Need("ext_image_copy_capture_manager_v1", 1, "a picture of the game's window"), shm = Need("wl_shm", 1, "a picture of the game's window");
             int width = 0, height = 0; var formats = new List<uint>(); bool told = false, ready = false; string failed = null; uint source, session, pool, buffer, frame;
             Action<int, WireReader> about = (op, r) => { if (op == 0) { width = r.I(); height = r.I(); } else if (op == 1) formats.Add(r.U()); else if (op == 4) told = true; else if (op == 5) failed = "its window closed"; };
-            lock (w.Lock) { if (x.Closed) { why = "its window closed"; return null; } source = w.New(); w.Send(sources, 0, source, x.Listed); session = w.New(about); w.Send(copies, 0, session, source, 0u); } w.Wait(() => told || failed != null, 3000, "the desktop gave no picture of the game's window");
+            lock (w.Lock) { if (x.Closed) { why = "its window closed"; return null; } source = w.New(); w.Send(sources, 0, source, x.Listed); session = w.New(about); w.Send(copies, 0, session, source, 0u); }
+            void Done() { w.Send(session, 1); w.Send(source, 0); w.Forget(source); w.Forget(session); }
+            try { w.Wait(() => told || failed != null, 3000, "the desktop gave no picture of the game's window"); } catch (TimeoutException) { Done(); throw; }
             // (as they lie in memory: blue first for the numbers 0 and 1, red first for AB24 and XB24)
             uint format = formats.Where(f => f <= 1 || f == 0x34324241 || f == 0x34324258).DefaultIfEmpty(uint.MaxValue).First();
             if (failed == null && (width <= 0 || height <= 0 || format == uint.MaxValue)) failed = $"its picture has a form not known here ({width}x{height}, {string.Join(" ", formats.Select(f => f.ToString("x")))})";
@@ -246,14 +250,15 @@ namespace Ltl
                     if (failed == null) { var bytes = new byte[width * height * 4]; RandomAccess.Read(memory, bytes, 0); picture = new SKBitmap(new SKImageInfo(width, height, format <= 1 ? SKColorType.Bgra8888 : SKColorType.Rgba8888, SKAlphaType.Opaque)); Marshal.Copy(bytes, 0, picture.GetPixels(), bytes.Length); }
                     w.Send(frame, 0); w.Forget(frame); w.Send(buffer, 0); w.Send(pool, 1); w.Forget(buffer); w.Forget(pool);
                 }
-            w.Send(session, 1); w.Send(source, 0); w.Forget(source); w.Forget(session); why = failed; return picture;
+            Done(); why = failed; return picture;
         }
 
         // The graphics card that draws the desktop, as the device number of its /dev/dri file; 0: not told.
         public ulong Card()
         {
-            var dmabuf = offered.TryGetValue("zwp_linux_dmabuf_v1", out var o) && o.version >= 4 ? Bind("zwp_linux_dmabuf_v1", 4, null) : 0; if (dmabuf == 0) return 0;
-            ulong card = 0; bool done = false; uint id; lock (w.Lock) { id = w.New((op, r) => { if (op == 0) done = true; else if (op == 2) card = BitConverter.ToUInt64(r.Bytes()); }); w.Send(dmabuf, 2, id); } w.Wait(() => done, 3000, "the desktop did not name its graphics card"); w.Send(id, 0); w.Forget(id); return card;
+            var dmabuf = VersionOf("zwp_linux_dmabuf_v1") >= 4 ? Bind("zwp_linux_dmabuf_v1", 4, null) : 0; if (dmabuf == 0) return 0;
+            ulong card = 0; bool done = false; uint id; lock (w.Lock) { id = w.New((op, r) => { if (op == 0) done = true; else if (op == 2) card = BitConverter.ToUInt64(r.Bytes()); }); w.Send(dmabuf, 2, id); }
+            try { w.Wait(() => done, 3000, "the desktop did not name its graphics card"); return card; } finally { if (w.Broken == null) w.Send(id, 0); w.Forget(id); }
         }
     }
 }

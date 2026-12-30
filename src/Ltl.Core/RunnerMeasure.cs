@@ -61,7 +61,7 @@ namespace Ltl
             // a game adopted from its launcher gets its handle here)
             public bool StartedAnew(bool follow)
             {
-                var next = Ltl.StartedAnew.Of(exe, pid, started.AddSeconds(-2)); if (next == null || !Os.OwnGames.Is(next.Id)) return false;
+                using var next = Ltl.StartedAnew.Of(exe, pid, started.AddSeconds(-2)); if (next == null || !Os.OwnGames.Is(next.Id)) return false;
                 if (follow) { pid = next.Id; Os.OwnGames.Add(pid); if (overlay) LabScreen.Now.BenchOverlayOn(pid, label); } return true;
             }
             public void Kill() => U.KillGame();
@@ -87,7 +87,7 @@ namespace Ltl
             {
                 try
                 {
-                    var p = Process.GetProcessById(pid); double game = p.PrivateMemorySize64 / 1048576.0, inRam = p.WorkingSet64 / 1048576.0;
+                    using var p = Process.GetProcessById(pid); double game = p.PrivateMemorySize64 / 1048576.0, inRam = p.WorkingSet64 / 1048576.0;
                     return Os.Pc.Memory(out var used, out var limit, out var free) ? new MemoryReading { GameMb = game, GameInRamMb = inRam, UsedMb = used, LimitMb = limit, FreeMb = free, Stall = Os.Pc.MemoryStall() } : null;
                 }
                 catch { return null; }
@@ -99,8 +99,8 @@ namespace Ltl
                 if (adopted) return null;
                 try
                 {
-                    int drawing = Os.Processes.Drawing(pid); if (drawing != pid) { var d = Process.GetProcessById(drawing); Adopt(drawing); return d.ProcessName; }
-                    foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n))
+                    int drawing = Os.Processes.Drawing(pid); if (drawing != pid) { using var d = Process.GetProcessById(drawing); Adopt(drawing); NameOf(d); return d.ProcessName; }
+                    foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n)) using (p)
                     {
                         // (only a game of the runner's own: one started by the build's program, in the runner's job; never the person's)
                         if (p.Id == pid || p.StartTime < started.AddSeconds(-2) || !U.GameProc(p) || !Os.OwnGames.Is(p.Id) || Os.Windows.Largest((uint)p.Id) == IntPtr.Zero) continue;
@@ -109,6 +109,13 @@ namespace Ltl
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 return null;
+            }
+
+            // A build's starter that opens another program of the same name in its folder (tequila.exe, native\tequila.exe): the run is that program's, and is named and compared as one.
+            void NameOf(Process game)
+            {
+                try { var f = Os.Processes.ProgramOf(game); if (Path.GetFileName(f).Equals(Path.GetFileName(facts.Exe), StringComparison.OrdinalIgnoreCase) && BuildSettings.Inside(Path.GetDirectoryName(f), facts.Tree)) facts.Exe = f; }
+                catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
 
             void Adopt(int id) { pid = id; adopted = true; Os.OwnGames.Add(pid); if (overlay) LabScreen.Now.BenchOverlayOn(pid, label); }
@@ -179,7 +186,7 @@ namespace Ltl
             {
                 facts.ScreenHz = Os.Windows.PrimaryHz(); Volatile.Write(ref flies, flight); Volatile.Write(ref timed, true);   // (a flight is recorded from long before it flies: WaitsAgain)
                 // (the timed window, for checks against the game's log and memory.csv: ab_summary)
-                try { U.Write(In("timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nseconds={seconds}\r\nfrom_s={from}\r\n{(Os.Windows.Locked() ? "pc_locked=1\r\n" : "")}"); } catch (Exception ex) { Err($"{label}: could not save timed.txt: {ex.Message}"); }
+                try { U.Write(In("timed.txt"), $"start_utc={DateTime.UtcNow:o}\r\nstart_qpc={Stopwatch.GetTimestamp()}\r\nseconds={seconds}\r\nfrom_s={from}\r\n{(Os.Windows.Locked() ? "pc_locked=1\r\n" : "")}"); } catch (Exception ex) { Err($"{label}: could not save timed.txt: {ex.Message}"); }
                 if (flight && facts.Locked) try { parts = PartPictures.Start(pid, label, session.RouteFile, () => Over || Volatile.Read(ref closed), Event); } catch (Exception e) { Diagnostics.Log("part pictures", e, label); }
                 cpu0 = CpuTimes(); if (!readings) { Event($"{label}: without the readings of the PC and the card (READINGS=0)"); return; }
                 HeldSettings.Watch(pid, label, seconds, () => Over, Event);   // (the settings the game itself holds, at the start and at the end)

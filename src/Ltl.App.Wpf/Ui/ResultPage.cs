@@ -39,7 +39,7 @@ namespace Ltl
             foot.Add(next != null ? Big($"Test {U.Pretty(next.Name)[0]} next", "\uE768", () => StartFirstTest(next)) : Big("Test another build", "\uE768", OpenPick));
             if (FindBuild(build) is KnownBuild same) foot.Add(Side("Test it again", () => StartFirstTest(same), "\uE72C"));
             if (FindBuild(build) != null) foot.Add(Side("Play " + p[0], () => PlayBuild(build), "\uE7FC"));
-            if ((sharedSays ?? sharedItself ?? (Community.VersionIn(build) == "" ? "Can't be shared: the build's name has no version. Add the build again with its version in the name, such as 1.2.0." : null)) is not string shared) foot.Add(Side("Share my result", () => ShareResult(row.Label), "\uE774")); else { var said = Tx(shared, 13, Txt2C); said.Margin = new Thickness(6, 0, 0, 0); said.MaxWidth = 380; said.TextWrapping = TextWrapping.Wrap; foot.Add(said); }
+            if ((sharedSays ?? sharedItself ?? (Community.VersionIn(build) == "" ? "Can't be shared: the build's name has no version. Right-click the build, pick Rename and add it, such as 1.2.0." : null)) is not string shared) foot.Add(Side("Share my result", () => ShareResult(row.Label), "\uE774")); else { var said = Tx(shared, 13, Txt2C); said.Margin = new Thickness(6, 0, 0, 0); said.MaxWidth = 380; said.TextWrapping = TextWrapping.Wrap; foot.Add(said); }
             // From top to bottom: how it did, what next, over time, and beside others with the facts. A run without pictures or facts leaves its room to the others.
             const double apart = 32; var beside = OthersPart(build, p, row); var pictures = glance == null ? null : RunPictures(glance.Pictures); bool facts = glance?.Facts.Count > 0;
             var page = Stack(Columns(40, (left, new GridLength(320)), (pictures ?? beside, Rest)), Foot(Link("All numbers", () => { Follow(null, null); SafeRefresh(); }), foot.ToArray()));
@@ -69,6 +69,7 @@ namespace Ltl
                 var img = new Image { Source = p.Source, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand };
                 AutomationProperties.SetName(img, "A picture of this test"); img.SizeChanged += (s, e) => img.Clip = Paint.Rounded(img.ActualWidth, img.ActualHeight, 8); img.MouseLeftButtonUp += (s, e) => ShowPicture(p.File, "A picture of this test"); return img;
             }
+            if (shown.Count == 2) return Columns(8, (One(shown[0]), Rest), (One(shown[1]), Rest));
             if (shown.Count < 3) { var one = One(shown[0]); one.MaxWidth = 560; return one; }
             // (the two small ones and the space between them are together as high as the large one)
             const double gap = 8; var side = Stack(One(shown[1]), Gap(One(shown[2]), gap)); double shape = shown[0].Source.PixelWidth / (double)shown[0].Source.PixelHeight;

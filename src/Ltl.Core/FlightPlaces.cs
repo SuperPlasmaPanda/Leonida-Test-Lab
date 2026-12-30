@@ -17,6 +17,7 @@ namespace Ltl
         static readonly string[] Averaged = { "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "fps_slowest_1pct", "frametime_median_ms", "frametime_p95_ms", "frametime_p99_ms",
             "cpu_busy_ms_median", "cpu_wait_ms_median", "gpu_busy_ms_median", "gpu_wait_ms_median", "gpu_latency_ms_median" };
         static readonly string[] Kept = new[] { "frames", "seconds", "stutters", "hitches", "frametime_max_ms", "limited_by" }.Concat(Averaged).ToArray();
+        const double Hair = 1e-7;   // (seconds: the times are kept to a ten-thousandth of a ms)
         // null: one place only (the whole flight's numbers are its own), or the frames are not the flight's.
         public static List<object> Of(PmTable frames, IList<string> routeLog, double qpcPerSecond)
         {
@@ -30,7 +31,8 @@ namespace Ltl
             var o = new List<object>(); double from = 0;
             for (int z = 0; z < zones.Count; z++)
             {
-                double to = from + (zones[z].Item2 - zones[z].Item1) / qpcPerSecond; var own = frames.Part(i => at[i] >= from && (at[i] < to || z == zones.Count - 1)); var s = Frames.Stats(own);
+                double to = from + (zones[z].Item2 - zones[z].Item1) / qpcPerSecond; var own = frames.Part(i => (at[i] > from + Hair || z == 0) && (at[i] <= to + Hair || z == zones.Count - 1));   // (a frame at the very end of a part is that part's, as in FlightTrim.Cut)
+                 var s = Frames.Stats(own);
                 if (s != null) { var p = new Dictionary<string, object> { ["name"] = names[z] }; foreach (var k in Kept) if (s.TryGetValue(k, out var v)) p[k] = v; o.Add(p); }
                 // (too few frames for numbers, a freeze of nearly the whole part: it stays in the list without any, so the run has no fps and is not counted)
                 else o.Add(new Dictionary<string, object> { ["name"] = names[z], ["frames"] = Enumerable.Range(0, own.Count).Count(i => own.N(i, "MsBetweenPresents") > 0) });

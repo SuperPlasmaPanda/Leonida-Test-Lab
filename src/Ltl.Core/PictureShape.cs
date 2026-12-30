@@ -74,7 +74,7 @@ namespace Ltl
             // (the build's own Resolution stays unset: a size it lists fights the add-on for the game's settings field)
             foreach (var key in set.Keys.Where(x => x.StartsWith(eng.Env) && Regex.IsMatch(x, SettingName.Resolution)).ToList()) set.Remove(key);
             if (size == null) return "Picture shape: " + shape + " (no size known: the add-on uses the monitor's own)";
-            var m = Regex.Match(size, @"^(\d+)x(\d+)$");
+            var m = Regex.Match(size, @"^(\d+)\s*[x×]\s*(\d+)$");
             options = new Dictionary<string, string> { ["auto_res"] = "false", ["res_x"] = m.Groups[1].Value, ["res_y"] = m.Groups[2].Value };
             return "Picture shape: " + shape + " at " + size + " (" + sw + "=1, " + UwIni(exe) + ")";
         }

@@ -14,7 +14,7 @@ namespace Ltl
             {
                 if (!File.Exists(file)) return false;
                 if (WinTrust.Verify(file) != 0) return false;
-                var cert = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
+                using var cert = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
                 return cert.Subject.IndexOf("O=" + signer, StringComparison.OrdinalIgnoreCase) >= 0 || cert.Subject.IndexOf("CN=" + signer, StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch { return false; }
@@ -48,7 +48,7 @@ namespace Ltl
             var fi = new FileInfo { pcwszFilePath = file };
             var p = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(fi));
             try { System.Runtime.InteropServices.Marshal.StructureToPtr(fi, p, false); return WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, new Data { pFile = p }); }
-            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(p); }
+            finally { System.Runtime.InteropServices.Marshal.DestroyStructure(p, typeof(FileInfo)); System.Runtime.InteropServices.Marshal.FreeHGlobal(p); }
         }
     }
 }

@@ -187,19 +187,24 @@ namespace Ltl
             catch (Exception e) { Diagnostics.Log("bug report", e); return null; }
         }
         // Triggers. Each is a no-op while reports are off.
-        public static void FromCheck(SettingsCheck.Result c, string build, string exe)
+        // play: the Lab changes NVIDIA's driver for a test, never for Play, so there a heap that isn't set is no fault to report: the Play page
+        // says so beforehand, with where to set it.
+        public static void FromCheck(SettingsCheck.Result c, string build, string exe, bool play = false)
         {
             if (!On || c == null || c.Ok != false) return;
-            foreach (var i in c.Items.Where(x => x.Ok == false))
+            foreach (var i in c.Items.Where(x => x.Ok == false && !(play && x.Name == "NVIDIA profile")))
                 Queue(Make("settings", i.Name, build, exe, string.Join(", ", i.Asked), i.Said, i.Proof));
         }
         // Is a crash record worth a report? Not when the game ended with a normal exit code (0, 1 or -1, as for Play):
-        // a person closing the game's window ends it so, and so does a build that quits on its own, with no crash.
+        // a person closing the game's window ends it so, and so does a build that quits on its own, with no crash. Nor when the
+        // build called off its own start (the person didn't give it a file it asked for, say) or lacks its own DirectX file.
         public static bool Worth(string[] lines)
         {
             var m = lines.Select(l => Regex.Match(l, @"^exit code: 0x[0-9a-f]{8} \((-?\d+)\)")).FirstOrDefault(x => x.Success);
-            return m == null || !PlayRecord.NormalEnd(int.Parse(m.Groups[1].Value));
+            return m == null || !PlayRecord.NormalEnd(int.Parse(m.Groups[1].Value)) && !NoFault(lines);
         }
+        // Known for what it is, and no fault of the build's or the Lab's.
+        static bool NoFault(string[] lines) => CrashCause(lines) is var c && (c.StartsWith(Crash.CalledOff) || c.StartsWith(Crash.NoDirectX));
         // A crash record's likely cause; a record with none (or a blank one, from before 2.0.9) says it is not known.
         public static string CrashCause(string[] lines) { var c = lines.FirstOrDefault(l => l.StartsWith("likely cause: "))?.Substring(14); return string.IsNullOrWhiteSpace(c) ? Crash.NoSign : c.Trim(); }
         // The lines of a crash record that say most, first: how the game ended, and what the system or the game itself wrote about it.
@@ -268,7 +273,7 @@ namespace Ltl
         {
             if (!On) return; var why = NoResult(x); if (why == null) return;
             // (the game or the card crashed: that is the report, by FromCrash, and the missing result only what came of it)
-            var crash = Lab.R(x.Label + "-crash.txt"); if (File.Exists(crash) && Worth(U.Lines(crash))) return;
+            var crash = Lab.R(x.Label + "-crash.txt"); if (File.Exists(crash) && U.Lines(crash) is var record && (Worth(record) || NoFault(record))) return;
             // (what the Lab wrote about this test: each try and why it was run again)
             var said = U.Tail(Lab.R("runner-events.txt"), 200).Where(l => l.Contains(x.Label + ":")).Reverse().Take(5).Reverse();
             Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
@@ -473,7 +478,9 @@ namespace Ltl
             {
                 if (!On && !Directory.Exists(Sent)) return;   // (reports are off and none was ever sent: nothing to look up)
                 if (File.Exists(IssuesFile) && (DateTime.Now - File.GetLastWriteTime(IssuesFile)).TotalHours < 6) return;
-                var json = Net.Get($"https://api.github.com/repos/{Repo}/issues?labels=auto-report&state=all&per_page=100");
+                // (100 a page: this PC's own can be on a later one)
+                var pages = new List<string>(); for (int page = 1; page <= 10; page++) { var one = Net.Get($"https://api.github.com/repos/{Repo}/issues?labels=auto-report&state=all&per_page=100&page={page}").Trim(); if (Parse(one).Count == 0) break; pages.Add(one.Substring(1, one.Length - 2)); }
+                var json = "[" + string.Join(",", pages) + "]";
                 Parse(json); U.Write(IssuesFile, json);
             }
             catch { try { if (File.Exists(IssuesFile)) File.SetLastWriteTime(IssuesFile, DateTime.Now.AddHours(-5)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (offline: try again in an hour)

@@ -68,7 +68,7 @@ namespace Ltl
                 if (piped) { o.DisposeLocalCopyOfClientHandle(); e.DisposeLocalCopyOfClientHandle(); Lines(o, line); Lines(e, line); o = e = null; }
                 return p;
             }
-            finally { o?.Dispose(); e?.Dispose(); if (nul != IntPtr.Zero) CloseHandle(nul); if (env != IntPtr.Zero) Marshal.FreeHGlobal(env); }
+            finally { o?.Dispose(); e?.Dispose(); if (ValidHandle(nul)) CloseHandle(nul); if (env != IntPtr.Zero) Marshal.FreeHGlobal(env); }
         }
         static void Lines(System.IO.Stream from, Action<string> line)
         {
@@ -77,10 +77,13 @@ namespace Ltl
                 try { using (var r = new System.IO.StreamReader(from, new UTF8Encoding(false))) for (string l; (l = r.ReadLine()) != null;) line(l); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }) { IsBackground = true, Name = "game output" }.Start();
         }
+        static bool ValidHandle(IntPtr h) => h != IntPtr.Zero && h != new IntPtr(-1);
         static IntPtr Open(string path, bool write)
         {
             var sa = new SECURITY_ATTRIBUTES(); sa.nLength = Marshal.SizeOf(sa); sa.bInheritHandle = true;
-            return CreateFileW(path, write ? 0x40000000u : 0x80000000u, 3, ref sa, write ? 2u : 3u, 0x80, IntPtr.Zero);
+            var h = CreateFileW(path, write ? 0x40000000u : 0x80000000u, 3, ref sa, write ? 2u : 3u, 0x80, IntPtr.Zero);
+            if (!ValidHandle(h)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return h;
         }
         // "exe args" started in dir, stdout/stderr into files, no window of its own: its process id.
         // env: a full environment block (EnvBlock), or null for this program's own.
@@ -160,7 +163,7 @@ namespace Ltl
                 try { if (own) OwnGames.Add(pi.dwProcessId); return child; }
                 catch { child.Dispose(); throw; }
             }
-            finally { if (pipe == null) CloseHandle(o); else if (!begun) { pipe.Dispose(); to.Dispose(); } CloseHandle(e); CloseHandle(i); if (envPtr != IntPtr.Zero) Marshal.FreeHGlobal(envPtr); }
+            finally { if (pipe == null && ValidHandle(o)) CloseHandle(o); else if (pipe != null && !begun) { pipe.Dispose(); to.Dispose(); } if (ValidHandle(e)) CloseHandle(e); if (ValidHandle(i)) CloseHandle(i); if (envPtr != IntPtr.Zero) Marshal.FreeHGlobal(envPtr); }
         }
         public static bool Alive(int pid)
         {
@@ -450,13 +453,18 @@ namespace Ltl
             try
             {
                 var fi = new WINTRUST_FILE_INFO { cbStruct = Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)), pcwszFilePath = file };
-                var pFi = Marshal.AllocHGlobal(Marshal.SizeOf(fi)); Marshal.StructureToPtr(fi, pFi, false);
-                var d = new WINTRUST_DATA { cbStruct = Marshal.SizeOf(typeof(WINTRUST_DATA)), dwUIChoice = 2, dwUnionChoice = 1, pFile = pFi };
-                var g = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
-                int r = WinVerifyTrust(IntPtr.Zero, ref g, ref d);
-                Marshal.FreeHGlobal(pFi);
+                var pFi = Marshal.AllocHGlobal(Marshal.SizeOf(fi));
+                int r;
+                try
+                {
+                    Marshal.StructureToPtr(fi, pFi, false);
+                    var d = new WINTRUST_DATA { cbStruct = Marshal.SizeOf(typeof(WINTRUST_DATA)), dwUIChoice = 2, dwUnionChoice = 1, pFile = pFi };
+                    var g = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+                    r = WinVerifyTrust(IntPtr.Zero, ref g, ref d);
+                }
+                finally { Marshal.DestroyStructure<WINTRUST_FILE_INFO>(pFi); Marshal.FreeHGlobal(pFi); }
                 if (r != 0) return false;
-                var c = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
+                using var c = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
                 // (the organisation itself, "O=Intel Corporation": not any signer whose name has "Intel" in it)
                 return System.Text.RegularExpressions.Regex.IsMatch(c.Subject, @"(^|,\s*)O=""?" + System.Text.RegularExpressions.Regex.Escape(maker) + @" Corporation""?\s*(,|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             }

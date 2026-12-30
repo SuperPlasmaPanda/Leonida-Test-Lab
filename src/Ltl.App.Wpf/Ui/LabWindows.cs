@@ -173,7 +173,7 @@ namespace Ltl
             var filled = new Dictionary<string, EvRun>();
             Action<EvRun, Dictionary<string, string>> FillWith = (r, fp) =>
             {
-                if (r.Name != null) return; var k = r.Label + "|" + r.Start;
+                if (r.Name != null) return; var k = r.Label + "|" + r.Day + "|" + r.Start;
                 lock (filled) if (r.End != null && filled.TryGetValue(k, out var o)) { r.Name = o.Name; r.Ver = o.Ver; r.Named = o.Named; r.Dir = o.Dir; r.Fps = o.Fps; r.Low = o.Low; return; }
                 Fill(r, fp); if (r.End != null) lock (filled) filled[k] = r;
             };
@@ -243,12 +243,12 @@ namespace Ltl
             search.TextChanged += (s, e) => { hint.Visibility = search.Text == "" ? Visibility.Visible : Visibility.Collapsed; shown = 120; render(); };
             buildBox.SelectionChanged += (s, e) => { if (read && !swapping) render(); };   // (not while the list itself is swapped: render() follows)
             raw.Checked += (s, e) => render(); raw.Unchecked += (s, e) => render();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; timer.Tick += (s, e) => StandstillWatch.While("the events' list", reload); w.Closed += (s, e) => timer.Stop();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; timer.Tick += (s, e) => StandstillWatch.While("the events' list", reload); w.Closed += (s, e) => { timer.Stop(); if (ReferenceEquals(eventsWin, w)) eventsWin = null; };
             reload(); timer.Start(); w.Show();
         }
         UIElement EventCard(EvRun r, HashSet<string> openLabels, Action render)
         {
-            bool isOpen = openLabels.Contains(r.Label + r.Start);
+            bool isOpen = openLabels.Contains(r.Label + r.Day + r.Start);
             var g = new Grid(); foreach (var cw in new[] { 116.0, -1, -2, 120, 28 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = cw == -1 ? new GridLength(1, GridUnitType.Star) : cw == -2 ? GridLength.Auto : new GridLength(cw) });
             g.RowDefinitions.Add(new RowDefinition()); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             g.Children.Add(Pill(r.Status, r.Color, r.Icon, r.Status == "Running"));
@@ -272,7 +272,7 @@ namespace Ltl
             var span = Num(r.Start.Substring(0, 5) + (r.End != null ? " – " + r.End.Substring(0, 5) : ""), 12.5, Txt2C); span.ToolTip = r.Start + (r.End != null ? " to " + r.End : ""); when.Children.Add(span); if (r.Total != null) when.Children.Add(Num(r.Total + " in all", 11.5, Txt3C));
             Grid.SetColumn(when, 3); g.Children.Add(when);
             var chev = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = isOpen ? "Hide its lines" : "Show its steps and lines", Child = new TextBlock { Text = isOpen ? "\uE70E" : "\uE70D", FontFamily = Mdl2, FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-            chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!openLabels.Remove(r.Label + r.Start)) openLabels.Add(r.Label + r.Start); render(); };
+            chev.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!openLabels.Remove(r.Label + r.Day + r.Start)) openLabels.Add(r.Label + r.Day + r.Start); render(); };
             Grid.SetColumn(chev, 4); g.Children.Add(chev);
             var below = new StackPanel { Margin = new Thickness(120, 0, 0, 0) }; Grid.SetRow(below, 1); Grid.SetColumnSpan(below, 5); g.Children.Add(below);
             if (r.Reason != null) { var rs = Tx(r.Reason, 12.5, r.Color); rs.TextWrapping = TextWrapping.Wrap; rs.TextTrimming = TextTrimming.None; rs.Margin = new Thickness(0, 8, 0, 0); below.Children.Add(rs); }
@@ -296,7 +296,7 @@ namespace Ltl
         {
             if (pcWin != null && pcWin.IsVisible) { pcWin.Activate(); return; }
             var w = Framed("This PC", 1180, 820, "<DockPanel><ScrollViewer VerticalScrollBarVisibility=\"Auto\" Background=\"#120F18\"><StackPanel x:Name=\"List\" Margin=\"20,14,22,20\"/></ScrollViewer></DockPanel>");
-            pcWin = w; var list = (StackPanel)w.FindName("List");
+            pcWin = w; w.Closed += (s, e) => { if (ReferenceEquals(pcWin, w)) pcWin = null; }; var list = (StackPanel)w.FindName("List");
             list.Children.Add(Tx("Reading this PC's details...", 13, Txt2C));
             System.Threading.Tasks.Task.Run(() =>
             {

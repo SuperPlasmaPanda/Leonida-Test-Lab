@@ -38,6 +38,7 @@ namespace Ltl
         // The program's own heap ends here now (brk).
         public void Heap(ulong end, string site)
         {
+            if (end == 0) return;
             if (heapEnd != 0 && end > heapEnd) Put(heapEnd, end, Of(site), true); else if (heapEnd > end) Unmap(end, heapEnd - end);
             heapEnd = end;
         }

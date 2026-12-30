@@ -25,14 +25,14 @@ namespace Ltl
                 if (timed != null && TimedPart.Moment(l) is DateTime t && (t < timed.Start || !timed.Has(t, 5))) continue;
                 // (only a whole report counts: a line cut before its list of passes adds nothing, not even its queue times)
                 var body = l.Substring(at);
-                int h = body.IndexOf("(stretches a frame, the longest stretch in ms): "); if (h < 0) continue; var list = body.Substring(h + 48);
+                const string Begins = "(stretches a frame, the longest stretch in ms): "; int h = body.IndexOf(Begins); if (h < 0) continue; var list = body.Substring(h + Begins.Length);
                 int end = list.IndexOf("; the draws of all pipelines"); if (end >= 0) list = list.Substring(0, end);
+                var kinds = list.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries).Select(p => Item.Match(p.Trim())).Where(m => m.Success).ToList(); if (kinds.Count == 0) continue;
                 rep.Lines++;
                 var q = Regex.Match(body, @"graphics queue (\d+\.\d+) ms.*?compute queue (\d+\.\d+) ms");
                 if (q.Success) { rep.Graphics += D(q.Groups[1].Value); rep.Compute += D(q.Groups[2].Value); queueLines++; }
-                foreach (var part in list.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries))
+                foreach (var m in kinds)
                 {
-                    var m = Item.Match(part.Trim()); if (!m.Success) continue;
                     if (!sums.TryGetValue(m.Groups[1].Value, out var k)) sums[m.Groups[1].Value] = k = new Kind { Name = m.Groups[1].Value };
                     k.Ms += D(m.Groups[2].Value); k.PerFrame += D(m.Groups[3].Value); k.Longest = Math.Max(k.Longest, D(m.Groups[4].Value));
                 }

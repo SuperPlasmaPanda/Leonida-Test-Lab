@@ -120,16 +120,16 @@ namespace Ltl
             Func<string, string> line = key => { var l = log.FirstOrDefault(x => Regex.IsMatch(x, @"^\s*" + key + @"\s{2,}")); return l == null ? "" : Regex.Replace(l.Trim(), @"^\S+\s+", ""); };
             string disp = line("display"), ups = line("upscaling"), con = line("console");
             if (disp == "" && ups == "") return;
-            var dm = Regex.Match(disp, @"(\d+)x(\d+).*?scene (\d+)x(\d+)"); bool native = !dm.Success || (dm.Groups[1].Value == dm.Groups[3].Value && dm.Groups[2].Value == dm.Groups[4].Value);
+            var dm = Regex.Match(disp, @"(\d+)x(\d+).*?scene (\d+)x(\d+)"); bool known = dm.Success, native = !known || (dm.Groups[1].Value == dm.Groups[3].Value && dm.Groups[2].Value == dm.Groups[4].Value);
             bool dlss = Regex.IsMatch(ups, @"(?i)DLSS (on|active|enabled|quality|balanced|performance|dlaa)") && !Regex.IsMatch(ups, @"(?i)DLSS asked, not available");
             bool fsr = Regex.IsMatch(ups, @"(?i)FSR\s*\d*\s*(on|active|enabled|quality|balanced|performance|native|ultra)") && !Regex.IsMatch(ups, @"(?i)FSR asked, not available");
             bool xess = Regex.IsMatch(ups, @"(?i)XeSS\s*\d*\s*(on|active|enabled|quality|balanced|performance|native|ultra)") && !Regex.IsMatch(ups, @"(?i)XeSS asked, not available");
             bool upOn = dlss || fsr || xess; string upKind = dlss ? "DLSS" : fsr ? "FSR" : xess ? "XeSS" : "";
             bool fg = Regex.IsMatch(ups, @"(?i)frame generation (on|active|enabled|\dx)");
-            var note = native && !upOn && !fg ? "Like for like: the scene is drawn at the display's size, with no upscaling and no generated frames." : "NOT like for like with a native run:" + (!native ? " the scene is drawn smaller than the display;" : "") + (upOn ? $" {upKind} upscaling is on;" : "") + (fg ? $" frame generation is on ({sys.Timer} counts generated frames too);" : "");
+            var note = !known && !upOn && !fg ? "Not known: the build's log does not say how large the scene is drawn." : native && !upOn && !fg ? "Like for like: the scene is drawn at the display's size, with no upscaling and no generated frames." : "NOT like for like with a native run:" + (!native ? " the scene is drawn smaller than the display;" : "") + (upOn ? $" {upKind} upscaling is on;" : "") + (fg ? $" frame generation is on ({sys.Timer} counts generated frames too);" : "");
             string upRow = upOn ? $"| {(dlss ? "DLSS" : "Upscaling")} | {(dlss ? "On" : upKind + " on")} |" : Regex.IsMatch(ups, "(?i)DLSS asked, not available") ? "| DLSS | Asked for, but not available (no NVIDIA card, or its files are missing): off |" : "| Upscaling | Off |";
             Add("The picture (like for like?)", note, null, new List<string> { "| | |", "|---|---|", "| Display | " + Regex.Replace(disp, @",?\s*scene.*$", "").Replace("x", "×") + " |", "| Scene drawn at | " + (dm.Success ? dm.Groups[3].Value + "×" + dm.Groups[4].Value : "") + " |", upRow, "| Frame generation | " + (fg ? "On" : Regex.IsMatch(ups, "(?i)frame generation asked, not available") ? "Asked for, but its files are missing: off" : "Off") + " |", "| Console | " + (con != "" ? con : Json.S(run, "console")) + " |" });
-            json["picture"] = new Dictionary<string, object> { ["display"] = disp, ["upscaling"] = ups, ["native"] = native, ["dlss"] = dlss, ["fsr"] = fsr, ["xess"] = xess, ["frame_generation"] = fg, ["like_for_like"] = native && !upOn && !fg };
+            json["picture"] = new Dictionary<string, object> { ["display"] = disp, ["upscaling"] = ups, ["native"] = known ? native : null, ["dlss"] = dlss, ["fsr"] = fsr, ["xess"] = xess, ["frame_generation"] = fg, ["like_for_like"] = upOn || fg ? false : known ? native : null };
         }
 
         // Why a game that closed did.

@@ -112,6 +112,13 @@ namespace Ltl
                 Must(r.Ok == true && u?.Kind == "dlss" && u.Mode == "quality" && u.Rr == true && u.OutW == 2560 && u.OutH == 1440, r.Why);
                 Must(Upscale.Read(log.Take(3).ToArray())?.Rr == null, "a feature only made passed as one in use");
             });
+            step("settings check: \"DLSS made in N ms\" gives the sizes too, a limit before it doesn't", () =>
+            {
+                var log = new[] { "the upscaler: the engine makes one for up to 1920x1080 to 3840x2160 (0x29)", "the upscaler: DLSS made in 144 ms: 1712x960 to 2560x1440 (mode 2, flags 0xb)" };
+                var r = SettingsCheck.Run(new[] { "NEW_UPSCALER=dlss", "NEW_UPSCALER_MODE=quality", "NEW_RESOLUTION=2560x1440" }, log); var u = r.Upscaler;
+                Must(r.Ok == true && u?.Kind == "dlss" && u.Mode == "quality" && u.OutW == 2560 && u.OutH == 1440, r.Why);
+                Must(Upscale.Read(log.Take(1).ToArray())?.Ratio is null or 0, "the largest sizes passed as a picture");
+            });
             step("sharing: a run whose settings check couldn't read the upscaler is read again from its log", () =>
             {
                 var dir = Path.Combine(Path.GetTempPath(), "ltl-reread-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
@@ -271,6 +278,20 @@ namespace Ltl
                     if (before != null) File.WriteAllText(index, before); else File.Delete(index);
                     Engine.Reload(); Engine.WriteList();
                 }
+            });
+            step("a build pack: values a setting takes, and the file the Lab starts the build with", () =>
+            {
+                var e = Packs.Parse("name=selftest-starter\nshown=Zq\nenv=ZQ_\nexe=zq-run.exe,zq.exe\ndetect=exe:zq-run.exe\nstarter=tools/zq/zq-run.exe\nvalues=ZQ_UPSCALER=dlss,xess\nvalues=OTHER_UPSCALER=fsr\n");
+                Must(e.Takes("ZQ_UPSCALER", "dlss") && !e.Takes("ZQ_UPSCALER", "fsr") && !e.Takes("ZQ_UPSCALER_SCALE", "dlss") && !e.Takes("OTHER_UPSCALER", "fsr"), "the values it takes");
+                Must(Packs.Parse("name=selftest-starter\nexe=zq.exe\nstarter=../zq-run.exe\n").Starter == "", "a starter outside the repository");
+                var tree = Path.Combine(Path.GetTempPath(), "ltl-starter-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(tree);
+                try
+                {
+                    string said() => Engine.NoStarter(tree, new[] { e }); Must(said() == null, "an empty folder");
+                    File.WriteAllText(Path.Combine(tree, "zq.exe"), "x"); Must(said()?.Contains("this is Zq") == true && said().Contains("/tools/zq/zq-run.exe, put it into " + tree), "not named: " + said());
+                    File.WriteAllText(Path.Combine(tree, "zq-run.exe"), "x"); Must(said() == null, "it is there");
+                }
+                finally { Directory.Delete(tree, true); }
             });
             step("a build's parts and settings are read whatever the folders above it are called", () =>
             {

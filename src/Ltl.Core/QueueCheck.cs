@@ -94,7 +94,7 @@ namespace Ltl
             }
             Func<string, string> g = k => seen.TryGetValue(k, out var v) ? v : null;
             if (g("GET") == null && string.IsNullOrWhiteSpace(g("REPO"))) bad.Add("no REPO= line (the build's folder)");
-            if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !int.TryParse(g("EXTERNAL"), out _) && !System.Text.RegularExpressions.Regex.IsMatch(g("EXTERNAL"), @"^world(:\d+)?$")) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck, world, world:<seconds> or a number of seconds");
+            if (g("EXTERNAL") != null && g("EXTERNAL") != "deck" && !RunTiming.StartOf(g("EXTERNAL"), out _, out _)) bad.Add($"EXTERNAL={g("EXTERNAL")}: use deck, world, world:<seconds> or a number of seconds");
             foreach (var k in QueueKey.All) if (g(k.Name) != null && k.Problem(g(k.Name)) is string wrong) bad.Add(wrong);
             foreach (var k in new[] { "ADDON", "TRIAL_STOP" }) if (g(k) != null && g("TRIAL") != "1") bad.Add($"{k}= is for a trial only: add TRIAL=1 (the run is then on no leaderboard)");
             if (g("ADDON") != null && g("ROUTE") == null) bad.Add("ADDON= needs a camera flight (ROUTE=)");

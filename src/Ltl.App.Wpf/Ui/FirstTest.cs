@@ -309,7 +309,7 @@ namespace Ltl
             var left = Page("Testing " + U.Pretty(build)[0]); start.Steps = new StackPanel { Margin = new Thickness(0, 22, 0, 0) }; FillSteps(steps); left.Children.Add(start.Steps); left.Children.Add(Gap(Foot(null, Side("Stop", () => StopFirstTest(name))), 8)); g.Children.Add(left);
             var right = new StackPanel(); Grid.SetColumn(right, 2); var img = BigPic(pic);
             if (img != null) { var shot = new Image { Source = img, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 0, 12) }; shot.SizeChanged += (s, e) => shot.Clip = Paint.Rounded(shot.ActualWidth, shot.ActualHeight, 10); right.Children.Add(shot); }
-            right.Children.Add(Warning("Leave the mouse, keyboard and controller alone while the game is open.")); g.Children.Add(right); return g;
+            right.Children.Add(Warning($"Leave the mouse, keyboard and controller alone while the game is open. {StopKey} stops the test.")); g.Children.Add(right); return g;
         }
         void StopFirstTest(string name)
         {
@@ -362,7 +362,9 @@ namespace Ltl
         {
             if (!Box("Share this result on the public community board (" + CommunitySite + ")?\n\nIt holds the build, its fps numbers and your PC's parts: graphics card, processor, memory, driver and " + Os.Name + " version. No names, folders, saves or pictures.\n\nOnly this result is sent. To share every Community test by itself, or none, see \"Share my benchmark results\" in Settings.", "Share my result", "Share it")) return;
             var dir = Report.RunDir(label); if (dir == null) { Box("This run's folder is gone.", "Share my result"); return; }
-            Reads.Ask("share a result", () => Community.Share(dir, label, false, asked: true), why => { if (why == Community.NotSentYet) { Toast("Not sent yet", why, WarnC, null); return; } sharedSays = why == null ? "Thanks. It was sent to the board." : why == "already shared" ? "Already shared." : "Not shared: " + why; SafeRefresh(); });
+            Reads.Ask("share a result", () => Community.Share(dir, label, false, asked: true), why => { if (why == Community.NotSentYet) { Toast("Not sent yet", why, WarnC, null); return; } var says = why == null ? "Thanks. It was sent to the board." : why == "already shared" ? "Already shared." : "Not shared: " + why; benchSig = null;
+                // (on the first test's own page the words stand under the result; anywhere else, in a message)
+                if (othersFor == label && Lab.Get("FirstTest", "") != "") sharedSays = says; else if (why == null || why == "already shared") Toast("Share result", says, AccC, null); else Box(says, "Share my result"); SafeRefresh(); });
         }
 
         // ---------------- when it went wrong ----------------

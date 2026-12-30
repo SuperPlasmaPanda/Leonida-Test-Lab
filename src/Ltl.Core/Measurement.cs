@@ -11,7 +11,7 @@ namespace Ltl
     {
         public string Trigger = "untimed";
         public int Seconds;
-        public string RouteHash, ScriptHash;
+        public string RouteHash = "", ScriptHash = "";
         public string Blur;   // (motion blur "off" or "on" in it; null: not known, as before 3.2. TestBlur.cs)
         public bool Press, Locked;   // (Locked: everything in it was the same as in every other run, LockedTest.cs)
 
@@ -31,11 +31,13 @@ namespace Ltl
         internal static Measurement Capture(string route, string workDir, Dictionary<string, string> env, bool press)
         {
             var scripts = env.Where(kv => kv.Key.EndsWith("_INPUT_SCRIPT", StringComparison.OrdinalIgnoreCase))
-                .Select(kv => Hash(kv.Value, workDir)).Where(h => h != "").Distinct().OrderBy(h => h, StringComparer.Ordinal);
+                .Select(kv => (kv.Key, Is: Hash(kv.Value, workDir))).Where(s => s.Is != "").ToList();
+            // (more than one script: with the setting each belongs to, or two that changed places would be the same work)
+            var named = scripts.Select(s => s.Is).Distinct().Count() > 1 ? scripts.Select(s => s.Key.ToUpperInvariant() + "=" + s.Is) : scripts.Select(s => s.Is).Distinct();
             return new Measurement
             {
                 Trigger = route == null ? "untimed" : "route",
-                RouteHash = Hash(route, workDir), ScriptHash = string.Join("+", scripts), Press = press
+                RouteHash = Hash(route, workDir), ScriptHash = string.Join("+", named.OrderBy(h => h, StringComparer.Ordinal)), Press = press
             };
         }
 
@@ -44,7 +46,7 @@ namespace Ltl
         internal const string Flight = "v2", LockedKind = "v3";
         internal static bool Sound(string key) => key != null && (key.StartsWith(Flight + "/") || key.StartsWith(LockedKind + "/"));
 
-        internal string Key => Trigger == "untimed" || RouteHash == "unknown" || ScriptHash.Contains("unknown")
+        internal string Key => Trigger == "untimed" || RouteHash == "unknown" || (ScriptHash ?? "").Contains("unknown")
             ? null : $"{(Locked ? LockedKind : string.IsNullOrEmpty(RouteHash) ? "v1" : Flight)}/{Trigger}/{Seconds}/{RouteHash}/{ScriptHash}/{(Press ? 1 : 0)}{(Blur == null ? "" : "/blur-" + Blur)}";
 
         internal Dictionary<string, object> Describe() => new Dictionary<string, object>

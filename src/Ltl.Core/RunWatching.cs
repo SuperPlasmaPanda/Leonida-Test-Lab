@@ -109,12 +109,22 @@ namespace Ltl
         // keyboard and mouse reach the game only while its window has the keyboard. So: Windows saw a key or the mouse
         // while the game's window was in front. What the pictures show is not used: the camera turns and the player idles,
         // so a picture can fail to match the reference views of the spot with nobody touching anything (issue #1).
-        uint input; public double? Touched { get; private set; }
+        // In a camera flight whose every run is the same, one key or click changes nothing (follows: false): the flight's own camera makes
+        // the picture, the player stands frozen and unseen, and a menu that stops the game ends the flight by the add-on's own check. So
+        // a touch is written down there, and only a person who goes on using the game ends the run.
+        internal const int TouchesLeft = 5;   // (so many seconds of a run may have one)
+        uint input; int touches; public double? Touched { get; private set; } public readonly List<int> Brushed = new List<int>();
         public void InputFrom(uint tick) => input = tick;
-        public string Input(double secs, uint tick, bool inFront)
+        public string Input(double secs, uint tick, bool inFront, bool follows = true)
         {
-            bool used = tick != input; input = tick; if (Touched != null || !used || !inFront) return null; Touched = secs;
-            return $"{label}: a person's keyboard or mouse reached the game's window at {(int)secs} s, while timed: not counted";
+            bool used = tick != input; input = tick; if (Touched != null || !used || !inFront) return null;
+            if (!follows && ++touches <= TouchesLeft)
+            {
+                Brushed.Add((int)secs);
+                return touches > 1 ? null : $"{label}: a key, a click or the mouse reached the game's window at {(int)secs} s. This test's camera doesn't follow them, so it goes on; more than {TouchesLeft} seconds with one end it";
+            }
+            Touched = secs;
+            return $"{label}: a person's keyboard or mouse reached the game's window at {(int)secs} s, while timed{(follows ? "" : " (again and again; a program that turns a controller into a keyboard or mouse, such as DS4Windows, does that too)")}: not counted";
         }
         // Was the game the window in front while timed? (the Test Lab gives the keyboard back to the person once the game's
         // window opens: a person using the PC leaves the game in the background, and some builds slow down there)

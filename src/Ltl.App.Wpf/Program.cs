@@ -31,11 +31,23 @@ namespace Ltl
         }
         // (Windows' own box: WPF's needs the libraries that could not be loaded)
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int MessageBoxW(IntPtr owner, string words, string title, uint kind);
+        // The keyboard's place: WPF's own is a black dotted line, not to be seen on the Lab's dark window. A control whose style says
+        // nothing of it gets a light one; one that has its own look for it ({x:Null}) keeps that.
+        static void KeyboardPlace()
+        {
+            var ring = (System.Windows.Style)System.Windows.Markup.XamlReader.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Setter Property='Control.Template'><Setter.Value><ControlTemplate><Rectangle Stroke='#EEE8F2' StrokeThickness='1' StrokeDashArray='1 2' SnapsToDevicePixels='True'/></ControlTemplate></Setter.Value></Setter></Style>");
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Control), System.Windows.Input.Keyboard.PreviewGotKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((s, e) =>
+            {
+                if (!ReferenceEquals(s, e.NewFocus) || s is not System.Windows.Controls.Control c) return;
+                var from = System.Windows.DependencyPropertyHelper.GetValueSource(c, System.Windows.FrameworkElement.FocusVisualStyleProperty).BaseValueSource;
+                if (from is System.Windows.BaseValueSource.Default or System.Windows.BaseValueSource.DefaultStyle) c.FocusVisualStyle = ring;
+            }));
+        }
         // (on its own, so that nothing of WPF is touched before its libraries are loaded)
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         static int Start(string[] args)
         {
-            LabScreen.Now = new WindowScreen();
+            LabScreen.Now = new WindowScreen(); KeyboardPlace();
 #if CHECKS
             if (args.Length > 0 && args[0] == "--regression") return MainUi.RegressionTest();
             if (args.Length > 0 && args[0] == "--selftest") return MainUi.SelfTest(new ChecksAsked(args.Skip(1)));
@@ -49,6 +61,8 @@ namespace Ltl
             {
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
+                using var here = new System.Threading.Mutex(true, "Local\\" + MainUi.FolderName, out bool free);
+                if (!mine && free) { Native.BringToFront(); MessageBoxW(IntPtr.Zero, MainUi.OtherOpen, "Leonida Test Lab", 0x40); return 0; }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); Native.BringToFront(); return 0; }
                 Lab.MoveIntoData(); Engine.WriteList();
                 // (started: the version an update replaced is not needed any more)

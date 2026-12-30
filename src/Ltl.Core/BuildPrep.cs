@@ -195,19 +195,23 @@ namespace Ltl
                     if (DiskRoom.Short(room, DiskRoom.StopGb) is string full) { Os.Processes.EndTree(child.Id); return "not run: shader preparation stopped: " + full; }
                 }
                 if (!child.HasExited) { timedOut = true; Os.Processes.EndTree(child.Id); }
-                else code = child.ExitCode;
+                else { code = child.ExitCode; progress.Failed = code != 0; }
             }
             catch (StopRunner) { if (child != null && !child.HasExited) Os.Processes.EndTree(child.Id); throw; }
-            catch (Exception ex) { return $"not run: the build's shader preparation could not start ({ex.Message})"; }
+            catch (Exception ex)
+            {
+                try { if (child != null && !child.HasExited) Os.Processes.EndTree(child.Id); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                return $"not run: the build's shader preparation could not {(child == null ? "start" : "be followed")} ({ex.Message})";
+            }
             finally { child?.Dispose(); }
 
             string outText = (File.Exists(log) ? U.Read(log) : "") + "\n" + (File.Exists(err) ? U.Read(err) : "");
             string last = outText.Split('\n').Select(l => Regex.Replace(l, @"\x1b\[[0-9;]*m", "").Trim()).Where(l => l != "").LastOrDefault() ?? "";
             string mins = $"{Mins():0.0} min";
-            bool ok = !timedOut && code == 0 && (!kind.StartsWith("preload:") || outText.Contains("preload done"));
+            string missing = Runner.NotAllMade(outText); bool ok = !timedOut && code == 0 && missing == null && (!kind.StartsWith("preload:") || outText.Contains("preload done"));
             if (!ok)
             {
-                var why = timedOut ? $"still going after {limit} min" : code != 0 ? $"it ended with code {code}" : "it ended without saying its preload was done";
+                var why = timedOut ? $"still going after {limit} min" : code != 0 ? $"it ended with code {code}" : missing ?? "it ended without saying its preload was done";
                 if (kind == "cmd:prewarm" || kind == "cmd:prepare") { Event($"{r.Label}: {what} did not finish ({why}; see {r.Label}-prep.log): the game is started all the same, as its own launcher does, and may make shaders while it is timed"); return null; }
                 return $"not run: the build's shader preparation did not finish ({why}; its last line: {(last.Length > 200 ? last.Substring(0, 200) : last)}; see {r.Label}-prep.log)";
             }

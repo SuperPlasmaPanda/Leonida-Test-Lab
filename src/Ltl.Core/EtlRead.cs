@@ -159,9 +159,9 @@ namespace Ltl
                 var psi = new ProcessStartInfo(xperf, $"-i \"{etl}\" -a dumper -stacktimeshifting -range 0 5000000") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
                 using (var p = Process.Start(psi))
                 {
-                    var killer = new System.Threading.Timer(_ => { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }, null, 300000, System.Threading.Timeout.Infinite);
+                    using var killer = new System.Threading.Timer(_ => { try { p.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }, null, 300000, System.Threading.Timeout.Infinite);
                     var res = Parse(ReadLines(p.StandardOutput), game, 2000000);   // (from the start: the list of the game's modules is written in the first seconds; the lists count from 2 s)
-                    killer.Dispose(); try { p.WaitForExit(5000); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                    try { p.WaitForExit(5000); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     if (res.Count < 2) return false; File.WriteAllLines(outFile, res); return true;
                 }
             }

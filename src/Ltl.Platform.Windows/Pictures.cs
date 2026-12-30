@@ -87,7 +87,8 @@ namespace Ltl
             using (var f = Px(s, px, bold)) using (var br = new SolidBrush(C(colour))) { if (right) x -= g.MeasureString(s, f).Width; g.DrawString(s, f, br, x, y); }
         }
         public float TextWidth(string s, float px, bool bold = false) => Width(g, s, px, bold);
-        public void Save(string path) => b.Save(path, ImageFormat.Png);
+        // (through a file of our own: GDI+ takes no path of 260 letters or more)
+        public void Save(string path) { using (var f = File.Create(path)) b.Save(f, ImageFormat.Png); }
         public void Dispose() { g.Dispose(); b.Dispose(); }
     }
 }

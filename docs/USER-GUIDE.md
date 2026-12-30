@@ -96,7 +96,7 @@ Put a build back that is gone from the internet: the Test Lab keeps the file eac
 2. Click the build you want to test.
 3. Press the big "Test" button.
 4. On Windows, say yes when it asks for permission. This happens once each time you use the Test Lab. It is for the part that measures the fps.
-5. Leave the mouse, keyboard and controller alone while the game is open. A click or key in the game spoils the test, and it starts again.
+5. Leave the mouse, keyboard and controller alone while the game is open. One key or click by accident is fine. If you go on using the game, the test doesn't count.
 
 The rest happens by itself:
 
@@ -125,7 +125,7 @@ After your first test the leaderboard is there, and the page shows more as you t
 4. Leave "Community test" ticked if the result may go on the results website. Chapter 10 explains it.
 5. Press "Queue it".
 
-You can queue several tests, and they run one after another. "Pause" stops the next one from starting. "Skip" ends the one that is running. If you play a game, the tests wait until you close it. With only one screen, the game covers the Lab: click the Lab in the taskbar first, then press "Stop".
+You can queue several tests, and they run one after another. "Pause" stops the next one from starting. "Skip" ends the one that is running. If you play a game, the tests wait until you close it.
 
 "More options" has the rest: a name for the test, Series X or Series S, saved presets and extra settings. You don't need it for a normal test.
 
@@ -137,8 +137,7 @@ For numbers you can trust:
 
 What is the same in every run: the cars, people, traffic lights, wind, clouds, time, weather and camera. Motion blur is always off, and there is no fps limit.
 
-- This works for VIctory builds, builds made from VIctory, and Hustler builds on Windows. On Linux it works for nativ64 and PengVIn. PengVIn needs one small file of ours first: put "pengvin-run" from the folder tools/pengvin of our GitHub page beside its program, make it executable (chmod +x pengvin-run), then add its folder.
-- In other builds the cars and people differ each time. Those results say "cars differ every run" and get no place in the ranking.
+- PengVIn on Linux needs one small file of ours first: put "pengvin-run" from the folder tools/pengvin of our GitHub page beside its program, make it executable (chmod +x pengvin-run), then add its folder.
 - Some builds can't run the whole test. Those are tested on the deck only, and the window says so.
 
 
@@ -146,7 +145,7 @@ What is the same in every run: the cars, people, traffic lights, wind, clouds, t
 
 There is one row for each build, with the fastest at the top. The best number of a column is orange. A build you tested on both Windows and Linux has a row for each.
 
-- FPS: the average of all counted runs of that build.
+- FPS: the average of all counted runs of that build at its newest picture settings. Runs at another size stand below it, marked.
 - 1% low (called "Slowest" at first): 99 of 100 frames were at least this fast.
 - Stutters: how often a frame suddenly took much longer than the ones before it.
 - Runs: how many runs were counted. "See every run" (in advanced mode the arrow) shows each run and its five parts.

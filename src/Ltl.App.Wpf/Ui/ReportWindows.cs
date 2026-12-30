@@ -124,7 +124,8 @@ namespace Ltl
                 logsMark.Visibility = bug ? Visibility.Visible : Visibility.Collapsed; logsOn.Visibility = bug ? Visibility.Collapsed : Visibility.Visible;
                 logsHead.Text = bug ? "Recent logs are attached" : "Attach recent logs";
             }
-            void ready() { send.IsEnabled = title.Text.Trim() != "" && msg.Text.Trim() != ""; count.Text = $"{msg.Text.Length} / {BugReport.MessageMax}"; }
+            bool sending = false;
+            void ready() { send.IsEnabled = !sending && title.Text.Trim() != "" && msg.Text.Trim() != ""; count.Text = $"{msg.Text.Length} / {BugReport.MessageMax}"; }
             isBug.Checked += (s, e) => kind(); isReq.Checked += (s, e) => kind(); title.TextChanged += (s, e) => ready(); msg.TextChanged += (s, e) => ready();
             kind(); ready();
 
@@ -141,14 +142,14 @@ namespace Ltl
             cancel.Click += (s, e) => w.Close();
             send.Click += (s, e) =>
             {
-                send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
+                if (sending) return; sending = true; send.IsEnabled = false; send.Content = "Sending…"; cancel.IsEnabled = false;
                 var r = words() == shownFor ? shownReport : make(); string why = ""; int issue = 0; bool saved = true, refused = false; string copy = null;
                 System.Threading.Tasks.Task.Run(() => { var f = BugReport.QueueUser(r); saved = f != null; if (saved) { issue = BugReport.SendNow(f, out why); refused = issue == 0 && File.Exists(Path.Combine(BugReport.Refused, Path.GetFileName(f))); } if (issue == 0 && Report.Preview) copy = BugReport.SaveForHand(r); })
                     .ContinueWith(_ => w.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         if (saved && !refused) { SetFrameContent(w, BugSent(w, issue, why, copy)); return; }
                         pubText.Text = refused ? $"It was not taken: {why}. What you wrote is still here: change it and press Send again." : "It could not be saved, so it was not sent. Is the Test Lab's drive full? What you wrote is still here: try again."; pubText.Foreground = Brush(BadC);
-                        send.Content = "Send"; cancel.IsEnabled = true; ready();
+                        sending = false; send.Content = "Send"; cancel.IsEnabled = true; ready();
                     })));
             };
             SetFrame(w, sp); w.Show(); title.Focus();

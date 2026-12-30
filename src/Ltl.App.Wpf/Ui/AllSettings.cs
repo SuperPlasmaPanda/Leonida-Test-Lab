@@ -24,11 +24,15 @@ namespace Ltl
             if (play) { own[SameSettings.GameBlur] = "0"; foreach (var kv in PlayOverrides(k.Name)) own[kv.Key] = kv.Value; }
             return new SameSettings.Build { Prefix = (Engine.OfExe(k.Exe) ?? Engine.Victory).Env, Has = w => ExeWords.Has(k.Exe, w, true), Names = n => ExeWords.Names(k.Exe, n, true), Now = key => own.TryGetValue(key, out var v) ? v : "" };
         }
-        // The lines a new test of this build starts with (KEY=value): none unless settings were picked for every build.
+        // The lines a new test of this build starts with (KEY=value): the settings picked for every build, then the build's own from its Play page.
         static List<string> SameForTests(KnownBuild k)
         {
-            var picks = SameSettings.Read(Lab.Get(SameKey, "")); if (picks.Count == 0 || string.IsNullOrEmpty(k?.Exe)) return new List<string>();
-            return SameSettings.Lines(picks, SameOf(k, false), true).Select(x => x.Key + "=" + x.Value).ToList();
+            if (string.IsNullOrEmpty(k?.Exe)) return new List<string>();
+            var picks = SameSettings.Read(Lab.Get(SameKey, "")); var own = SameOf(k, false); var lines = SameSettings.Lines(picks, own, true);
+            // (then what was set for this build alone on its Play page: a test is of the game as it is played. Not where new benchmarks
+            //  were told to start without the picks)
+            if (Lab.Get(SameKey + "Off", "0") != "1") lines.AddRange(SameSettings.FromPlay(PlayOverrides(k.Name), own, lines.Select(x => x.Key)));
+            return lines.Select(x => x.Key + "=" + x.Value).ToList();
         }
         // One build's Play settings with the picks in them (OwnPick: back to the build's own). missing: what it does not have.
         const string OwnPick = "own";

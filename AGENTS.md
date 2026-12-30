@@ -588,11 +588,10 @@ tests. `places/check.py <route>` looks for faults in a route before it is flown,
 
 `sh tools/trial-merge.sh <branch> ...` joins branches in a folder of its own and says what clashes and which checks fail. It pushes nothing.
 
-**Publishing a 3.x release: "Set as the latest release" must be OFF** (API: `"make_latest": "false"`). GitHub's "Latest" mark stays on
-2.0.13. A Lab before 2.0.13 asks GitHub for the "Latest" release alone and can install no 3.x: it installs 2.0.13, which goes on to
-the newest 3.x by itself. 2.0.13 and later look through all releases and take the highest version. Run `pack-windows published` right
-after publishing: it fails when the mark is on another release or a download is missing. So never link people to `/releases/latest`:
-link `/releases` or the release's own page.
+**Publishing a release: "Set as the latest release" is ON** (API: `"make_latest": "true"`), so that GitHub's page shows the newest one.
+2.0.13 carried that mark until 4.0.0, as a step for older Labs: a Lab before 2.0.13 asks GitHub for the "Latest" release alone and
+can't install 3.0 or later, so its user unzips the new version by hand. 2.0.13 and later look through all releases and take the
+highest version. Run `pack-windows published` right after publishing: it fails when the mark is on another release or a download is missing.
 
 Linux: `dotnet publish src/Ltl.Cli -c Release` (one file with .NET inside), then `src/bin/ltl/ltl selftest` (exit code 0, ends with ALL OK). It builds the Windows program too: `dotnet publish src/Ltl.App.Wpf -c Release`.
 After any change: build with 0 warnings, then run `"Leonida Test Lab.exe" --selftest` in a copy of the Lab (exit code 0, `Results\Internal\selftest.txt` ends with ALL OK). The downloads hold no self-checks (`-p:Checks=false`, set by `tools/pack-windows` and `build-linux.sh`): use a program you built yourself. Code outside the checks may not need them: build once with `-p:Checks=false` when you touch either side.

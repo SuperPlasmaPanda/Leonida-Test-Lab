@@ -38,7 +38,10 @@ namespace Ltl
         internal static bool TimeInSecondsIsMs(IEnumerable<string> header) => header.Contains(QpcMs, StringComparer.OrdinalIgnoreCase);
         // A time column with at least one time in it: without one there is no timeline (no second by second), and Times()
         // gives every frame 0.
-        public bool HasTimes { get { var tc = TimeCols.FirstOrDefault(Has); return tc != null && Enumerable.Range(0, Count).Any(i => Exact(S(i, tc)) != null); } }
+        public bool HasTimes => TimeCol is string tc && HasTime(tc);
+        // (the first of them that has a time in it: a column can be there and be empty)
+        bool HasTime(string tc) => Enumerable.Range(0, Count).Any(i => Exact(S(i, tc)) != null);
+        string TimeCol => TimeCols.Where(Has).FirstOrDefault(HasTime) ?? TimeCols.FirstOrDefault(Has);
         // A time as written in the file, kept exact (decimal, not double): 1025.003 - 25.003 is then exactly 1000 ms. In
         // double both are a hair off and the difference is 999.99999999999989 ms, which put a frame at exactly one second
         // from the first into second 0 for about a quarter of capture starts (issue #27). Missing, NA, NaN, below zero or
@@ -47,7 +50,7 @@ namespace Ltl
         // Seconds from the first frame, for each frame (PresentMon 2.6: ms, older: s).
         public double[] Times()
         {
-            var tc = TimeCols.FirstOrDefault(Has);
+            var tc = TimeCol;
             var t = new double[Count];
             if (tc == null) return t;
             // (the first frame's time is taken off exactly, in the file's own unit and precision, before turning ms into
@@ -424,7 +427,7 @@ namespace Ltl
             using (var g = Os.Pictures.Chart(1400, 520))
             {
                 float x0 = 70, y0 = 40, w = 1300, h = 420;
-                var xs = tel.T.Select(r => U.D(r.Get("time_s"))).ToArray(); double xmax = Math.Max(1, xs.Length > 0 ? xs[xs.Length - 1] : 1);
+                var xs = tel.T.Select(r => U.D(r.Get("time_s"))).ToArray(); double xmax = Math.Max(1, Math.Max(xs.LastOrDefault(), tel.N.Count > 0 ? CardSeconds.RowTimes(tel.N).Max() : 0));
                 Func<string, double?[]> col = c => tel.T.Select(r => U.TryD(r.Get(c), out var d) ? d : (double?)null).ToArray();
                 Axes(g, x0, y0, w, h, xmax, 100, new double[] { 0, 25, 50, 75, 100 }, m => m.ToString(U.Inv));
                 Lines(g, xs, col("cpu_use_pct"), x0, y0, w, h, xmax, 100, "#C6A7FF", 1.6f);
@@ -433,10 +436,11 @@ namespace Ltl
                 var legend = "Percent: CPU use (violet), busiest CPU thread (dark violet), graphics card 3D use (teal)";
                 if (tel.N.Count > 0)
                 {
-                    var nx = Enumerable.Range(0, tel.N.Count).Select(i => (double)i).ToArray(); double nmax = Math.Max(1, tel.N.Count - 1);
+                    var nx = CardSeconds.RowTimes(tel.N);   // (on the same seconds as the CPU's lines; a reading whose time is not known is left out)
+                    Func<Func<Dictionary<string, string>, double?>, double?[]> card = of => tel.N.Select((r, i) => nx[i] < 0 ? null : of(r)).ToArray();
                     double pl = U.D(tel.N[0].Get("power.limit")); if (pl <= 0) pl = 400;
-                    Lines(g, nx, tel.N.Select(r => U.TryD(r.Get("power.draw"), out var d) ? 100 * d / pl : (double?)null).ToArray(), x0, y0, w, h, nmax, 100, "#FFB36B", 1.4f);
-                    Lines(g, nx, tel.N.Select(r => U.TryD(r.Get("temperature.gpu"), out var d) ? d : (double?)null).ToArray(), x0, y0, w, h, nmax, 100, "#F2709C", 1.4f);
+                    Lines(g, nx, card(r => U.TryD(r.Get("power.draw"), out var d) ? 100 * d / pl : (double?)null), x0, y0, w, h, xmax, 100, "#FFB36B", 1.4f);
+                    Lines(g, nx, card(r => U.TryD(r.Get("temperature.gpu"), out var d) ? d : (double?)null), x0, y0, w, h, xmax, 100, "#F2709C", 1.4f);
                     legend += ", the card's power % of its limit (orange), temperature in °C (pink)";
                 }
                 g.Text(legend, x0, 8, "#EEE8F2", 11);

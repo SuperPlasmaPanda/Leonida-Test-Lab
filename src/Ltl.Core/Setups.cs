@@ -53,7 +53,9 @@ namespace Ltl
         {
             bool fair = Judged(ref a, ref b); var mismatch = ComparisonMismatch(a, b);
             if (mismatch != null) { real = false; return mismatch + ". No performance verdict."; }
-            var said = RunQuality.Verdict(a.Samples, b.Samples, out real); var streets = SceneLog.Apart(a.Labels, b.Labels) is string apart ? " " + apart : ""; if (!fair) return said + streets;
+            string size(Setup s) => (s.Labels ?? "").Split('|').Where(l => l != "").Reverse().Select(l => BoardFacts.Picture(SavedResult.ReadReport(l), l).Size).FirstOrDefault(v => v != null);
+            var sizes = size(a) is string sa && size(b) is string sb && sa != sb ? $" A drew a {sa} picture and B a {sb} one: that alone changes the fps." : "";
+            var said = RunQuality.Verdict(a.Samples, b.Samples, out real) + sizes; var streets = SceneLog.Apart(a.Labels, b.Labels) is string apart ? " " + apart : ""; if (!fair) return said + streets;
             double[] la = Lows(a), lb = Lows(b); string low = "";
             if (la.Length >= 3 && lb.Length >= 3)
             {
@@ -70,7 +72,7 @@ namespace Ltl
         // runs are experiments with a leaderboard of their own.)
         static string FairDir => Lab.R("fair-ab");
         // a and b with only the runs of their newest fair A/B test. False, and both left alone: none has 3 finished runs a side.
-        static bool Judged(ref Setup a, ref Setup b)
+        internal static bool Judged(ref Setup a, ref Setup b)
         {
             if (!Directory.Exists(FairDir) || a.Samples == null || b.Samples == null) return false;
             foreach (var f in Directory.GetFiles(FairDir, "*.json").OrderByDescending(f => f, StringComparer.Ordinal))
@@ -219,12 +221,12 @@ namespace Ltl
             int at = rows.Count; Action<string, string, string> ifDiff = (n, va, vb) => { if ((va ?? "") != (vb ?? "")) line(n, va == "" ? "-" : va, vb == "" ? "-" : vb, null, null); };
             ifDiff("Build", a.Build, b.Build); ifDiff("Source", sa.Source, sb.Source); ifDiff("Commit", sa.Commit, sb.Commit);
             ifDiff("Console mode", "Xbox Series " + a.Mode, "Xbox Series " + b.Mode); ifDiff("Timed with", a.Method, b.Method);
-            ifDiff("Measured runs", a.Runs.ToString(), b.Runs.ToString()); ifDiff("Noise between its runs", a.NoiseKnown ? "±" + U.F(a.Noise, "0.0") + " fps" : "not known (one run)", b.NoiseKnown ? "±" + U.F(b.Noise, "0.0") + " fps" : "not known (one run)");
-            if (BoardFacts.CardOf(a.Labels) is string cardA && BoardFacts.CardOf(b.Labels) is string cardB) ifDiff("Graphics card", cardA, cardB);
-            ifDiff("Upscaler used", BoardFacts.UpscalerOf(a.Labels) ?? "", BoardFacts.UpscalerOf(b.Labels) ?? "");
+            ifDiff("Measured runs", ra.Runs.ToString(), rb.Runs.ToString()); ifDiff("Noise between its runs", ra.NoiseKnown ? "±" + U.F(ra.Noise, "0.0") + " fps" : "not known (one run)", rb.NoiseKnown ? "±" + U.F(rb.Noise, "0.0") + " fps" : "not known (one run)");
+            if (BoardFacts.CardOf(ra.Labels) is string cardA && BoardFacts.CardOf(rb.Labels) is string cardB) ifDiff("Graphics card", cardA, cardB);
+            ifDiff("Upscaler used", BoardFacts.UpscalerOf(ra.Labels) ?? "", BoardFacts.UpscalerOf(rb.Labels) ?? "");
             ifDiff("Note", a.Note, b.Note);
-            var labB = LabSide(b.Labels); foreach (var (name, value) in LabSide(a.Labels)) if (labB.FirstOrDefault(x => x.Name == name).Value is string other) ifDiff(name, value, other);
-            for (int i = 0; i < SceneLog.Kinds.Length; i++) if (SceneLog.Of(a.Labels, i) is double na && SceneLog.Of(b.Labels, i) is double nb && SceneLog.Differ(na, nb)) line($"Average {SceneLog.Kinds[i]} in view", U.F(na, "0"), U.F(nb, "0"), "not equally full", "#FFB454");
+            var labB = LabSide(rb.Labels); foreach (var (name, value) in LabSide(ra.Labels)) if (labB.FirstOrDefault(x => x.Name == name).Value is string other) ifDiff(name, value, other);
+            for (int i = 0; i < SceneLog.Kinds.Length; i++) if (SceneLog.Of(ra.Labels, i) is double na && SceneLog.Of(rb.Labels, i) is double nb && SceneLog.Differ(na, nb)) line($"Average {SceneLog.Kinds[i]} in view", U.F(na, "0"), U.F(nb, "0"), "not equally full", "#FFB454");
             if (rows.Count > at)
             {
                 bool sameBuild = a.Build == b.Build && sa.Commit == sb.Commit;
@@ -232,16 +234,16 @@ namespace Ltl
                 if (!sameBuild) parts.Add("the build"); if (a.Mode != b.Mode) parts.Add("the console mode");
             }
             // 2. the settings
-            var ta = SettingsOf(a); var tb = SettingsOf(b); var both = SideBySide(ta, tb); var diff = both.Where(s => s.A != s.B).ToList();
+            var ta = SettingsOf(ra); var tb = SettingsOf(rb); var both = SideBySide(ta, tb); var diff = both.Where(s => s.A != s.B).ToList();
             head($"SETTINGS: {diff.Count} DIFFER, {both.Count - diff.Count} THE SAME", ta.Count == 0 || tb.Count == 0 ? "One of them has no settings kept (it was measured before the Test Lab kept them), so this list is not complete." : diff.Count == 0 ? "Both ran with exactly the same settings (their launcher's and the test's)." : "What each ran with, from its launcher and from the test. \"not set\": the build's own default is used.");
             foreach (var s in diff) line(s.Name, s.A, s.B, null, null);
             if (diff.Count > 0) parts.Add($"{diff.Count} setting{(diff.Count != 1 ? "s" : "")}");
             // (and the settings the game itself held while it was timed, where both were read: HeldSettings)
-            var own = HeldSettings.Between(a.Labels, b.Labels, out var unread);
+            var own = HeldSettings.Between(ra.Labels, rb.Labels, out var unread);
             if (own.Count > 0) { head($"IN THE GAME ITSELF: {own.Count} SETTING{(own.Count != 1 ? "S" : "")} DIFFER", "What the game held in its memory while the newest run of each was timed, whatever its settings file or launcher says."); foreach (var (name, va, vb) in own) line(name, va, vb, null, null); }
             else if (unread != null) head("IN THE GAME ITSELF: NOT KNOWN", unread);
             // 3. every result that differs by 2% or more
-            at = rows.Count; int same = 0; bool like = ComparisonMismatch(a, b) == null;   // (not like for like: no row says better or worse)
+            at = rows.Count; int same = 0; bool like = ComparisonMismatch(ra, rb) == null;   // (not like for like: no row says better or worse)
             foreach (var r in CompareExport.Rows)
             {
                 var va = CompareExport.Mid(sa, r.Item2); var vb = CompareExport.Mid(sb, r.Item2); if (va == null || vb == null) continue;
@@ -258,7 +260,7 @@ namespace Ltl
             if (places.Count > 1)
             {
                 head("EACH PART", "The median fps of each part, and the 1% low in brackets. " + fromRuns);
-                foreach (var p in places) { double gap = 100 * (p.B - p.A) / p.A; line(p.Name, $"{U.F(p.A, "0.0")} ({U.F(p.LowA, "0.0")})", $"{U.F(p.B, "0.0")} ({U.F(p.LowB, "0.0")})", gap.ToString("+0.0;-0.0;0", U.Inv) + "%", !like || Math.Abs(gap) < 2 ? null : gap > 0 ? "#4FD1C5" : "#FF8A8A"); }
+                foreach (var p in places) { double gap = p.A > 0 ? 100 * (p.B - p.A) / p.A : 0; line(p.Name, $"{U.F(p.A, "0.0")} ({U.F(p.LowA, "0.0")})", $"{U.F(p.B, "0.0")} ({U.F(p.LowB, "0.0")})", gap.ToString("+0.0;-0.0;0", U.Inv) + "%", !like || Math.Abs(gap) < 2 ? null : gap > 0 ? "#4FD1C5" : "#FF8A8A"); }
             }
             // 4. how the frame times spread
             double[] edges = { 0, 16.7, 25, 33.4, 40, 50, 66.7, 100, 200, 100000 };

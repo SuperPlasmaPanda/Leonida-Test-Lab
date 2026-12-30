@@ -116,7 +116,7 @@ namespace Ltl
                         var r = new byte[547];
                         while (want)
                         {
-                            int n = fs.Read(r, 0, r.Length); if (n <= 0) break;
+                            int n = fs.Read(r, 0, r.Length); if (n <= 0) break; if (n < 10) continue;   // (too short to hold the buttons)
                             sense = (int)Decode(r, n);
                         }
                     }

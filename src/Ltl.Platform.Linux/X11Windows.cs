@@ -45,7 +45,7 @@ namespace Ltl
         [DllImport(R)] static extern IntPtr XRRGetOutputInfo(IntPtr d, IntPtr r, UIntPtr output); [DllImport(R)] static extern void XRRFreeOutputInfo(IntPtr o);
         [DllImport(R)] static extern IntPtr XRRGetCrtcInfo(IntPtr d, IntPtr r, UIntPtr crtc); [DllImport(R)] static extern void XRRFreeCrtcInfo(IntPtr c);
 
-        readonly object one = new object(); IntPtr display, root; OnError quiet; int errors; internal static volatile IntPtr LastErrorOn;
+        readonly object one = new object(); IntPtr display, root; static readonly OnError quiet = (d, e) => { System.Threading.Interlocked.Increment(ref errors); LastErrorOn = d; return 0; }; static int errors; internal static volatile IntPtr LastErrorOn;
         // One connection, used by one thread at a time. A window may close between two questions: X11 then reports an error,
         // which is counted here (its own handler would end the whole program).
         T Ask<T>(Func<T> f)
@@ -55,7 +55,7 @@ namespace Ltl
                 if (display == IntPtr.Zero)
                 {
                     XInitThreads(); display = XOpenDisplay(null); if (display == IntPtr.Zero) throw new InvalidOperationException("no X11 display (DISPLAY is not set, or Xwayland does not run): the game's window cannot be reached");
-                    XSetErrorHandler(quiet = (d, e) => { errors++; LastErrorOn = d; return 0; }); root = XDefaultRootWindow(display);
+                    XSetErrorHandler(quiet); root = XDefaultRootWindow(display);
                 }
                 Read(); return f();
             }
@@ -217,8 +217,8 @@ namespace Ltl
         // The window's own content, also while other windows cover it (Xwayland keeps each window's picture apart).
         public string Save(IntPtr w, string path) => Ask(() =>
             {
-                int before = errors; if (XGetWindowAttributes(display, w, out var a) == 0) return "its window closed"; 
-                var im = XGetImage(display, w, 0, 0, (uint)a.width, (uint)a.height, new UIntPtr(ulong.MaxValue), 2); XSync(display, false); if (im == IntPtr.Zero || errors != before) return "X11 gave no picture of its window";
+                int before = System.Threading.Volatile.Read(ref errors); if (XGetWindowAttributes(display, w, out var a) == 0) return "its window closed"; 
+                var im = XGetImage(display, w, 0, 0, (uint)a.width, (uint)a.height, new UIntPtr(ulong.MaxValue), 2); XSync(display, false); if (im == IntPtr.Zero || System.Threading.Volatile.Read(ref errors) != before) { if (im != IntPtr.Zero) XDestroyImage(im); return "X11 gave no picture of its window"; }
                 try
                 {
                     var i = Marshal.PtrToStructure<Image>(im); if (i.bitsPerPixel != 32) return $"its picture has {i.bitsPerPixel} bits a pixel, which is not known here";

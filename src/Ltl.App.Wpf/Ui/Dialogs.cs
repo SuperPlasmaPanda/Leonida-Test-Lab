@@ -88,7 +88,7 @@ namespace Ltl
                 // A link's build is put in a folder of the typed name.
                 if (!isUrl) lines.Add("SHOWN=" + name.Text.Trim());
                 Data.Enqueue($"0-add-{DateTime.Now:yyyyMMddHHmmssfff}.txt", lines); adding[lines[0]] = name.Text.Trim();
-                selectWhenAdded = isExe ? U.BuildName(System.IO.Path.GetDirectoryName(p)) : isDir ? U.BuildName(p) : n; selectInside = isDir ? p : null;
+                selectWhenAdded = isExe ? BuildNames.For(System.IO.Path.GetDirectoryName(p)) : isDir ? BuildNames.For(p) : n; selectInside = isDir ? p : null;
                 d.W.Close(); SafeRefresh(); EnsureRunner(false);
             };
             if (check != null) { check(d); d.W.Close(); return; }
@@ -99,7 +99,7 @@ namespace Ltl
             + "2. The game loads the benchmark save. The Test Lab presses through the start screens.\n\n"
             + "3. The camera visits five places after each other: the city by day, a street at night, the deck of Jason's house, a road and the coast. " + (Os.Name == "Linux" ? "The Lab's own frame timer" : "Intel's PresentMon") + " times every frame.\n\n"
             + "4. The result is the average of the five places, each counting the same. It goes on the leaderboard, with each place below it.\n\n"
-            + "Leave the game's window alone while it runs: a click or a key there moves the view, and the run is done again.";
+            + "Leave the mouse, keyboard and controller alone while the game is open. One key or click by accident is fine. If you go on using the game, the run doesn't count.";
         void BenchmarkDialog() => BenchmarkDialog(false);
         // options: opened with everything unfolded, whatever was chosen last.
         // tutorial: shown whether or not it was seen before (window request open tutorial, for a picture).
@@ -109,9 +109,11 @@ namespace Ltl
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null && StillReading("Benchmark")) return;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv", "TestTime", "MoreOptions", "Options", "CommunityRun", "CommunityNote" });
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv", "TestTime", "MoreOptions", "Options", "OptionsScroll", "CommunityRun", "CommunityNote" });
+            d.Get<ScrollViewer>("OptionsScroll").MaxHeight = Math.Max(160, SystemParameters.WorkArea.Height - 430);   // (a small screen: the buttons below stay in reach)
             // The build, the test and the number of runs; the rest unfolds, and stays so for the next time.
-            void Unfold(bool on) { d.Get<FrameworkElement>("Options").Visibility = on ? Visibility.Visible : Visibility.Collapsed; d.Get<Button>("MoreOptions").Content = on ? "Fewer options" : "More options"; }
+            // (no scroll bar while there is nothing to scroll: on Linux it came and went without end)
+            void Unfold(bool on) { d.Get<FrameworkElement>("Options").Visibility = on ? Visibility.Visible : Visibility.Collapsed; d.Get<ScrollViewer>("OptionsScroll").VerticalScrollBarVisibility = on ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled; d.Get<Button>("MoreOptions").Content = on ? "Fewer options" : "More options"; }
             Unfold(options || Lab.Get("TestOptions", "0") == "1");
             d.Get<Button>("MoreOptions").Click += (s, e) => { bool on = d.Get<FrameworkElement>("Options").Visibility != Visibility.Visible; Unfold(on); Lab.Set("TestOptions", on ? "1" : "0"); };
             var name = d.Get<TextBox>("Name"); var err = d.Get<TextBlock>("Err");
@@ -144,11 +146,11 @@ namespace Ltl
             void SyncWprOptions()
             {
                 var lines = editor.Text.Split('\n');
-                var wpr = U.Key(lines, "WPR");
+                var wpr = U.Key(lines, "WPR")?.Trim();   // (as the runner reads it)
                 if (!string.IsNullOrWhiteSpace(wpr) && wpr != "0") wprProfiles = wpr;
                 recordWpr.IsChecked = wpr == null ? RunTools.On("wpr") : wpr != "" && wpr != "0";
                 exportWprCsv.IsEnabled = recordWpr.IsChecked == true;
-                exportWprCsv.IsChecked = exportWprCsv.IsEnabled && U.Key(lines, "WPR_CSV") == "1";
+                exportWprCsv.IsChecked = exportWprCsv.IsEnabled && U.Key(lines, "WPR_CSV")?.Trim() == "1";
             }
             void SetWprOption(string key, string value)
             {
@@ -175,7 +177,7 @@ namespace Ltl
             {
                 var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var route = (U.Key(lines, "ROUTE") ?? "").Trim();
                 var what = LockedTest.IsBenchmark(route) ? "Five places: " + LockedTest.PlacesShown : route != "" ? "Only " + RouteBench.Shown(route) : LockedTest.CanBenchmark(k.Exe) ? "Only the deck" : "The whole Benchmark doesn't run in this build, so only the deck is timed";
-                d.Get<TextBlock>("TestTime").Text = what + $". About {Math.Round(SpinLength.MinutesOf(BenchmarkPreset.WithDefaults(lines, false)))} minutes a run.";
+                d.Get<TextBlock>("TestTime").Text = what + $". About {Math.Round(SpinLength.MinutesOf(BenchmarkPreset.WithDefaults(lines, false)))} minutes a run." + (lines.Select(l => Regex.Match(l, @"RESOLUTION\s*=\s*(\d{3,5})\s*[xX×]\s*(\d{3,5})$")).FirstOrDefault(m => m.Success) is { } at ? $" At {at.Groups[1].Value} × {at.Groups[2].Value}." : "");
             }
             pickBox.SelectionChanged += (s, e) => { if (presetBox.SelectedIndex <= 0) Usual(); SayTest(); };
             editor.TextChanged += (s, e) => SyncWprOptions();
@@ -195,7 +197,7 @@ namespace Ltl
             bool IsCommunity() => U.Key(editor.Text.Split('\n'), "COMMUNITY") == "1";
             void SyncCommunity() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var its = NoCap(); if (its.All(lines.Contains)) communityLines = its; community.IsChecked = IsCommunity(); SayCommunity(); }
             // Why this test can't go on the board, whatever comes out of it; null: it can.
-            string NotOnBoard() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var route = U.Key(lines, "ROUTE"); return Community.NotOnBoard(d.Get<RadioButton>("ModeS").IsChecked == true, route, string.IsNullOrWhiteSpace(route) ? Report.TimedSeconds(U.Key(lines, "TIMED")) : (double?)null, U.Pretty(k.Name)[1]); }
+            string NotOnBoard() { var lines = editor.Text.Split('\n').Select(x => x.Trim()).ToList(); var route = U.Key(lines, "ROUTE"); return Community.NotOnBoard(d.Get<RadioButton>("ModeS").IsChecked == true, route, string.IsNullOrWhiteSpace(route) ? Report.TimedSeconds(U.Key(lines, "TIMED")) : (double?)null, Community.VersionIn(k.Name)); }
             void SayCommunity() => d.Get<TextBlock>("CommunityNote").Text =
                 Report.Preview ? "This is a preview: its results stay on this PC." :
                 NotOnBoard() is string never ? "Can't go on the results website: " + never + "."

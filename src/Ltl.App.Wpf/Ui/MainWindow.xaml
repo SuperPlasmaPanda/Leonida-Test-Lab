@@ -158,7 +158,6 @@
     </Style>
     <!-- the two halves of the app: Play (a launcher) and Benchmark (the technical side) -->
     <Style x:Key="ModeTab" TargetType="RadioButton">
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Foreground" Value="#C4BBD1"/><Setter Property="Cursor" Value="Hand"/><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/><Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
@@ -197,7 +196,7 @@
     </Style>
     <!-- Play settings: an on/off switch, a dropdown, and segmented choices -->
     <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <Grid Width="40" Height="22" Background="Transparent">
@@ -212,7 +211,7 @@
         </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Opt" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#B5ACC4"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="#B5ACC4"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Border x:Name="s" Background="Transparent" CornerRadius="6" Padding="10,0" Height="26" MinWidth="34"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
@@ -223,7 +222,7 @@
         </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Drop" TargetType="ComboBox">
-      <Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="Height" Value="30"/><Setter Property="MinWidth" Value="200"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#EEE8F2"/><Setter Property="Height" Value="30"/><Setter Property="MinWidth" Value="200"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ComboBox">
           <Grid>
@@ -441,7 +440,7 @@
               <TextBlock x:Name="PlayStat" Margin="0,2,0,0" Foreground="#D9D2E2" FontSize="13" Typography.NumeralAlignment="Tabular"/>
               <TextBlock x:Name="PlayInfo" Foreground="#D9D2E2" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap"/>
               <Grid Margin="0,16,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Button x:Name="PlayBig" Height="48" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Start this build with your own save and controller (not timed)">
+              <Button x:Name="PlayBig" Height="48" Cursor="Hand" ToolTip="Start this build with your own save and controller (not timed)">
                 <Button.Template><ControlTemplate TargetType="Button">
                   <Border x:Name="b" CornerRadius="10" Background="#FFA45C"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFB273"/></Trigger>
@@ -449,7 +448,7 @@
                 </ControlTemplate></Button.Template>
                 <StackPanel Orientation="Horizontal" TextElement.Foreground="#17141E" TextElement.FontSize="15" TextElement.FontWeight="SemiBold"><TextBlock Text="&#xE768;" FontFamily="{ICONS}" FontSize="14" VerticalAlignment="Center"/><TextBlock x:Name="PlayBigText" Text="Play" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
                 <!-- Warm up: a small second button beside Play (what it does and when it was last done: its tooltip) -->
-                <Button x:Name="PlayWarm" Grid.Column="1" Height="48" Margin="8,0,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" Visibility="Collapsed">
+                <Button x:Name="PlayWarm" Grid.Column="1" Height="48" Margin="8,0,0,0" Cursor="Hand" Visibility="Collapsed">
                   <Button.Template><ControlTemplate TargetType="Button">
                     <Border x:Name="b" CornerRadius="10" Background="#2A2533" BorderBrush="#3A3346" BorderThickness="1" Padding="14,0"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                     <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#352F40"/></Trigger></ControlTemplate.Triggers>
@@ -475,7 +474,7 @@
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="{ICONS}" FontSize="11" VerticalAlignment="Center" Foreground="#B5ACC4"/><TextBlock Text="Settings of all builds" Margin="7,0,0,0" Foreground="#B5ACC4" VerticalAlignment="Center"/></StackPanel></Button><Border/></DockPanel>
           <StackPanel x:Name="PlayFriendly"/>
           <TextBlock x:Name="PlayFriendlyNote" Visibility="Collapsed" Foreground="#7E7590" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
-          <ToggleButton x:Name="PlayAdvBtn" Margin="0" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch">
+          <ToggleButton x:Name="PlayAdvBtn" Margin="0" Cursor="Hand" HorizontalAlignment="Stretch">
             <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
               <Border x:Name="b" Background="Transparent" BorderBrush="#221E2B" BorderThickness="0,0,0,1" MinHeight="46" Padding="0,6,0,6"><ContentPresenter VerticalAlignment="Center"/></Border>
             </ControlTemplate></ToggleButton.Template>

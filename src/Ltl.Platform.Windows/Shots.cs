@@ -36,7 +36,7 @@ namespace Ltl
                     try { File.Delete(bmpFile); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 }
                 var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-                bool ofWindow = false; if (h != IntPtr.Zero && ZWin.GetWindowRect(h, out var rc) && rc.R - rc.L > 320) { b = new Rectangle(rc.L, rc.T, rc.R - rc.L, rc.B - rc.T); ofWindow = true; }
+                bool ofWindow = false; if (h != IntPtr.Zero && ZWin.GetWindowRect(h, out var rc) && rc.R - rc.L > 320 && rc.B - rc.T > 0) { b = new Rectangle(rc.L, rc.T, rc.R - rc.L, rc.B - rc.T); ofWindow = true; }
                 using (var bmp = new Bitmap(b.Width, b.Height)) using (var g = Graphics.FromImage(bmp))
                 {
                     bool printed = false;
@@ -95,7 +95,7 @@ namespace Ltl
                             g.InterpolationMode = part.Size == drawn ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; edge.SetWrapMode(WrapMode.TileFlipXY);
                             g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(all, new Rectangle(Point.Empty, drawn), part.X, part.Y, part.Width, part.Height, GraphicsUnit.Pixel, edge);
                         }
-                        game.Save(png, ImageFormat.Png);
+                        using (var f = File.Create(png)) game.Save(f, ImageFormat.Png);
                     }
                 }
                 File.Delete(bmp);

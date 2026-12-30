@@ -104,6 +104,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   .filters select, .filters input { background:var(--raised); color:var(--t1); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:13px var(--font); min-width: 160px; max-width: 260px; }
   /* the leaderboard's choices: every drop-down the same width, whatever names are in it */
   .choices { display:grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 12px; margin: 12px 0 16px; }
+  .choices .sm-only { display:none; }
   .choices label, .syspick { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--t3); min-width: 0; }
   .choices select, .syspick select { width: 100%; background:var(--raised); color:var(--t1); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:13px var(--font); text-overflow: ellipsis; }
   .syspick { width: 180px; }
@@ -183,6 +184,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
     .bar { grid-template-columns: 1fr 46px; gap: 2px 12px; } .bar > span:first-child { grid-column: 1 / -1; }
     h1 { font-size: 26px; }
     .how > div { grid-template-columns: 1fr; }
+    .choices .sm-only { display: flex; }
     /* the table becomes cards */
     table.board thead { display:none; }
     table.board, table.board tbody, table.board tr, table.board td { display:block; width:100%; }
@@ -207,7 +209,7 @@ details.chg ul { margin: 4px 0 0; padding-left: 16px; }
   <nav class="main" aria-label="Pages">
     <a href="#/">Find my PC</a><a href="#/board">Leaderboard</a><a href="#/builds">Builds</a><a href="#/compare">Compare</a><a href="#/how">How we test</a>
   </nav>
-  <a class="btn primary" href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.0" aria-label="Download the Lab">Download<span class="long"> the Lab</span></a>
+  <a class="btn primary" href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.1" aria-label="Download the Lab">Download<span class="long"> the Lab</span></a>
 </div></header>
 
 <main><div class="wrap" id="view"><p class="empty">Reading the board...</p></div></main>
@@ -305,12 +307,14 @@ const buildLink = r => [sysMark(r), toBuild(r, buildOf(r)), changesMark(r), olde
 // possible yet (Linux, builds that aren't made from VIctory) only the blur is off, "blur-off": marked, and never ranked or averaged with the others.
 const AGES = { locked: 0, "blur-off": 1 }, ageOf = r => AGES[r.timing] ?? 2, older = r => ageOf(r) > 0;
 const newestOf = rows => { const age = Math.min(...rows.map(ageOf)); return rows.filter(r => ageOf(r) === age); };
-const olderMark = r => older(r) ? h("span", { class: "meta", title: "Cars, people, wind and clouds were different in every run: they can't be held the same in this build or on this system yet. So it's never ranked or averaged with the others." }, " · cars differ every run") : null;
+const olderMark = r => older(r) ? h("span", { class: "meta", title: "The cars and people were different in this run. That's a bug we're fixing. This result is never ranked or averaged with the others." }, " · cars differ every run") : null;
 
 // (1440p is a 16:9 picture: any other shape is written out, or an ultrawide's rows read as the same picture)
 const sizeOf = r => Math.abs(r.width / r.height / (16 / 9) - 1) < 0.01 ? `${r.height}p` : `${r.width}x${r.height}`;
 const picOf = r => `${sizeOf(r)} ${UPSCALER[r.upscaler || "dlss"] || r.upscaler} ${r.dlss_mode}${r.rr ? " + RR" : ""}`;
 const picKey = r => PICTURE.map(k => r[k]).join("|");
+// (the same picture of the same places: another save or other parts of the benchmark are another test)
+const seenOn = r => picKey(r) + "|" + (r.parts || []).map(p => p.name).join("+");
 const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
 const LIMIT_TIP = { CPU: "The processor was busy longer than the graphics card each frame: a faster card won't help this build here.", GPU: "The graphics card was busy longer than the processor each frame.", both: "The processor and the graphics card were busy about the same." };
 const pill = l => l ? h("span", { class: "pill " + l, title: LIMIT_TIP[l] }, l === "both" ? "Both" : l) : h("span", { class: "t3" }, "–");
@@ -395,7 +399,7 @@ function home(view, _, query) {
       const one = h("select", {}, h("option", {}, e.selectedOptions[0]?.textContent || "")); ask.append(one);
       const width = one.getBoundingClientRect().width / parseFloat(getComputedStyle(one).fontSize); one.remove(); e.style.width = width + "em";
     }
-    if (focused) ask.querySelector(`[aria-label="${focused}"]`).focus();
+    if (focused) ask.querySelector(`[aria-label="${focused}"]`)?.focus();
     answer.replaceChildren(...findFor(gpu, cpu));
   };
   view.append(
@@ -415,11 +419,11 @@ function findFor(gpu, cpu) {
   const pair = ROWS.filter(r => r.gpu === gpu && r.cpu === cpu && !r.unconfirmed);
   const rows = newestOf(pair);   // (one whose cars differed only where there is nothing else)
   if (rows.length) {
-    // one picture for the whole answer, the one most PCs (then most runs) used: 1080p in one build and 1440p in another say nothing about the builds
+    // one picture (and one save and the same parts of the test) for the whole answer, the one most PCs (then most runs) used: 1080p in one build and 1440p in another say nothing about the builds
     const all = boardRows(rows), by = new Map();
-    for (const g of all) { const n = by.get(picOf(g)) || { pcs: 0, runs: 0 }; n.pcs += g.pcs; n.runs += g.runs; by.set(picOf(g), n); }
-    const [pic] = [...by].sort((a, b) => b[1].pcs - a[1].pcs || b[1].runs - a[1].runs)[0];
-    const best = all.filter(g => picOf(g) === pic).sort((a, b) => b.pcs - a.pcs || b.runs - a.runs);
+    for (const g of all) { const k = seenOn(g), n = by.get(k) || { pcs: 0, runs: 0, pic: picOf(g) }; n.pcs += g.pcs; n.runs += g.runs; by.set(k, n); }
+    const [one, { pic }] = [...by].sort((a, b) => b[1].pcs - a[1].pcs || b[1].runs - a[1].runs)[0];
+    const best = all.filter(g => seenOn(g) === one).sort((a, b) => b.pcs - a.pcs || b.runs - a.runs);
     const seen = new Set(), list = [];
     for (const g of best) { const k = buildOf(g) + chKey(g); if (!seen.has(k)) { seen.add(k); list.push(g); } }
     list.sort((a, b) => b.fps - a.fps);
@@ -508,12 +512,15 @@ function board(view, _, query) {
   // (a choice no result has is let go: its list can't show it, and the board would be empty for no reason to be seen)
   for (const [k, of] of Object.entries(PICKS)) if (st[k] && !ROWS.some(r => of(r) === st[k])) st[k] = "";
   const out = h("div");
+  const sortTo = k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "pcs", "runs"].includes(k); } draw(); };
+  const sortBy = h("select", { onchange: e => { [st.sort, st.desc] = [e.target.value.slice(1), e.target.value[0] === "-"]; draw(); } },
+    COLS.flatMap(([k, label, , n]) => (n ? ["-", "+"] : ["+", "-"]).map(d => h("option", { value: d + k }, `${label}, ${n ? d === "-" ? "highest first" : "lowest first" : d === "+" ? "A to Z" : "Z to A"}`))));
   const draw = () => {
-    setQuery(new URLSearchParams(Object.entries(st).filter(([k, v]) => v !== "" && !(k === "desc" && v)).map(([k, v]) => [k, k === "desc" ? "0" : v])));
+    sortBy.value = (st.desc ? "-" : "+") + st.sort; setQuery(new URLSearchParams(Object.entries(st).filter(([k, v]) => v !== "" && !(k === "desc" && v)).map(([k, v]) => [k, k === "desc" ? "0" : v])));
     const rows = ROWS.filter(r => (!st.gpu || r.gpu === st.gpu) && (!st.cpu || r.cpu === st.cpu) && (!st.build || buildOf(r) === st.build) && (!st.pic || picOf(r) === st.pic));
     const groups = boardRows(rows);
     const waiting = rows.filter(r => r.unconfirmed);
-    out.replaceChildren(boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: k => { if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = ["fps", "low", "pcs", "runs"].includes(k); } draw(); } }),
+    out.replaceChildren(boardTable(sorted(groups, st.sort, st.desc), { sort: st.sort, desc: st.desc, onSort: sortTo }),
       ...(waiting.length ? [h("h3", {}, "Waiting for a second PC"),
         h("p", { class: "t2 small" }, "These are much faster than other PCs with the same card, build and picture setting. They count once another PC gets close to them."),
         boardLike(waiting.map(r => [buildOf(r), r.gpu, r.cpu, picOf(r), f1(r.fps_median), h("span", { class: "t3" }, r.pc)]), ["Build", "Graphics card", "Processor", "Picture", "FPS", "PC code"])] : []));
@@ -528,7 +535,9 @@ function board(view, _, query) {
       pick("build", "Build", uniq(ROWS.map(buildOf)), "Every build"),
       pick("gpu", "Graphics card", uniq(ROWS.map(r => r.gpu)), "Every card"),
       pick("cpu", "Processor", uniq(ROWS.map(r => r.cpu)), "Every processor"),
-      pick("pic", "Picture", uniq(ROWS.map(picOf)), "Every picture")),
+      pick("pic", "Picture", uniq(ROWS.map(picOf)), "Every picture"),
+      // (a phone shows no headings to sort by)
+      h("label", { class: "sm-only" }, "Sort by", sortBy)),
     out);
   draw();
 }
@@ -545,7 +554,7 @@ function middleChange(pairs) {
   return { pcs: by.size, change: median([...by.values()].map(median)) };
 }
 // (alike: the same picture, the same parts, as a PC can get a new card, and the same settings changed from the build's defaults)
-const alike = r => [picKey(r), r.gpu, r.cpu, chKey(r)].join("|");
+const alike = r => [seenOn(r), r.gpu, r.cpu, chKey(r)].join("|");
 function builds(view) {
   // (both systems in one list: nothing is ranked here, and each build has its system's mark)
   const list = Object.keys(SYSTEMS).flatMap(s => uniq(ALL.filter(r => systemOf(r) === s).map(r => r.build_name)).map(n => ALL.filter(r => systemOf(r) === s && r.build_name === n)))
@@ -663,7 +672,7 @@ function repeatGap(rows) {
     .map(f => (Math.max(...f) - Math.min(...f)) / (f.reduce((a, x) => a + x, 0) / f.length) * 100);
   return gaps.length ? { middle: median(gaps), widest: Math.max(...gaps) } : null;
 }
-const SOURCE = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/blob/v4.0.0/";
+const SOURCE = "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/blob/v4.0.1/";
 // (each rule here is one in the code: RunnerSteps.cs, RunQuality.cs, RunValid.cs and Community.cs in the Lab, results.js on the server)
 function how(view) {
   const list = (...items) => h("dl", { class: "how" }, items.map(([t, ...d]) => h("div", {}, h("dt", {}, t), h("dd", {}, d))));
@@ -682,7 +691,7 @@ function how(view) {
 
     part("How a test is run",
     list(
-      ["The same scene", TEST_IS + " Each counts the same in the average. The Lab starts from a copy of its benchmark save and holds cars, people, lights, weather and time the same in every run. In most Linux builds, and in builds that aren't made from VIctory, cars and people still differ. Results from different saves are never averaged together."],
+      ["The same scene", TEST_IS + " Each counts the same in the average. The Lab starts from a copy of its benchmark save and holds lights, weather and time the same in every run. The test uses the same cars and people in every build. Results from different saves are never averaged together."],
       ["Motion blur is off", "The Lab turns motion blur off for every test, then reads from the game's memory or log whether it really was off. If a locked test ran with motion blur on, it isn't counted. Some builds don't say, and then the result is kept."],
       ["Nobody plays", "The Lab moves the camera itself, and keeps controllers away from the game. The tester doesn't touch anything."],
       ["Only the game is timed", "Loading is left out. The Lab waits until the game's world is on screen, then records every frame in each of the five parts, for 30 to 67 seconds. A part's fps is its middle frame rate, and a run's FPS on this site is the average of the five."],
@@ -720,9 +729,8 @@ function how(view) {
     list(
       ["A careful fake can get through", "The Lab is open source, so anyone can read these rules. The server can't prove that a result came from a real PC. Someone who makes up a full set of believable frame times could pass."],
       ["Most rows are one person's", "The \"too fast\" check needs other PCs to compare with, so the first PC with a card and build has none. " + (rows.length ? `Right now ${shared || "none"} of the ${rows.length} rows ${shared === 1 ? "has" : "have"} more than one PC behind ${shared === 1 ? "it" : "them"}. ` : "") + "Look at Testers on the leaderboard: more is better."],
-      ["Cars differ every run", "Results marked \"cars differ every run\" are from most Linux builds, or from a build that isn't made from VIctory. The Lab can't hold the cars and people the same there yet. They stand under the others and are never ranked or averaged with them."],
       ["Older tests aren't shown", "Before Lab 4.0 the test was another one, with other traffic every time. Its results can't be compared with these, so they aren't on this site any more. Labs before 4.0 still make that test."],
-      ["Older Labs may check less", "This page describes Lab 4.0.0. Open a row on the leaderboard to see which Lab timed it."],
+      ["Older Labs may check less", "This page describes Lab 4.0.1. Open a row on the leaderboard to see which Lab timed it."],
       ["Two runs are never identical", "The scene is the same, but the PC isn't. Other programs, heat and the graphics driver still make runs differ a little. " + (gap ? `Where one PC ran the same setup three times or more, its slowest and fastest runs were usually ${f1(gap.middle)}% apart, and ${f1(gap.widest)}% at most.` : "")],
       ["Two PCs are never identical", "Two people with the same card and processor can still get different fps, because of cooling, overclocking, drivers or other programs running."],
       ["Some logs say little", "If a build's log doesn't mention a setting, the Lab can't check it. The run still counts, unless it's the picture size or the upscaler's mode."],
@@ -745,7 +753,7 @@ function how(view) {
     h("p", { class: "t2" }, "You don't have to take our word for it. These are the rules as the programs run them: ",
       out(SOURCE + "src/Ltl.Core/RunValid.cs", "what counts as a run"), ", ", out(SOURCE + "src/Ltl.Core/Community.cs", "what may be shared"), " and ", out(SOURCE + "tools/report-relay/results.js", "what the server refuses"), ". ",
       "You can also open ", out(BOARD, "the raw results"), " this site is made from."),
-    h("p", { class: "t2" }, "The best check is your own PC. ", out("https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.0", "Download the Lab"), " and run the same test. To add your result, say yes when it asks about sharing, or press Share my result.")));
+    h("p", { class: "t2" }, "The best check is your own PC. ", out("https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.1", "Download the Lab"), " and run the same test. To add your result, say yes when it asks about sharing, or press Share my result.")));
 }
 
 // (until the results are there, and when they can't be reached, only the page that needs none is drawn: an empty table would say there are no results)

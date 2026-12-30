@@ -52,7 +52,9 @@ namespace Ltl
             }));
             step("a download without that program: the tool that makes it is found, with the names its own start files give", () => InFolder(root =>
             {
-                var exe = Build(root); File.Delete(exe); var bin = Path.GetDirectoryName(exe); Hustler.AnySystem = true;
+                var exe = Build(root); var bin = Path.GetDirectoryName(exe); var library = Hustler.Library(exe);
+                File.SetLastWriteTimeUtc(library, DateTime.UtcNow.AddDays(-1)); Must(Hustler.Ready(bin, library) == exe, "the program its launcher made is not used"); File.SetLastWriteTimeUtc(library, DateTime.UtcNow.AddDays(1)); Must(Hustler.Ready(bin, library) == null, "a program older than its library is used");
+                File.Delete(exe); Hustler.AnySystem = true;
                 try
                 {
                     Must(Hustler.Maker(root) == null, "a tool is found where there is none"); File.WriteAllText(Path.Combine(bin, "maker.exe"), "pc-program\0newgame_game.dll"); File.WriteAllText(Path.Combine(root, "launcher.exe"), "egui newgame_game.dll");

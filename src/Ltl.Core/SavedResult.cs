@@ -16,6 +16,7 @@ namespace Ltl
         internal object Frames;
         internal bool Counted;
         internal DateTime Started;   // (as its report says; MinValue: it does not, or there is none)
+        internal (string Size, string Upscaler) Picture;   // (BoardFacts.Picture; Ranked fills it)
         internal string Work;   // (what was timed, as Measurement.ForRun)
 
         internal static object ReadReport(string label)
@@ -31,7 +32,7 @@ namespace Ltl
         // The system a run ran on, "linux" or "windows", from the PC facts kept with it (a run from before 3.0, or one with no report: Windows).
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> systems = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public static string SystemOfRun(string label) => string.IsNullOrEmpty(label) ? "windows" : systems.GetOrAdd(label, l => SystemOfPc(Json.At(ReadReport(l), "pc")));
-        internal static void Forget(string label) { systems.TryRemove(label, out _); gameFiles.TryRemove(label, out _); places.TryRemove(label, out _); SceneLog.Forget(label); }
+        internal static void Forget(string label) { systems.TryRemove(label, out _); gameFiles.TryRemove(label, out _); places.TryRemove(label, out _); SceneLog.Forget(label); RunValid.Forget(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label))); }
         // The numbers of each place a run was timed in (run.json "places"); empty: one place only.
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<object>> places = new System.Collections.Concurrent.ConcurrentDictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
         internal static List<object> PlacesOf(string label) => string.IsNullOrEmpty(label) ? new List<object>() : places.TryGetValue(label, out var kept) ? kept : ReadReport(label) is { } report ? places[label] = Json.L(report, "places") : new List<object>();   // (no report yet: asked again)
@@ -107,7 +108,7 @@ namespace Ltl
                 var report = ReadFor(label, out var started);
                 if (Json.S(report, "result_schema") == "1")
                 {
-                    var saved = FromReport(report); saved.Started = started; saved.Work = Measurement.Of(report, label);
+                    var saved = FromReport(report); saved.Started = started; saved.Work = Measurement.Of(report, label); saved.Picture = BoardFacts.Picture(report, label);
                     if ((saved.Counted || saved.Tools.Contains(RunTools.GenFrames)) && saved.Fps > 0) yield return saved;
                     continue;
                 }
@@ -123,7 +124,7 @@ namespace Ltl
                     Fps = route != null ? Math.Round(1000 / route.Median, 2) : pm != null ? pm[0] : fps,
                     Low = route?.Low1 ?? (pm != null ? (double?)pm[1] : null),
                     Method = route != null ? "RouteBench" : pm != null ? FrameTimer.Of(label) : "Window title",
-                    Counted = true, Spin = SpinLength.KindOf(report, label)
+                    Counted = true, Spin = SpinLength.KindOf(report, label), Picture = BoardFacts.Picture(report, label)
                 };
             }
         }

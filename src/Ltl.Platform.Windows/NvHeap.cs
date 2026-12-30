@@ -58,6 +58,18 @@ namespace Ltl
             }
         }
 
+        // The same, only read (that needs no administrator rights): "ok ..." when the build's setting is there, "missing: ..." when it is
+        // not; null for a build without one, a PC without NVIDIA's driver, or a driver that doesn't say.
+        public static string Look(string exePath)
+        {
+            try
+            {
+                var kind = KindFor(exePath); if (kind == Kind.None) return null; var exe = Path.GetFileName(exePath);
+                using (var drs = Drs.Open()) { var found = drs.ProfileOf(exe); var value = found == null ? null : drs.Get(found.Item1); return $"{(Wanted(kind, value) ? "ok already" : "missing")}: {exe}, shader heap {Describe(kind, value)}"; }
+            }
+            catch (NvException) { return null; } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+        }
+
         // Undo: the program taken out of the profile a build makes ("Larp (shader heap)", another build's "... (shader heap)", or "larp"), so the driver's own
         // 512 MiB applies again from its next start. A profile the person made (Profile Inspector) is left as it is.
         public static string Remove(string exePath)

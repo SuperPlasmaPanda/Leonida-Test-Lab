@@ -281,6 +281,11 @@ assert.equal(vt.find(r => r.pc === "aaaaaaaa").unconfirmed, false);
 assert.equal(groups([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31), pr("cccccccc", 80)])[0].fps, 30.5, "the outlier moved the board");
 vt = vet([pr("aaaaaaaa", 30), pr("cccccccc", 80), pr("dddddddd", 78)]);
 assert.equal(vt.find(r => r.pc === "cccccccc").unconfirmed, false, "a confirmed fast result stayed held");
+// a faster processor is no outlier where the others were held back by theirs; where the card was the limit it still waits
+{ const on = (pc, fps, cpu, c, g) => ({ ...pr(pc, fps), cpu, cpu_busy_ms: c, gpu_busy_ms: g }), last = l => vet(l).find(r => r.pc === "cccccccc").unconfirmed;
+  assert.equal(last([on("aaaaaaaa", 30, "slow", 33, 15), on("bbbbbbbb", 31, "slow", 32, 15), on("cccccccc", 60, "fast", 16, 15)]), false, "a fast processor was held back");
+  assert.equal(last([on("aaaaaaaa", 30, "slow", 15, 33), on("bbbbbbbb", 31, "slow", 15, 32), on("cccccccc", 60, "fast", 12, 16)]), true, "a card twice as fast as the same card was counted");
+  assert.equal(last([on("aaaaaaaa", 30, "same", 33, 15), on("cccccccc", 60, "same", 16, 15)]), true, "the same processor twice as fast was counted"); }
 assert.equal(vet([pr("aaaaaaaa", 30)])[0].unconfirmed, false, "the first PC with a setup must count");
 assert.equal(vet([pr("aaaaaaaa", 30), pr("bbbbbbbb", 31)], ["bbbbbbbb"]).length, 1, "a hidden PC stayed");
 // hide links need the secret
@@ -343,7 +348,7 @@ assert.equal(validateStats({ schema: 1, events: Array(51).fill(st) }, scrub), "1
 console.log("stats ok");
 
 // ---------- the routes against a real database (Node's own SQLite, from Node 22.5: left out on an older one) ----------
-import { network, SENT } from "./worker.js";
+import { network, SENT, BOARD_RUNS } from "./worker.js";
 assert.equal(network("203.0.113.9"), "203.0.113.9");
 assert.equal(network("2001:0db8:1:2:aaaa::1"), network("2001:db8:1:2:bbbb:1:2:3")); assert.notEqual(network("2001:db8:1:2::1"), network("2001:db8:1:3::1")); assert.equal(network("2001:db8::1"), "2001:db8:0:0");
 const sqlite = await import("node:sqlite").catch(() => null);
@@ -367,6 +372,10 @@ else {
   const kept = new Map(); globalThis.caches = { default: { match: async k => kept.get(k)?.clone(), put: async (k, r) => { kept.set(k, r); } } };
   const read = q => worker.fetch(new Request("https://relay.test/board" + q), env, { waitUntil() {} }); reads = 0;
   for (const q of ["", "?x=1", "?x=2", "?groups=2", "?systems=all", "?systems=all&x=3", "?systems=all&groups=1", "?groups=1&systems=all&x=4", "?systems=all&groups=1&locked=1", "?locked=1&groups=1&systems=all"]) assert.equal((await read(q)).status, 200); assert.equal(reads, 4, "another spelling of the address read the whole table again"); delete globalThis.caches;
+  // a PC that sends far more than the others pushes nobody off the board
+  { const many = d1.prepare("INSERT INTO results (received, pc, lab_version, test, width, height, dlss_mode, rr, build_name, build_version, gpu, cpu, fps_median, low_1, seconds) VALUES (?, ?, '4.0.0', 'camera-flight', 1, 1, 'quality', 0, 'Busy', '1', 'g', 'c', 30, 20, 60)");
+    d1.exec("BEGIN"); many.run("2026-01-01", "quietpc0"); for (let i = 0; i < 25000; i++) many.run("2026-01-02", "busypc00"); d1.exec("COMMIT");
+    const got = d1.prepare(BOARD_RUNS).all().filter(r => r.build_name === "Busy"); assert.equal(got.filter(r => r.pc === "quietpc0").length, 1, "a quiet PC fell off the board"); assert.equal(got.filter(r => r.pc === "busypc00").length, 40); d1.exec("DELETE FROM results WHERE build_name = 'Busy'"); }
   // a report's comment that failed is made the next time
   const really = globalThis.fetch; let fail = true, comments = 0;
   globalThis.fetch = async url => String(url).includes("/search/") ? Response.json({ total_count: 1, items: [{ number: 7 }] }) : fail ? new Response("no", { status: 502 }) : (comments++, Response.json({ number: 7 }));

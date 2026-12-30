@@ -133,13 +133,15 @@ namespace Ltl
 
         public static void SetMany(Dictionary<string, string> values)
         {
+            var list = values.ToList();
+            foreach (var kv in list)
+                if (string.IsNullOrWhiteSpace(kv.Key) || kv.Key.IndexOfAny(new[] { '=', '\r', '\n' }) >= 0 ||
+                    (kv.Value ?? "").IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                    throw new InvalidDataException("Invalid setting name or multiline value");
             EditCfg(lines =>
             {
-                foreach (var kv in values)
+                foreach (var kv in list)
                 {
-                    if (string.IsNullOrWhiteSpace(kv.Key) || kv.Key.IndexOfAny(new[] { '=', '\r', '\n' }) >= 0 ||
-                        (kv.Value ?? "").IndexOfAny(new[] { '\r', '\n' }) >= 0)
-                        throw new InvalidDataException("Invalid setting name or multiline value");
                     lines.RemoveAll(x => x.Trim().StartsWith(kv.Key + "=", StringComparison.OrdinalIgnoreCase));
                     lines.Add(kv.Key + "=" + kv.Value);
                 }

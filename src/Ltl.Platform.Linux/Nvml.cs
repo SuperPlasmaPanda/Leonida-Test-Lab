@@ -14,8 +14,8 @@ namespace Ltl
         [DllImport(N)] static extern int nvmlDeviceGetTemperature(IntPtr d, int sensor, out uint c); [DllImport(N)] static extern int nvmlDeviceGetPowerUsage(IntPtr d, out uint mw); [DllImport(N)] static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr d, out uint mw);
         [DllImport(N)] static extern int nvmlDeviceGetClockInfo(IntPtr d, int which, out uint mhz); [DllImport(N)] static extern int nvmlDeviceGetUtilizationRates(IntPtr d, out Use u); [DllImport(N)] static extern int nvmlDeviceGetMemoryInfo(IntPtr d, out Mem m);
         [DllImport(N)] static extern int nvmlDeviceGetFanSpeed(IntPtr d, out uint pct); [DllImport(N)] static extern int nvmlDeviceGetCurrentClocksThrottleReasons(IntPtr d, out ulong bits);
-        readonly IntPtr card;
-        public NvidiaNow(string pci) { int e = nvmlInit_v2(); if (e == 0) e = nvmlDeviceGetHandleByPciBusId_v2(pci, out card); if (e != 0) throw new InvalidOperationException("NVIDIA's driver library gives no readings (error " + e + ")"); }
+        readonly IntPtr card; bool disposed;
+        public NvidiaNow(string pci) { int e = nvmlInit_v2(); if (e != 0) throw new InvalidOperationException("NVIDIA's driver library gives no readings (error " + e + ")"); e = nvmlDeviceGetHandleByPciBusId_v2(pci, out card); if (e != 0) { nvmlShutdown(); throw new InvalidOperationException("NVIDIA's driver library gives no readings (error " + e + ")"); } }
         public CardReading Now()
         {
             // (what the card does not tell stays empty)
@@ -25,6 +25,6 @@ namespace Ltl
             if (nvmlDeviceGetUtilizationRates(card, out var u) == 0) { r.Busy = u.Card; r.MemBusy = u.Memory; } if (nvmlDeviceGetMemoryInfo(card, out var m) == 0) r.MemUsedMb = m.Used / 1048576.0;
             if (nvmlDeviceGetCurrentClocksThrottleReasons(card, out var bits) == 0) r.Throttle = (int)bits; r.PowerKind = "the driver's (NVML)"; return r;
         }
-        public void Dispose() => nvmlShutdown();
+        public void Dispose() { if (disposed) return; disposed = true; nvmlShutdown(); }
     }
 }

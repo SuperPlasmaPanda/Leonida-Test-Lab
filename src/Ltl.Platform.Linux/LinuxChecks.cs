@@ -138,6 +138,24 @@ namespace Ltl
                 }
                 finally { Directory.Delete(dir, true); }
             });
+            step("linux: a program that isn't allowed to run says so by name", () =>
+            {
+                string file = Lab.R("selftest-not-allowed"), o = Lab.R("selftest-left.txt"), why = "it started"; File.WriteAllText(file, "#!/bin/sh\nexit 0\n");
+                try
+                {
+                    try { Os.Processes.StartTracked(file, "", "/", o, o + "2"); } catch (Exception e) { why = e.Message; } Must(why.Contains("selftest-not-allowed isn't allowed to run") && why.Contains("chmod +x"), "for a test: " + why);
+                    why = "it started"; try { Os.Processes.StartPlay(new ProcessStartInfo(file) { UseShellExecute = false }); } catch (Exception e) { why = e.Message; } Must(why.Contains("isn't allowed to run"), "for Play: " + why);
+                }
+                finally { foreach (var f in new[] { file, o, o + "2" }) File.Delete(f); }
+            });
+            step("linux: the key that stops a test is taken while it is asked for, and given back", () =>
+            {
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return;   // (no desktop here, like GitHub's checks)
+                int pressed = 0; using var over = new LinuxOverGame(IntPtr.Zero, Environment.ProcessId, () => pressed++, mayAsk: false);
+                void Until(bool works, string what) { for (int i = 0; i < 100 && over.KeyWorks != works; i++) System.Threading.Thread.Sleep(20); Must(over.KeyWorks == works, what); }
+                over.Key(true, 6, 0x7B); Until(true, "Ctrl+Shift+F12 was not taken");
+                over.Key(false, 0, 0); Until(false, "the key was kept");
+            });
             step("linux: when the PC and a program were started, sleep counted", () =>
             {
                 var btime = DateTimeOffset.FromUnixTimeSeconds(long.Parse(File.ReadLines("/proc/stat").First(l => l.StartsWith("btime ")).Substring(6))).LocalDateTime;

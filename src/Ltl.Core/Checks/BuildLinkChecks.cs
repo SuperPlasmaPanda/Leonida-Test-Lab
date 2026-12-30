@@ -79,6 +79,12 @@ namespace Ltl
                 foreach (var (card, want) in new[] { ("nvidia", $"larp-{end}-FULL.zip"), ("amd", $"larp-amd-{end}-amd-FULL.zip"), ("intel", $"larp-arc-{end}-arc-FULL.zip"), ("", $"larp-{end}-FULL.zip") })
                     foreach (var order in new[] { files, files.Reverse() }) Must(BuildFile.Pick(order, card) == want, $"for \"{card}\": {BuildFile.Pick(order, card)}");
             });
+            step("a release with files for other systems only is refused, and says so", () =>
+            {
+                foreach (var file in new[] { Os.Name == "Linux" ? "game-windows-x64.zip" : "game-linux-x64.zip", "game-arm64.zip", "game-macos.zip" })
+                { string said = null; try { BuildFile.Pick(new[] { file }, "nvidia"); } catch (Exception e) { said = e.Message; } Must(said?.Contains(file) == true, file + ": " + (said ?? "taken")); }
+                foreach (var file in new[] { "game.zip", "Build-windows-linux.zip", "game-x64-arm64.zip" }) Must(BuildFile.Pick(new[] { file }, "nvidia") == file, file + " was refused");
+            });
             step("a build pack's pinned commit: from a copy of the project, that commit and no other", () =>
             {
                 var git = Packs.GitHere(); if (git == null) { log?.Add("left out, not checked: a build pack's pinned commit: no Git on this PC"); return; }   // (no Git on this PC: it is downloaded when a pack needs it)
