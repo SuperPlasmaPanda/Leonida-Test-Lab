@@ -106,26 +106,27 @@ namespace Ltl
                 return probedRows;
             }
         }
-        public static string PrefixIn(byte[] program)
-        {
-            var s = System.Text.Encoding.ASCII.GetString(program); return s.Contains("--execute") && !IsLauncherWindow(s) ? SettingsPrefix(s) : "";
-        }
+        public static string PrefixIn(byte[] program) => PrefixIn(new ProgramText(program));
+        static string PrefixIn(ProgramText program) { var words = program.Which(LauncherWords); return words.Contains(Executes) && !IsLauncherWindow(words) ? SettingsPrefix(program) : ""; }
         // The prefix of the settings a program or library reads, by its <PREFIX>_GAME_DIR; "": it has none.
-        internal static string SettingsPrefix(string s)
+        internal static string SettingsPrefix(ProgramText program)
         {
-            var best = Regex.Matches(s, @"(?<![A-Z0-9_])([A-Z][A-Z0-9]{2,14})_GAME_DIR(?![A-Z0-9_])").Cast<Match>().GroupBy(m => m.Groups[1].Value).OrderByDescending(g => g.Count()).FirstOrDefault();
+            const string end = "_GAME_DIR"; var best = program.All(new Regex($"(?<![A-Z0-9_])[A-Z][A-Z0-9]{{2,14}}{end}(?![A-Z0-9_])")).GroupBy(m => m.Substring(0, m.Length - end.Length)).OrderByDescending(g => g.Count()).FirstOrDefault();
             if (best != null) return best.Key + "_";
             // (texts lie end to end in a program, so the name may have another's end in front of it, and the next behind: DIRLARP_GAME_DIRLARP. The right
             //  start is the one the program's other settings have, standing by themselves)
-            var glued = Regex.Match(s, @"([A-Z0-9]{3,25})_GAME_DIR"); if (!glued.Success) return "";
-            var w = glued.Groups[1].Value;
-            var own = Enumerable.Range(0, w.Length - 2).Select(i => w.Substring(i)).Where(p => char.IsLetter(p[0])).Select(p => (Name: p, Times: Regex.Matches(s, "(?<![A-Z0-9_])" + p + "_[A-Z]").Count)).OrderByDescending(p => p.Times).FirstOrDefault();
+            var glued = program.First(new Regex("[A-Z0-9]{3,25}" + end)); if (glued == null) return "";
+            var w = glued.Substring(0, glued.Length - end.Length);
+            var names = Enumerable.Range(0, w.Length - 2).Select(i => w.Substring(i)).Where(p => char.IsLetter(p[0])).ToList(); var times = program.Count(names.Select(p => new Regex("(?<![A-Z0-9_])" + p + "_[A-Z]")).ToList());
+            var own = names.Zip(times, (name, n) => (Name: name, Times: n)).OrderByDescending(p => p.Times).FirstOrDefault();
             return own.Times >= 3 ? own.Name + "_" : "";
         }
         // A launcher with a window of its own that starts the game's program: it knows `run <game> --execute` and <PREFIX>_GAME_DIR
         // too (Arc VI, VIBox, Fortuna). Told by what only one of them has: the launcher what draws its window (a web page, egui),
         // the game's program the Windows calls with which it lays out the console's memory.
-        static bool IsLauncherWindow(string program) => new[] { "WebView2", "tauri", "egui" }.Any(program.Contains) && !LaysOutMemory.Any(program.Contains);
+        static bool IsLauncherWindow(ICollection<string> words) => DrawsWindow.Any(words.Contains) && !LaysOutMemory.Any(words.Contains);
+        const string Executes = "--execute"; static readonly string[] DrawsWindow = { "WebView2", "tauri", "egui" };
+        static string[] LauncherWords => DrawsWindow.Concat(LaysOutMemory).Append(Executes).ToArray();
         static readonly string[] LaysOutMemory = { "VirtualAlloc2", "MapViewOfFile3" };
         // The program that is the game itself, not another that only knows how to start it (a pack's own: by its name).
         public static bool IsGame(string exe) { var e = OfExe(exe); return e != null && (!e.VictoryKin || RunsGame(exe)); }
@@ -140,7 +141,7 @@ namespace Ltl
                 var fi = new FileInfo(exe ?? ""); if (!fi.Exists || !Os.Processes.IsProgram(fi.FullName) || fi.Length < (1 << 20) || fi.Length > (500L << 20)) return null;
                 string size = fi.Length.ToString(), date = fi.LastWriteTimeUtc.Ticks.ToString();
                 var row = Probed().FirstOrDefault(p => string.Equals(p[0], fi.FullName, StringComparison.OrdinalIgnoreCase) && p[1] == size && p[2] == date);
-                var env = row != null ? row[3] : PrefixIn(File.ReadAllBytes(fi.FullName));
+                var env = row != null ? row[3] : PrefixIn(new ProgramText(fi.FullName));
                 if (row == null) lock (kin) try { Directory.CreateDirectory(Path.GetDirectoryName(ProbedFile)); File.AppendAllText(ProbedFile, $"{fi.FullName}|{size}|{date}|{env}\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (env == "") return null;
                 // (the VI-Ultrawide add-on built into a fork: its program names the add-on's options file and its own switch,
@@ -210,6 +211,7 @@ namespace Ltl
         public static string FindExe(string tree, Engine only = null)
         {
             if (!Directory.Exists(tree ?? "")) return null;
+            if (only == null && SetUp.ProgramIn(tree) is string made) return made;   // (got ready by the build's own tool: over the parts it was made from)
             // (one walk of the folder for every name, not one per name: a source tree with its build output is big)
             var exes = ExesIn(tree);
             // (a VIctory fork's pack names its program, but a build may ship a launcher window of the same name beside the
@@ -230,9 +232,9 @@ namespace Ltl
                 if (Hustler.NotSetUp(tree) is string launcher) return $"this build isn't set up yet: it makes its game program from your own copy of the game. Open its launcher ({launcher}) once, let it set itself up, then add the folder again";
                 foreach (var p in ExesIn(tree ?? "").Where(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && new FileInfo(p).Length is > (1 << 20) and < (500L << 20)))
                 {
-                    var s = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(p));
+                    var s = new ProgramText(p).Which(LauncherWords);
                     if (LaysOutMemory.All(s.Contains)) return $"its game program ({Path.GetFileName(p)}) is of a kind the Test Lab does not know how to start: it runs from the build's own launcher only";
-                    if (s.Contains("--execute") && IsLauncherWindow(s)) return $"only the build's launcher ({Path.GetFileName(p)}) is there, not the game's program. Start the launcher once and let it get its files, then add the folder again";
+                    if (s.Contains(Executes) && IsLauncherWindow(s)) return $"only the build's launcher ({Path.GetFileName(p)}) is there, not the game's program. Start the launcher once and let it get its files, then add the folder again";
                 }
                 return Directory.Exists(tree ?? "") ? NoGame(Directory.EnumerateFiles(tree, "*", SearchOption.AllDirectories).Select(Path.GetFileName)) : null;
             }
@@ -335,7 +337,7 @@ namespace Ltl
         // only used as it is when it cannot be renamed (a game still has it open), and never taken from a build of that name.
         public static string CacheName(string dir)
         {
-            var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? "";
+            var now = U.BuildName(Data.TreeOf(dir ?? "")) ?? ""; if (SetUp.IsMade(dir)) return now;   // (new: no folder of before is its own)
             try
             {
                 // (each folder the name passes over, from the program's up: "bin" first, then "runtime", which was a build's name until 3.0.2)

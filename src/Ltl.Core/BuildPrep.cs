@@ -39,14 +39,14 @@ namespace Ltl
             string kind = "";
             try
             {
-                var text = System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(exe));
-                foreach (var c in new[] { "precompile", "prepare-shaders", "prewarm", "prepare" })
+                var commands = new[] { "precompile", "prepare-shaders", "prewarm", "prepare" }; const string done = "preload done"; var text = new ProgramText(exe).Which(commands.Append(prefix + "PRELOAD").Append(done).ToArray());
+                foreach (var c in commands)
                 {
                     if (!text.Contains(c)) continue;
                     var help = U.Run(exe, c + " --help", Path.GetDirectoryName(exe), 30000) ?? "";
                     if (Regex.IsMatch(help, @"Usage:\s+\S+\s+" + Regex.Escape(c) + @"(?![\w-])")) { kind = "cmd:" + c; break; }
                 }
-                if (kind == "" && !string.IsNullOrEmpty(prefix) && text.Contains(prefix + "PRELOAD") && text.Contains("preload done")) kind = "preload:" + prefix;
+                if (kind == "" && !string.IsNullOrEmpty(prefix) && text.Contains(prefix + "PRELOAD") && text.Contains(done)) kind = "preload:" + prefix;
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             lock (prepKind) prepKind[key] = kind;
@@ -122,12 +122,17 @@ namespace Ltl
             if (jobs > 0 && Regex.IsMatch(help, @"--jobs\s*<")) a.Add("--jobs " + jobs);
             if (Regex.IsMatch(help, @"--cache-dir\s*<")) { var cd = cacheDir(); if (cd == null) return null; a.Add($"--cache-dir \"{cd}\""); }
             if (Regex.IsMatch(help, @"--scan\s*<") && gameFiles().FirstOrDefault(p => p.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase)) is string rpf) a.Add($"--scan \"{rpf}\"");
+            // (EngineHook: "precompile <EXE>", the game's own program, without which it refuses to begin)
+            if (Regex.IsMatch(help, @"Usage:[^\n]*(?<!--[\w-]+[ =])<(EXE|GAME_EXE|GAME|TITLE)>") && gameFiles().Where(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => Path.GetFileName(p).ToLowerInvariant() is "game_scarlett_master.exe" or "game.exe").FirstOrDefault() is string game) a.Add($"\"{game}\"");
             if (Regex.IsMatch(help, @"\[PATHS\]")) a.AddRange(gameFiles().Select(p => "\"" + p + "\""));
             return string.Join(" ", a);
         }
         // The same for Play's Warm up, asked of the program itself with the settings it will run with (on a worker: it can take seconds).
         internal static string PrepArgs(string exe, string command, Dictionary<string, string> env) =>
             PrepArgs(command, U.Run(exe, command + " --help", Path.GetDirectoryName(exe), 30000) ?? "", () => PrepCacheDir(env, listed: true), GameFilesForPrep, ShaderThreads.Jobs());
+
+        // A command that refused its arguments, before it did anything (the words every build's command line has for it).
+        internal static bool Refused(int code, string said) => code == 2 && Regex.IsMatch(said, @"^\s*error: ", RegexOptions.Multiline) && said.Contains("try '--help'");
 
         // Were this program's shaders prepared for a test before, as it is now (not replaced since)? From the notes PrepareBuild leaves.
         public static bool Prepared(string exe)
@@ -170,7 +175,7 @@ namespace Ltl
                 what = $"the build's own `{c}`";
             }
             else if (kind.StartsWith("pack:")) { args = Engine.OfExe(exe).Args(kind.Substring(5), null); what = "the build's own shader preparation"; workDir = Lab.GameDir; }   // (it reads the game's list of shaders from the folder it is started in)
-            else if (kind.StartsWith("own:") && Hustler.Lacks(exe, warmUp: true) is string parts) { Event($"{r.Label}: run without its shader warm-up, so it may make shaders while it is timed: {parts}"); return null; }
+            else if (kind.StartsWith("own:") && Hustler.Lacks(exe, warmUp: true, cache: env.TryGetValue(Engine.OfExe(exe).Env + "CACHE_DIR", out var kept) ? kept : null) is string parts) { Event($"{r.Label}: run without its shader warm-up, so it may make shaders while it is timed: {parts}"); return null; }
             else if (kind.StartsWith("own:")) { args = ""; what = "the build's own shader warm-up"; }
             else { args = gameArgs; what = $"the build's own preload ({kind.Substring(8)}PRELOAD=1)"; }
 
@@ -184,6 +189,7 @@ namespace Ltl
             if (DiskRoom.Short(room, DiskRoom.StartGb) is string noRoom) return "not run: no shader preparation: " + noRoom;
             WaitForThePlayer(r, 7); r.Progress("Preparing shaders: " + what, 7);
             Event($"{r.Label}: preparing shaders with {what} before the benchmark (at most {limit} min): {Path.GetFileName(exe)} {(args.Length > 160 ? args.Substring(0, 160) + "..." : args)}");
+            BugReport.ToolStarted(BugReport.PrepAt(r.Label), exe, args);
             double t0 = Clock; double Mins() => (Clock - t0) / 60; IChild child = null; int code = -1; bool timedOut = false;
             try
             {
@@ -207,12 +213,15 @@ namespace Ltl
 
             string outText = (File.Exists(log) ? U.Read(log) : "") + "\n" + (File.Exists(err) ? U.Read(err) : "");
             string last = outText.Split('\n').Select(l => Regex.Replace(l, @"\x1b\[[0-9;]*m", "").Trim()).Where(l => l != "").LastOrDefault() ?? "";
-            string mins = $"{Mins():0.0} min";
+            string mins = $"{Mins():0.0} min"; BugReport.ToolEnded(BugReport.PrepAt(r.Label), timedOut ? $"stopped after {mins}, still going" : $"ended by itself with exit code {code} after {mins}");
             string missing = Runner.NotAllMade(outText); bool ok = !timedOut && code == 0 && missing == null && (!kind.StartsWith("preload:") || outText.Contains("preload done"));
             if (!ok)
             {
                 var why = timedOut ? $"still going after {limit} min" : code != 0 ? $"it ended with code {code}" : missing ?? "it ended without saying its preload was done";
                 if (kind == "cmd:prewarm" || kind == "cmd:prepare") { Event($"{r.Label}: {what} did not finish ({why}; see {r.Label}-prep.log): the game is started all the same, as its own launcher does, and may make shaders while it is timed"); return null; }
+                // (it didn't take how it was called and made nothing: that is no half-made cache. A run that makes shaders while it is timed isn't counted, as ever)
+                if (!timedOut && kind.StartsWith("cmd:") && Refused(code, outText)) { Event($"{r.Label}: {what} doesn't take what the Test Lab asks of it ({U.Lines(err).Concat(U.Lines(log)).FirstOrDefault(l => l.StartsWith("error:")) ?? last}; see {r.Label}-prep.log): run without it, so the game may make shaders while it is timed"); BugReport.FromPrep(r.Label, U.BuildName(r.Tree), exe, args, "it refused how the Test Lab called it"); return null; }
+                BugReport.FromPrep(r.Label, U.BuildName(r.Tree), exe, args, why);
                 return $"not run: the build's shader preparation did not finish ({why}; its last line: {(last.Length > 200 ? last.Substring(0, 200) : last)}; see {r.Label}-prep.log)";
             }
             Directory.CreateDirectory(Path.GetDirectoryName(note));

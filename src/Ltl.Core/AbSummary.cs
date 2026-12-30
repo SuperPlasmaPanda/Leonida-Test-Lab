@@ -43,7 +43,7 @@ namespace Ltl
         static string Status(string label) { var f = Lab.R(label + "-status.txt"); return File.Exists(f) ? U.Read(f).Trim() : null; }
         static double? Num(object o) { if (o is double d) return d; if (o is int i) return i; if (o is long l) return l; if (o != null && U.TryD(Convert.ToString(o, U.Inv), out var x)) return x; return null; }
         static double? Mean(IEnumerable<double?> v) { var l = v.Where(x => x != null).Select(x => x.Value).ToList(); return l.Count > 0 ? l.Average() : (double?)null; }
-        static IEnumerable<string> ReadLines(string path)
+        internal static IEnumerable<string> ReadLines(string path)
         {
             if (!File.Exists(path)) yield break;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var sr = new StreamReader(fs, true))

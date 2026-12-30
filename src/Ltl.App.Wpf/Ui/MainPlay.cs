@@ -169,8 +169,8 @@ namespace Ltl
             Os.Cards.PreferFast(psi.FileName);
             long cacheBefore = shaderSize.TryGetValue(k.Name, out var cb) ? cb : -1; string exe = k.Exe, tree = k.Dir;   // (the cache size is measured in the background for the Play page; never read here)
             // (the start reads the game's lines itself; the lock is held over the start, so the timer's line comes before the game's own)
-            var ansi = new Regex(@"\x1b\[[0-9;]*m");
-            Action<string> said = log == null ? null : new Action<string>(l => { lock (gate) { try { log.WriteLine(ansi.Replace(l, "")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } });
+            var ansi = new Regex(@"\x1b\[[0-9;]*m"); long heard = 0; bool closed = false;
+            Action<string> said = log == null ? null : new Action<string>(l => { lock (gate) { heard = Environment.TickCount64; if (closed) return; try { log.WriteLine(ansi.Replace(l, "")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } } });
             try { lock (gate) { playProc = Os.Processes.StartPlay(psi, timerDll, said); if (timerDll != null) log?.WriteLine("Card timer: " + (Os.Processes.LoadQueued ? "put into the game" : "could not be put into the game")); } }
             catch (Exception ex) { Hustler.TakeBack(); try { log?.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } NotPlayed($"{k.Name} could not be started: {ex.Message}"); return; }
             if (fill != null) { var gamePid = (uint)playProc.Id; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen(gamePid, fill); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }); }   // (on the main screen, also where the desktop opened it on another)
@@ -209,11 +209,14 @@ namespace Ltl
                     {
                         // (started itself anew: its end is told when the new one ends)
                         if (StartedAnew.Of(exe, p.Id, started) is { } next) { p = next; p.Exited += over; p.EnableRaisingEvents = true; return; }
-                        Hustler.TakeBack(); System.Threading.Thread.Sleep(300); int secs = (int)clock.Elapsed.TotalSeconds; int code = 0; try { code = p.ExitCode; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                        Hustler.TakeBack(); int secs = (int)clock.Elapsed.TotalSeconds; System.Threading.Thread.Sleep(300);
+                        // (its last words may still be on their way, and they say most about a crash: until none came for 0.3 s, 3 s at the most)
+                        for (long until = Environment.TickCount64 + 3000; Environment.TickCount64 < until; System.Threading.Thread.Sleep(50)) lock (gate) if (Environment.TickCount64 - heard >= 300) break;
+                        int code = 0; try { code = p.ExitCode; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                         double cm, lim, free; string mem = Os.Pc.Memory(out cm, out lim, out free) ? $"{Os.Name} had {cm / 1024:0.0} of {lim / 1024:0.0} GB committed and {free / 1024:0.0} GB of RAM free" : "";
                         string why; lock (gate) why = logFile == null ? PlayRecord.Why(code) : PlayRecord.Why(code, logFile, 20);
                         string end = $"Ended after {secs / 60}:{secs % 60:00} with exit code {code} ({why}). " + mem + ".";
-                        if (log != null) try { lock (gate) { log.WriteLine(); log.WriteLine(end); log.Dispose(); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (the disk is full: the rest is done all the same)
+                        if (log != null) try { lock (gate) { log.WriteLine(); log.WriteLine(end); closed = true; log.Dispose(); } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (the disk is full: the rest is done all the same)
                         Runner.Event($"play: {name} {char.ToLower(end[0]) + end.Substring(1)}{(logFile == null ? "" : " Log: " + logFile)}");
                         if (logFile != null) PlayRecord.Save(name, logFile, passed, started, secs, code, end, exe, tree, playCache, cacheBefore);
                         var lf = logFile; win.Dispatcher.BeginInvoke(new Action(() => PlayClosed(name, started, secs, code, end, lf)));

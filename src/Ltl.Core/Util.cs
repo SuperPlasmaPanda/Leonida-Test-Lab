@@ -162,6 +162,7 @@ namespace Ltl
             try { var f = Lab.R("display-names.txt"); if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i > 0 && l.Substring(i + 1).Trim() != "") d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch { }
             return names = d;
         }
+        internal static void ForgetNames() => names = null;   // (the self-check's)
         public static void SetName(string build, string name)
         {
             var d = new Dictionary<string, string>(Names(), StringComparer.OrdinalIgnoreCase); name = (name ?? "").Replace("=", " ").Replace("\r", " ").Replace("\n", " ").Trim();
@@ -209,10 +210,18 @@ namespace Ltl
             // game program inside (many forks ship <release>\Larp\bin\larp.exe: every one of them would be "Larp").
             return Leaf(NameFolder(t, ProgramsIn(t)));
         }
+        // The names a build outside Builds had in earlier versions, which others could have too: "native" until 4.0.1, "files" until 4.0.0, "runtime"
+        // until 3.0.2, and the folder's as it is now, before a name of its own was kept for it.
+        internal static List<string> NamesBefore(string dir)
+        {
+            var t = Paths.Bare(Paths.Local(dir)); var end = NameFolder(t, ProgramsIn(t)); var all = new List<string>();
+            for (var at = t; at.Length > end.Length; at = Path.GetDirectoryName(at)) if (Leaf(at).ToLowerInvariant() is "native" or "files" or "runtime") all.Add(Leaf(at));
+            all.Add(Leaf(end)); return all;
+        }
         // The folder a build has its name from: the first one up that is neither generic nor named after a program in it (programs; null: only generic ones are passed over).
         internal static string NameFolder(string t, HashSet<string> programs)
         {
-            while (Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app|runtime|files)$", RegexOptions.IgnoreCase) || programs?.Contains(Leaf(t) ?? "") == true)
+            while (Regex.IsMatch(Leaf(t) ?? "", "^(bin|src|build|dist|out|x64|release|debug|target|app|runtime|files|native)$", RegexOptions.IgnoreCase) || programs?.Contains(Leaf(t) ?? "") == true)
             { string up; try { up = Path.GetDirectoryName(t); } catch { break; } if (string.IsNullOrEmpty(up) || up.Length <= 3) break; t = up; }
             return t;
         }

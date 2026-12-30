@@ -17,6 +17,7 @@ namespace Ltl
 {
     public partial class MainUi
     {
+        System.Threading.ManualResetEventSlim notesRead;   // (an update's patch notes, once closed: a question that comes with the first start waits for that; null: none)
         string newerLab;   // (a newer release's version, found at start: the Update button gets a dot)
 
         void UpdateLater()
@@ -26,7 +27,7 @@ namespace Ltl
             // the first start of a new version (after an update): its own patch notes, once
             var seen = Lab.Get("LabVersionSeen", ""); Lab.Set("LabVersionSeen", Report.Version);
             if (seen != "" && seen != Report.Version) U.Log(Lab.R("lab-updates.txt"), $"{DateTime.Now:s} now running {Report.Version} (was {seen}): ok");
-            if (seen != "" && seen != Report.Version) win.Dispatcher.BeginInvoke(new Action(() => LabNotes(seen)), DispatcherPriority.ApplicationIdle);
+            if (seen != "" && seen != Report.Version) { var read = notesRead = new System.Threading.ManualResetEventSlim(); win.Dispatcher.BeginInvoke(new Action(() => { var w = LabNotes(seen); if (w == null) read.Set(); else w.Closed += (s, e) => read.Set(); }), DispatcherPriority.ApplicationIdle); }
             Task.Run(async () =>
             {
                 await Task.Delay(8000);
@@ -94,14 +95,14 @@ namespace Ltl
         internal static void SetFrame(Window w, UIElement content) => ((DockPanel)w.Content).Children.Add(content);
 
         // The Test Lab's own CHANGELOG.md (beside the program): the sections newer than "from" (or this version's alone)
-        void LabNotes(string from = null)
+        Window LabNotes(string from = null)
         {
             var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CHANGELOG.md");
             // (asked for by a click: never nothing. After an update, with nothing to tell, no window.)
-            if (!File.Exists(f)) { if (from == null) Box("The patch notes (CHANGELOG.md) are not beside the Test Lab's program.", "What's new"); return; }
+            if (!File.Exists(f)) { if (from == null) Box("The patch notes (CHANGELOG.md) are not beside the Test Lab's program.", "What's new"); return null; }
             var keep = NotesFor(File.ReadAllText(f), from, Report.Version);
-            if (keep.Count == 0) { if (from == null) Box("The patch notes have nothing on version " + Report.Version + ".", "What's new"); return; }
-            ShowNotes($"What's new in the Test Lab {Report.Version}", string.Join("\n", keep));
+            if (keep.Count == 0) { if (from == null) Box("The patch notes have nothing on version " + Report.Version + ".", "What's new"); return null; }
+            return ShowNotes($"What's new in the Test Lab {Report.Version}", string.Join("\n", keep));
         }
         // The sections of the patch notes to show: after an update from version "from" those of every newer version, on a
         // click (from null) this version's own.

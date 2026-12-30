@@ -135,6 +135,9 @@ namespace Ltl
             step("the shader commands of more builds are known, called as their help says", () =>
             {
                 string args(string c, string help) => Runner.PrepArgs(c, help, () => null, () => new[] { "G/shaders.rpf", "G/game.exe" });
+                Must(args("precompile", "Usage: enginehook.exe precompile <EXE>\n\nArguments:\n  <EXE>  The title executable\n") == "precompile \"G/game.exe\"", args("precompile", "Usage: enginehook.exe precompile <EXE>\n"));
+                Must(args("precompile", "Usage: larp.exe precompile --title <TITLE>\n") == "precompile", "an option's value taken for the game");
+                Must(Runner.Refused(2, "error: the following required arguments were not provided:\n  <EXE>\n\nFor more information, try '--help'.") && !Runner.Refused(1, "error: no room") && !Runner.Refused(2, "error: no room"), "refused");
                 Must(args("prewarm", "Usage: larp.exe prewarm [OPTIONS]\n\nOptions:\n      --scan <SCAN>\n") == "prewarm --scan \"G/shaders.rpf\"", args("prewarm", "Usage: larp.exe prewarm [OPTIONS]\n\nOptions:\n      --scan <SCAN>\n"));
             });
         }

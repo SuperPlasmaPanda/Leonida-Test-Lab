@@ -255,6 +255,10 @@ namespace Ltl
                     var entry = Path.Combine(at, "applications", "leonida-test-lab.desktop"); var icon = Path.Combine(at, "icons/hicolor/48x48/apps/leonida-test-lab.png"); Directory.CreateDirectory(Path.GetDirectoryName(icon)); File.WriteAllText(icon, "");
                     LinuxDesktop.InMenu("/lab/leonida-test-lab", false); LinuxDesktop.OutOfMenu("/other/leonida-test-lab"); Must(File.Exists(entry) && File.Exists(icon), "another Lab's entry was removed");
                     LinuxDesktop.OutOfMenu("/lab/leonida-test-lab"); Must(!File.Exists(entry) && !File.Exists(icon), "the entry or its picture is still there");
+                    // (a second Lab opened and closed while the first is there; one whose folder is gone gives its place up)
+                    var first = Path.Combine(at, "first-lab"); File.WriteAllText(first, ""); LinuxDesktop.InMenu(first, false); LinuxDesktop.InMenu("/second/leonida-test-lab", false); LinuxDesktop.OutOfMenu("/second/leonida-test-lab");
+                    Must(File.Exists(entry) && File.ReadAllText(entry).Contains("TryExec=" + first), "a second Lab took the first one's entry");
+                    File.Delete(first); LinuxDesktop.InMenu("/second/leonida-test-lab", false); Must(File.ReadAllText(entry).Contains("TryExec=/second/"), "a Lab that is gone keeps the entry");
                 }
                 finally { Environment.SetEnvironmentVariable("XDG_DATA_HOME", was); if (Directory.Exists(at)) Directory.Delete(at, true); }
             });

@@ -1,5 +1,18 @@
 # Changes
 
+## 4.0.2
+
+- A build the whole Benchmark worked in once keeps it, whatever fails later. Before, one crash at the start, which the Lab tries again by itself, could be enough to leave only the deck. Closing the game yourself doesn't count as a failed start any more either. Builds that lost it that way have it back
+- Builds with their program in a folder called "native", such as Coroq and Vodka Continued, are named after their own folder. Before, all of them were "native": adding one gave its name to the others, and their results came under one name. Results saved that way go back to the build they are from
+- A Lab that already mixed up such builds puts itself right when it opens: each gets its own name, and one that had vanished is back in the list. Build folders and results are not touched, and the Lab's own lists are copied to Data\Results\Internal\before-repair first
+- A downloaded build and one in a folder of yours no longer share a name, results and shaders when they are called alike: the second one gets a name of its own. Two builds in folders such as "fork 2" and "fork\2" no longer push each other off the list
+- EngineHook's shader preparation is called the way it wants to be. If a build's shader command refuses to start, the benchmark still runs and says so
+- A bug report you send from the Lab says enough to find such problems without asking you for files: the builds in the Lab and their names, how the last tests and games of every build ended, what the Lab put right or updated, how the last shader preparation, warm-up and setup of a build went, a build's own crash log and a few of the Lab's settings. Folders and your name are still taken out, and "Show what gets sent" shows all of it first
+- Vodka Continued runs with its Native renderer. The Lab lets the build's own tool make the parts that were missing and asks before anything is downloaded. Its first start no longer waits for a click, and its launcher's helper is no longer started as if it were the game
+- The Lab needs far less memory to look into a build's program. It took up to nine times the program's size, so Windows could note the Lab as leaking memory and its window could stand still for a moment (#75)
+- A game's last words before it closed could be missing from its Play log, and a build's Play page showed no settings of the last Play while that game was still running (#75)
+- Linux: a second copy of the Lab no longer takes the first one's place in the start menu and removes it when it closes
+
 ## 4.0.1
 
 - nativ64: the upscaler list on the Play page offers DLSS

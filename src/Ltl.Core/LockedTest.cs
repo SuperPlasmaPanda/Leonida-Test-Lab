@@ -86,10 +86,12 @@ namespace Ltl
         // A build with a script host of its own where the locked test never got as far as the world, twice in a row: the older version
         // runs from then on, until the build's program or the Lab's add-on is another, or LOCKED=1 gets there. A line a try: the program.
         internal const int Tries = 2;
-        static string Kept => Path.Combine(RouteBench.Own, "locked-not-reached.log");
-        internal static bool HostOfItsOwn(string exe, string workDir) => new[] { Path.GetDirectoryName(exe) ?? workDir, workDir }.Any(d => File.Exists(Path.Combine(d, "xinput1_4.dll")) || Directory.Exists(Path.Combine(d, "script-host")));
+        static string Kept => Path.Combine(RouteBench.Own, "locked-tries.log");   // (4.0's list, locked-not-reached.log, also has starts that said nothing about the add-on: not read any more)
+        internal static bool HostOfItsOwn(string exe, string workDir) => new[] { Path.GetDirectoryName(exe) ?? workDir, workDir }.Any(d => Path.Combine(d, "xinput1_4.dll") is var own && File.Exists(own) && !OurOwn(own) || Directory.Exists(Path.Combine(d, "script-host")));
+        // The Lab's own add-on, there for a run or left behind by one, is no host of the build's.
+        static bool OurOwn(string file) { try { return RouteBench.Host() is string ours && new FileInfo(ours).Length == new FileInfo(file).Length && StagedFile.Hash(ours) == StagedFile.Hash(file); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; } }
         static string Program(string exe) { var f = new FileInfo(exe); var host = Os.Processes.FlightHost() ?? RouteBench.Host(); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{(host == null ? "" : StagedFile.Hash(host))}"; }
-        internal static string GaveUp(string exe) { var me = Program(exe); return U.Lines(Kept).Count(l => l == me) < Tries ? null : $"it did not get into the world with this build's own script host in {Tries} tries (LOCKED=1 tries again)"; }
+        internal static string GaveUp(string exe) { var me = Program(exe); var kept = U.Lines(Kept); return kept.Contains(Worked + me) || kept.Count(l => l == me) < Tries ? null : $"the Lab's camera add-on did not get into the world in this build in {Tries} tries (LOCKED=1 tries again)"; }
         // Why a route only the Lab's add-on can fly can't be flown in this build; null: it can. The add-on did not get into the world there, and the
         // build's own host may fly it wrong (RouteBench.ZoneWords): said, not measured.
         internal static string NoWay(string system, string exe, string workDir, string route, Engine engine, IList<string> lines) =>
@@ -98,11 +100,17 @@ namespace Ltl
         // Whether the Benchmark can run in this build here: the Lab has its route, and nothing is known against it.
         internal static bool CanBenchmark(string exe) => File.Exists(Shipped(Benchmark)) && (string.IsNullOrEmpty(exe) || NoWay(Os.Name, exe, Path.GetDirectoryName(exe), Shipped(Benchmark), Engine.OfExe(exe), new string[0]) == null);
         internal const string PlacesShown = "city, night, deck, road and coast";
-        internal static void Flown(string exe, IEnumerable<string> log)
+        const string Worked = "worked|";
+        // again: the runner's own second go at a start that failed (RETRY=1). Both are one try: one crash would give the build up otherwise.
+        // A program the add-on got into the world in once is never given up: what fails there later is something else.
+        // record: the run's crash record, if its game closed by itself. One with nothing of a crash in it (BugReport.Worth) was closed by the
+        // person, who may do that as often as they like before the first good run: no try (a tester lost the whole benchmark that way, 29 Dec 2026).
+        internal static void Flown(string exe, IEnumerable<string> log, bool again = false, string[] record = null)
         {
-            bool there = log.Any(l => l.Contains("the world is shown") || l.Contains("screen faded in")); var me = Program(exe); var tries = U.Lines(Kept).ToList();
-            bool past = tries.RemoveAll(l => l.StartsWith(me.Split('|')[0] + "|") && (there || l != me)) > 0; if (there && !past) return;   // (nothing is kept of a program that worked, or is another now)
-            if (!there) tries.Add(me);
+            bool there = log.Any(l => l.Contains("the world is shown") || l.Contains("screen faded in")); var me = Program(exe); var tries = U.Lines(Kept).Where(l => l != "").ToList();
+            if (tries.Contains(Worked + me) || !there && (again && tries.Contains(me) || record is { Length: > 0 } && !BugReport.Worth(record))) return;
+            string its = me.Split('|')[0] + "|"; tries.RemoveAll(l => (l.StartsWith(its) || l.StartsWith(Worked + its)) && (there || l != me));   // (nothing is kept of a program that is another now)
+            tries.Add(there ? Worked + me : me);
             Directory.CreateDirectory(RouteBench.Own); U.Write(Kept, string.Join("\r\n", tries) + "\r\n");
         }
 

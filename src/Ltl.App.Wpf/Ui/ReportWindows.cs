@@ -103,7 +103,7 @@ namespace Ltl
             var logsOn = new CheckBox { Style = (Style)win.FindResource("Switch"), VerticalAlignment = VerticalAlignment.Center, IsChecked = false };
             var logsMark = Glyph("\uE73E", 14, GoodC);
             var logsHead = new TextBlock { FontSize = 13, Foreground = Brush(TxtC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            var logsWhat = Gap(Meta("Logs: what your graphics card and its driver can do and refused, the Lab's recent events and errors, the last buttons pressed in it, and the end of the game's log from the last Play" + (pretty != null ? $" of {pretty[0]}" : "") + " and the last benchmark. In every report: the build, this PC's graphics card, processor, memory, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
+            var logsWhat = Gap(Meta("Logs: what your graphics card and its driver can do and refused, the builds in your Lab, how their last tests ended, a few of the Lab's settings, its recent events and errors, the last buttons pressed in it, the last shader warm-up and setup of a build, a build's own crash log, and the end of the game's log from the last Play" + (pretty != null ? $" of {pretty[0]}" : "") + " and the last benchmark. In every report: the build, this PC's graphics card, processor, memory, driver and " + Os.Name + ". Your name, PC name and folders are taken out."), 8);
             var logsRow = new StackPanel { Orientation = Orientation.Horizontal }; var markHost = new Grid { MinWidth = 14 }; markHost.Children.Add(logsMark); markHost.Children.Add(logsOn);
             logsRow.Children.Add(markHost); logsRow.Children.Add(logsHead);
             sp.Children.Add(Gap(Card(Stack(logsRow, logsWhat)), 16));

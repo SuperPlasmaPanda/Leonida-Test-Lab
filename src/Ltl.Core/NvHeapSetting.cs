@@ -19,20 +19,23 @@ namespace Ltl
         // the driver profile the others make, "<build> (shader heap)" (Larp: Darner, Popstar; Beer: Beer).
         // Hustler's family says in its log how much "the driver keeps for this program's programs": a size too, and one that is at least what it asks
         // for (0x40000000 or 0x80000000) will do. Many of them are called hustler.exe and share one profile, so all get the same 2048 MiB.
-        public static Kind KindOf(byte[] exe)
+        public static Kind KindOf(byte[] exe) => KindOf(new ProgramText(exe));
+        static Kind KindOf(ProgramText program)
         {
-            var t = Encoding.ASCII.GetString(exe);
+            const string both = "shader heap / DXCache settings", bit = @"larp-gpu\src\nvprofile.rs", bitToo = "larp-gpu/src/nvprofile.rs", hustlers = "the driver should keep more room for this program";
+            var t = program.Which(both, bit, bitToo, hustlers);
             // (Tequila's newer code: VODKA's file, but it asks for the size, "the shader heap / DXCache settings are not set ... value=0x80000000",
             //  and does not take the bit for it; issues #49 and #50)
-            if (t.Contains("shader heap / DXCache settings")) return Kind.Size;
-            if (t.Contains(@"larp-gpu\src\nvprofile.rs") || t.Contains("larp-gpu/src/nvprofile.rs")) return Kind.Bit;
-            return SizeProfile(t) != null || t.Contains("the driver should keep more room for this program") ? Kind.Size : Kind.None;
+            if (t.Contains(both)) return Kind.Size;
+            if (t.Contains(bit) || t.Contains(bitToo)) return Kind.Bit;
+            return t.Contains(hustlers) || SizeProfile(program) != null ? Kind.Size : Kind.None;
         }
         // The same for a build's program: its own file, or the library beside it that is all of its code (Hustler.cs). Profile: null for None.
         public static (Kind Kind, string Profile) Of(string exe)
         {
-            var b = File.ReadAllBytes(exe); if (KindOf(b) == Kind.None && Hustler.Library(exe) is string library) b = File.ReadAllBytes(library);
-            return (KindOf(b), ProfileName(b, Path.GetFileNameWithoutExtension(exe)));
+            var program = new ProgramText(exe); var kind = KindOf(program);
+            if (kind == Kind.None && Hustler.Library(exe) is string library) kind = KindOf(program = new ProgramText(library));
+            return (kind, ProfileName(program, kind, Path.GetFileNameWithoutExtension(exe)));
         }
 
         // The kind alone, kept until the program changes: a program is a few hundred MB, and the Play page asks again and again.
@@ -47,12 +50,13 @@ namespace Ltl
         public const string BitProfile = "larp", LarpProfile = "Larp (shader heap)";
         // One that names none gets a profile of its program's name ("Hustler (shader heap)"), never Larp's: LMB sets 3072 MiB there, and this build's
         // would then be 3072 or 2048 by whether LMB was ever on the PC.
-        public static string ProfileName(byte[] exe, string program) => KindOf(exe) switch { Kind.Bit => BitProfile, Kind.Size => SizeProfile(Encoding.ASCII.GetString(exe)) ?? Own(program), _ => null };
+        public static string ProfileName(byte[] exe, string program) => ProfileName(new ProgramText(exe), KindOf(exe), program);
+        static string ProfileName(ProgramText exe, Kind kind, string program) => kind switch { Kind.Bit => BitProfile, Kind.Size => SizeProfile(exe) ?? Own(program), _ => null };
         static string Own(string program) { var n = Regex.Replace(program ?? "", "[^A-Za-z0-9]", ""); return (n == "" || !char.IsLetter(n[0]) ? "Game" + n : char.ToUpperInvariant(n[0]) + n.Substring(1)) + " (shader heap)"; }
         // (texts lie end to end in a program: the name is the last word before it, from its capital letter on)
         static readonly Regex Named = new Regex(@"[A-Z][A-Za-z0-9]{1,30} \(shader heap\)");
         static readonly Regex LastWord = new Regex(@"[A-Z]+[a-z0-9]* \(shader heap\)$");
-        static string SizeProfile(string t) => t.Contains(LarpProfile) ? LarpProfile : Named.Match(t) is { Success: true } m ? LastWord.Match(m.Value).Value : null;
+        static string SizeProfile(ProgramText t) => t.Has(LarpProfile) ? LarpProfile : t.First(Named) is string m ? LastWord.Match(m).Value : null;
         // One a build or the Lab made, not the person's own.
         public static bool BuildsOwn(string profile) => profile == BitProfile || Regex.IsMatch(profile ?? "", @"^[A-Z][A-Za-z0-9]* \(shader heap\)$");
 

@@ -47,18 +47,27 @@ namespace Ltl
             var fetch = r.Key("FETCH");
             if (!string.IsNullOrEmpty(fetch))
             {
+                if (Data.FolderFor(r.Tree, !prepare) is var free && free != r.Tree) { Event($"{r.Label}: there is a build named {U.Leaf(r.Tree)} already, so this one is {U.Leaf(free)}"); r.Tree = free; r.Lines.RemoveAll(l => l.StartsWith("REPO=")); r.Lines.Add("REPO=" + free); }
                 try { Fetch(fetch, r.Tree, r); Event("downloaded: " + fetch); }
                 catch (StopRunner) { throw; }
                 catch (Exception e) { try { if (Directory.Exists(r.Tree) && !Directory.EnumerateFileSystemEntries(r.Tree).Any()) Directory.Delete(r.Tree); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } r.Done($"not run: download failed ({fetch}): {e.Message}"); Event($"download failed for {r.Label}: {e.Message}"); return null; }
             }
             // A build that makes its program on this PC, from the player's own game (Hustler.cs): made when it is added, and when it is gone.
             // (also when its launcher's program was picked, which is not the game's)
-            var named = (r.Key("EXE") ?? "").Trim('"'); bool there = File.Exists(named) && Engine.IsGameExe(named) || named == "" && !prepare && Engine.FindExe(r.Tree) != null;
-            if ((r.Has("AUTO=1") || r.Has("PREBUILT=1")) && !there && Hustler.Maker(r.Tree) is { } maker)
+            var named = (r.Key("EXE") ?? "").Trim('"'); var has = File.Exists(named) && Engine.IsGameExe(named) ? named : named == "" && !prepare ? Engine.FindExe(r.Tree) : null;
+            // (one that is there but can't start: the build's own tool may get it ready. A build added by another program of its own, an older renderer, gets the one that tool makes)
+            bool whole = has != null && Hustler.Lacks(has) == null && (!prepare || Hustler.Library(has) != null || !SetUp.CanMake(r.Tree, true));
+            var maker = (r.Has("AUTO=1") || r.Has("PREBUILT=1")) && !whole ? Hustler.Maker(r.Tree) : null; var tool = maker == null ? null : SetUp.Tool(maker.Value.Tool);
+            if (tool != null || maker != null && has == null)
             {
-                r.Progress("Making the build's program from your game", 3);
-                var before = DateTime.UtcNow.AddSeconds(-2); var (made, why) = Hustler.Make(r.Tree, maker); if (made == null) { r.Done("not run: " + why); return null; }
-                Event($"{r.Label}: " + (File.GetLastWriteTimeUtc(made) < before ? $"{Path.GetFileName(made)}, made from your own copy of the game, is there already" : $"made {Path.GetFileName(made)} from your own copy of the game, as the build's own setup does"));
+                string made;
+                if (tool != null) { made = MadeWhole(r, tool, maker.Value.Library); if (made == null) return null; MixedUp.Replaced(Path.GetDirectoryName(tool)); }
+                else
+                {
+                    r.Progress("Making the build's program from your game", 3);
+                    var before = DateTime.UtcNow.AddSeconds(-2); var (own, why) = Hustler.Make(r.Tree, maker.Value); if (own == null) { r.Done("not run: " + why); return null; }
+                    made = own; Event($"{r.Label}: " + (File.GetLastWriteTimeUtc(made) < before ? $"{Path.GetFileName(made)}, made from your own copy of the game, is there already" : $"made {Path.GetFileName(made)} from your own copy of the game, as the build's own setup does"));
+                }
                 r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + made); r.Tree = Path.GetDirectoryName(made);
             }
             else if (r.Has("AUTO=1"))

@@ -149,9 +149,10 @@ namespace Ltl
                     if (!start.WarmArgs(WarmCmd(k.Exe))) { first = "Play this build once first: it warms up the shaders its first start lists"; throw new Exception(first); }
                     using var progress = new CompileProgress(k.Name, log, log + ".err", new[] { CacheOf(k) }.Where(Directory.Exists));
                     string threads = null; double mostMb = 0;
-                    if (Hustler.Lacks(k.Exe, warmUp: true) is string parts) { first = parts; throw new Exception(parts); }
+                    if (Hustler.Lacks(k.Exe, warmUp: true, cache: start.Env.TryGetValue(start.Kind.Env + "CACHE_DIR", out var kept) ? kept : null) is string parts) { first = parts; throw new Exception(parts); }
                     if (!start.Kind.OwnProgram && ShaderThreads.Give(k.Exe, string.IsNullOrEmpty(start.Kind.Env) ? "VICTORY_" : start.Kind.Env, start.Env, withGame: false) is { Length: > 0 } given && (threads = given) != null) Runner.Event($"{k.Name}: warm-up: {given}, as this PC's memory allows");
                     Hustler.Give(k.Exe, start.Env);
+                    BugReport.ToolStarted(log.Substring(0, log.Length - 4), k.Exe, start.Args);
                     int id = Os.Processes.Start(k.Exe, start.Args, start.Dir, log, log + ".err", start.Block(), own: true); warmPid = id;
                     System.Diagnostics.Process wp = null; try { wp = System.Diagnostics.Process.GetProcessById(id); var _h = wp.Handle; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     if (warmStopped) try { wp?.Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (Stop pressed while it was starting)   // (its handle held: the exit code is read at the end)
@@ -173,6 +174,7 @@ namespace Ltl
                     warmStep = warmPhase = warmNums = ""; warmPct = -1; ShaderThreads.Keep(k.Exe, threads, mostMb, (DateTime.Now - t0).TotalSeconds);
                     // done only when it ended by itself without an error
                     int code = -1; try { if (wp != null) { wp.WaitForExit(5000); code = wp.ExitCode; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                    BugReport.ToolEnded(log.Substring(0, log.Length - 4), $"{(warmStopped ? "stopped by the person" : "ended by itself")}, exit code {code}, after {(DateTime.Now - t0).TotalMinutes:0.0} min");
                     wp?.Dispose(); ok = code == 0 && !warmStopped && Lab.GameOk(Lab.GameDir) && (missing = Runner.NotAllMade(U.Read(log) + "\n" + U.Read(log + ".err"))) == null; progress.Failed = !ok; if (ok) Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.ToString("s"));
                 }
                 catch (Exception ex) { try { File.AppendAllText(log + ".err", "\r\nTest Lab warm-up error: " + ex + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }

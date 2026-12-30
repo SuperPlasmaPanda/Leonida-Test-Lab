@@ -85,7 +85,7 @@ namespace Ltl
                 if (!mine && free) { BringToFront(); Tell(MainUi.OtherOpen); return 0; }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); BringToFront(); return 0; }
                 CosmicShortcut.LeftOver();   // (only the one window: an agent's process took the open window's key out of a game being played)
-                Lab.MoveIntoData(); Engine.WriteList(); MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
+                Lab.MoveIntoData(); Engine.WriteList(); MixedUp.Once(); MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
                 new MainUi().Run();
             }
             return 0;

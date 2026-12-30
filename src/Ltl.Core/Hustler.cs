@@ -42,7 +42,7 @@ namespace Ltl
         internal static string PrefixOf(string library)
         {
             var fi = new FileInfo(library); var key = fi.FullName + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; lock (prefixes) if (prefixes.TryGetValue(key, out var known)) return known;
-            var read = Engine.SettingsPrefix(Encoding.ASCII.GetString(File.ReadAllBytes(library))); lock (prefixes) return prefixes[key] = read;
+            var read = Engine.SettingsPrefix(new ProgramText(library)); lock (prefixes) return prefixes[key] = read;
         }
 
         // Where a Windows program's headers say what the Lab asks of them: its size in memory, and one section's bytes. Null: no such.
@@ -81,6 +81,9 @@ namespace Ltl
         {
             var cache = play != null && play.TryGetValue(kind.Env + "CACHE_DIR", out var own) && own != "" ? own : Path.Combine(home, "hustler");
             bool knows(string name) => ExeWords.Names(exe, kind.Env + name, true);
+            // (no list of its shaders yet: it would open a window of its own first, wait for a click there and start itself again behind it.
+            //  Without that look it goes straight into the game and writes the list as it plays: Listed)
+            if (knows("PC_RENDER_PREPARE") && !Listed(exe, cache)) yield return (kind.Env + "PC_RENDER_PREPARE", "0");
             yield return (kind.Env + "GAME_DIR", Lab.GameDir); yield return (kind.Env + "CACHE_DIR", cache);
             if (!string.IsNullOrEmpty(console)) yield return (kind.Env + "CONSOLE", console);
             if (knows("HOME")) yield return (kind.Env + "HOME", Path.Combine(home, play == null ? "home" : "test home"));
@@ -90,6 +93,23 @@ namespace Ltl
                 if (folder == null) continue;
                 if (knows(on)) yield return (kind.Env + on, "1"); if (knows(path)) yield return (kind.Env + path, folder);
             }
+        }
+        // Whether the list of what its shader warm-up makes is there: it came with the build (render.pipelines), or the build wrote it on this PC,
+        // in its cache folder, while it was in the world. That one is whole when the build says so, or with so many in it (its own rule:
+        // the game makes some 60,000 before its menu and 84,000 with a world).
+        internal static bool Listed(string exe, string cache)
+        {
+            if (File.Exists(Path.Combine(Path.GetDirectoryName(exe), "render.pipelines"))) return true; if (string.IsNullOrEmpty(cache)) return false;
+            var own = Path.Combine(cache, "pipelines", "pc"); try { return File.Exists(Path.Combine(own, "collected.txt")) || Counted(Path.Combine(own, "created.bin")) >= Whole; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
+        }
+        internal const int Whole = 70000;
+        // How many are in it: behind a mark of 8 bytes, each one behind its length.
+        internal static int Counted(string list)
+        {
+            if (!File.Exists(list)) return 0; using var f = new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var b = new BinaryReader(f);
+            if (f.Length < 8 || Encoding.ASCII.GetString(b.ReadBytes(8)) != "VICPSOS1") return 0;
+            int n = 0; while (f.Position + 4 <= f.Length) { long next = f.Position + 4 + b.ReadUInt32(); if (next > f.Length) break; f.Position = next; n++; }
+            return n;
         }
         // Its shader warm-up: with this setting it makes every shader, on so many threads (ShaderThreads.cs), and ends.
         public static string WarmUp(Engine kind) => kind.Env + "PC_RENDER_COMPILE";
@@ -158,12 +178,18 @@ namespace Ltl
         // ---------------- parts from another download ----------------
         // What the game can't start without and is not there, in words; null: nothing, or another kind of build.
         // warmUp: what its shader warm-up can't do without. That is one part more, render.pipelines: the list of what is made from render.pack.
-        // The game plays without it, and makes its shaders as it goes.
-        public static string Lacks(string exe, bool warmUp = false)
+        // The game plays without it, and makes its shaders as it goes. cache: its cache folder, where a build may have written that list itself.
+        public static string Lacks(string exe, bool warmUp = false, string cache = null)
         {
             if (Library(exe) == null) return null; var dir = Path.GetDirectoryName(exe);
             var gone = new[] { "render.pack", "render.pipelines", Path.Combine("D3D12", "D3D12Core.dll") }.Where(p => !File.Exists(Path.Combine(dir, p)) && (!p.StartsWith("render.") || ExeWords.Has(exe, "render.pack", true))).ToList();
-            return gone.Count == 0 || (!warmUp && gone.Count == 1 && gone[0] == "render.pipelines") ? null : $"{(gone.Count > 1 ? string.Join(", ", gone.SkipLast(1)) + " and " : "") + gone[^1]} {(gone.Count == 1 ? "is" : "are")} not in {dir}. Some builds of this kind make them when they are first opened with their own program: do that once and close it. Others leave out parts that come from another download: the build's README says which one. Copy what is missing into that folder, and the folders dlss and streamline if that download has them (DLSS needs them), and try again";
+            if (gone.Count == 1 && gone[0] == "render.pipelines")
+            {
+                if (!warmUp || Listed(exe, cache)) return null;
+                if (ExeWords.Has(exe, "created.bin", true)) return "this build comes without the list of its shaders and writes it itself while the game is in the world. Run a benchmark of it or play it for some minutes, then the shaders can be made";
+            }
+            if (gone.Count > 0 && SetUp.CanMake(exe)) return $"it isn't ready yet ({string.Join(", ", gone.Where(g => g != "render.pipelines"))} missing). The Lab can get it ready with the build's own tool: start a benchmark of it, or add its folder again, and agree when you are asked about the download";
+            return gone.Count == 0 ? null : $"{(gone.Count > 1 ? string.Join(", ", gone.SkipLast(1)) + " and " : "") + gone[^1]} {(gone.Count == 1 ? "is" : "are")} not in {dir}. Some builds of this kind make them when they are first opened with their own program: do that once and close it. Others leave out parts that come from another download: the build's README says which one. Copy what is missing into that folder, and the folders dlss and streamline if that download has them (DLSS needs them), and try again";
         }
 
         // ---------------- the settings files ----------------

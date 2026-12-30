@@ -50,7 +50,7 @@ namespace Ltl
             // which build, and how it is got, built and started
             new("REPO"), new("FETCH"), new("AUTO"), new("PREBUILT"), new("EXE"), new("ARGS"), new("LAUNCHER", Words: "1 capture 0"), new("MAXSECONDS", Number), new("ENTERFROM", Number),
             new("PRELOAD"), new("PRELOAD_MINUTES", Number), new("PRELOAD_SETTINGS"), new("PREPARE"), new("PREP"), new("HOME", Words: "user lab"), new("TARGET"), new("COMPILE"),
-            new("KIND"), new("RUN"), new("PACK_OK"), new("GET"), new("BUILD_ONLY"), new("PORTABLE_CPP"), new("MINIMAL_CPP"),
+            new("KIND"), new("RUN"), new("PACK_OK"), new("FETCH_OK"), new("GET"), new("BUILD_ONLY"), new("PORTABLE_CPP"), new("MINIMAL_CPP"),
             new("SHOWN"),                          // =<name>: with PREPARE=1, the name the person gave the build being added (Runner.ShownFor)
             // what the Lab puts into the run
             new("FLIGHT"), new("PHASES"), new("DRED"), new("GPUCRASHTEST"), new("ONTOP"), new("SCREEN"), new("BENCHMARK_PRESET"),

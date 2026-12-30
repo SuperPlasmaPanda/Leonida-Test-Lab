@@ -201,12 +201,12 @@ namespace Ltl
             warmStopped = true; HushReady(); if (warmPid <= 0) return; try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
         }
         // Release notes as a page to read: headings, lists and paragraphs in the window's own look (not a log in code type)
-        void ShowNotes(string title, string text)
+        Window ShowNotes(string title, string text)
         {
             var w = LabFrame(title, 720, 640);
             var sp = NotesPanel(text); sp.Margin = new Thickness(36, 28, 36, 36); sp.MaxWidth = 680;
             SetFrame(w, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp, Background = Brush(BgC) });
-            w.Show();
+            w.Show(); return w;
         }
         StackPanel NotesPanel(string text)
         {
