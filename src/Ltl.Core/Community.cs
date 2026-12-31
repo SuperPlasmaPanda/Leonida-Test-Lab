@@ -37,7 +37,7 @@ namespace Ltl
         static readonly double[] Rates = { 30, 40, 45, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 170, 175, 180, 200, 240, 280, 360 };
         public const string CapRx = SettingName.CapWords + "=";
         // A cap value that caps nothing: off, unlimited, 0, or a rate no card reaches (1000 and up: what NoCapLines gives a
-        // build that takes no "unlimited"). Shown and compared as "Uncapped" everywhere; a lower cap keeps its number.
+        // build). Shown and compared as "Uncapped" everywhere; a lower cap keeps its number.
         public static bool NoCap(string value)
         {
             var v = (value ?? "").Trim(); if (Regex.IsMatch(v, "^(0|unlimited|off|none)$", RegexOptions.IgnoreCase)) return true;
@@ -61,21 +61,18 @@ namespace Ltl
             return frameMs.Count(m => Math.Abs(m - med) <= med * 0.03) > frameMs.Length / 2 ? near : null;
         }
 
-        // No frame cap, by the build's own setting names (env: its prefix, has: does its program know this word): the frame
-        // rate "unlimited" where the build takes it, else a cap no card reaches (VODKA takes 1 to 1000, and 0 does not remove
-        // its cap); V-sync off; and its frame pacing off where it has one (Beer's default pacing is its cap; the larp family
+        // No frame cap, by the build's own setting names (env: its prefix, has: does its program know this word): a cap no card
+        // reaches; V-sync off; and its frame pacing off where it has one (Beer's default pacing is its cap; the larp family
         // reads any value but smooth and static as its default, which follows the frame rate). Every timed benchmark runs
         // with these (Runner: Uncapped), Community tests too. Whatever a build does with them, Why refuses a run held at a rate.
-        // Hustler and what is made from it (Darner, Nerr) look a value up in a table by its NUMBER, 1000 for no cap: "unlimited" is only
-        // the menu's word for it there, and Darner 2026.12.25.01 refused it and stayed at 30 fps. Such a program has these words in it.
-        internal const string ByNumber = "can be; the file counts";
-        internal static bool TakesUnlimited(Func<string, bool> has) => has("unlimited") && !has(ByNumber);
-        // The value for no cap that a person's "Off" passes.
-        public static string NoCap(Func<string, bool> has) => has(ByNumber) ? "1000" : has("unlimited") ? "unlimited" : "0";
+        // The number, never a word: every build read so far takes 1 to 1000. Most refuse "unlimited" and 0 and stay at 30 fps (LarpCity, Mandy,
+        // Hustler and what is made from it, Tequila), Phantom's Native reads "unlimited" as 240, and those that take the word make it 1000. What a
+        // program says of a refused value doesn't tell which one it is: LarpCity 1.4.2 says it in words of its own.
+        public const string Uncapped = "1000";
         public static List<string> NoCapLines(string env, Func<string, bool> has)
         {
             var pack = Engine.All.FirstOrDefault(e => e.Env == env && e.NoCap.Length > 0); if (pack != null) return pack.NoCap.ToList();   // (a pack that says how its build is uncapped)
-            var l = new List<string>(); if (!CapFile.Is(env, has)) l.Add(env + "FRAME_RATE=" + (TakesUnlimited(has) ? "unlimited" : "1000"));   // (its cap is in a file: CapFile.cs)
+            var l = new List<string>(); if (!CapFile.Is(env, has)) l.Add(env + "FRAME_RATE=" + Uncapped);   // (its cap is in a file: CapFile.cs)
             if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
             if (has(env + "FRAME_PACING")) l.Add(env + "FRAME_PACING=off");
             return l;

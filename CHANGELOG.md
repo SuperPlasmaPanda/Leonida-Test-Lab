@@ -1,5 +1,9 @@
 # Changes
 
+## 4.0.7
+
+- Benchmarks of Mandy and LarpCity are no longer held at 30 fps. They refused the word the Lab used for no fps cap. The Lab now asks every build with a number, 1000, which all builds we know take. "Off" for the frame cap on the Play page does the same
+
 ## 4.0.6
 
 - The warm-up before a benchmark runs without a frame cap, as the timed run does. Before, builds with a cap of their own, such as Vodka Continued and Coroq, stayed at 60 fps in it. The overlay now says "Warm-up"

@@ -312,17 +312,22 @@ namespace Ltl
             step("community: a community test asks for no cap", () =>
             {
                 var l = string.Join(" ", Community.NoCapLines("LARP_", w => w == "unlimited" || w == "LARP_VSYNC" || w == "LARP_FRAME_PACING"));
-                if (l != "LARP_FRAME_RATE=unlimited LARP_VSYNC=0 LARP_FRAME_PACING=off") throw new Exception("bandaid/LMB: " + l);
+                if (l != "LARP_FRAME_RATE=1000 LARP_VSYNC=0 LARP_FRAME_PACING=off") throw new Exception("bandaid/LMB: " + l);
                 l = string.Join(" ", Community.NoCapLines("LARP_", w => false));
                 if (l != "LARP_FRAME_RATE=1000") throw new Exception("VODKA: " + l);
                 l = string.Join(" ", Community.NoCapLines("BEER_", w => w == "unlimited" || w == "BEER_VSYNC" || w == "BEER_FRAME_PACING"));
-                if (l != "BEER_FRAME_RATE=unlimited BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
-                l = string.Join(" ", Community.NoCapLines("DARNER_", w => w == "unlimited" || w == Community.ByNumber));
-                if (l != "DARNER_FRAME_RATE=1000") throw new Exception("Darner: " + l);
+                if (l != "BEER_FRAME_RATE=1000 BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
                 l = string.Join(" ", Community.NoCapLines("COROQ_", w => w == "unlimited" || w == "COROQ_GRAPHICS_FILE" || w == "COROQ_FRAME_PACING"));
                 if (l != "COROQ_FRAME_PACING=off") throw new Exception("Coroq, capped by its settings file only: " + l);
                 l = string.Join(" ", Community.CommunityLines("LARP_", w => false));
                 if (l != "LARP_FRAME_RATE=1000 TIMER=0 COMMUNITY=1") throw new Exception("the Community tick: " + l);
+            });
+            step("reported bug: no build is asked for no cap with a word, LarpCity and Mandy refuse it and stay at 30 fps (report 88)", () =>
+            {
+                // (LarpCity 1.4.2, its log: ignored 2 invalid environment overrides: LARP_FRAME_RATE="unlimited" (accepted: a whole number from 1 to 1000))
+                foreach (var env in new[] { "LARP_", "LEONIDA_", "DARNER_", "VCRR_", "NEWG_" })
+                    foreach (var says in new[] { "unlimited", "a whole number from 1 to 1000", "is not a value this option takes", "can be; the file counts", "" })
+                        if (Community.NoCapLines(env, w => w == "unlimited" || w == says) is var l && string.Join(" ", l) != env + "FRAME_RATE=1000") throw new Exception(says + ": " + string.Join(" ", l));
             });
             step("community: Queue it and Save preset take every line the Benchmark window writes", () =>
             {

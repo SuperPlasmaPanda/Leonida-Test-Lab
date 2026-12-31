@@ -20,7 +20,7 @@ namespace Ltl
                 {
                     Directory.CreateDirectory(Lab.Scratch); File.WriteAllBytes(f, Encoding.ASCII.GetBytes("MZ\0LARP_FRAME_RATE\0unlimited\0LARP_VSYNC\0").Concat(new byte[1 << 20]).ToArray());
                     string given(string label) { var env = new Dictionary<string, string> { ["LARP_FRAME_RATE"] = "60", ["LARP_MAX_FPS"] = "60" }; Runner.CapsGivenTo(label, "LARP_", f, env); return string.Join(" ", env.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)); }
-                    Must(given("a-1.0-r1").Contains("LARP_FRAME_RATE=unlimited") && !given("a-1.0-r1").Contains("=60"), "the timed run: " + given("a-1.0-r1"));
+                    Must(given("a-1.0-r1").Contains("LARP_FRAME_RATE=1000") && !given("a-1.0-r1").Contains("=60"), "the timed run: " + given("a-1.0-r1"));
                     Must(given("a-1.0-warm") == given("a-1.0-r1"), "the warm-up: " + given("a-1.0-warm"));
                     Must(OverlayMath.Named("a-1.0-warm", "City 19 of 67 s") == "Warm-up: City 19 of 67 s" && OverlayMath.Named("a-1.0-r1", "City 19 of 67 s") == "City 19 of 67 s", "the overlay");
                 }
