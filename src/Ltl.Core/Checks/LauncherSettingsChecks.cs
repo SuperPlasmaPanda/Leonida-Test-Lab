@@ -55,7 +55,6 @@ namespace Ltl
                 Ready(4781392); Must(SetUp.Shaders(exe, ours, players) != null && SetUp.Shaders(exe, ours, players) == null, "the finished set isn't copied once"); File.Delete(Path.Combine(oursPc, "ready-0123456789abcdef.bin")); File.Delete(Path.Combine(oursPc, "pipelines.list")); Finished(theirs, Hustler.Whole); File.Delete(Path.Combine(pc, "ready-0123456789abcdef.bin"));
                 Finished(ours, Hustler.Whole + 1); Must(SetUp.InPlace(exe, ours, players) == null, "the Lab's fuller set is left"); File.AppendAllText(Path.Combine(made, "newgame_game.dll"), "2"); Finished(ours, 0); Must(SetUp.InPlace(exe, ours, players) == null, "another version's program is played");
                 Must(Hustler.Folders(Engine.OfExe(exe), exe, top, "", shaders: theirs).Contains(("NEWG_CACHE_DIR", theirs)), "its shader folder is not passed");
-                Must(Community.NoCap(w => true) == "1000" && Community.NoCap(w => w == "unlimited") == "unlimited" && Community.NoCap(w => false) == "0", "the word for no cap");
             }
             finally { Hustler.AnySystem = false; Lab.Init(real); BuildNames.Forget(); U.ForgetNames(); Directory.Delete(top, true); }
         });

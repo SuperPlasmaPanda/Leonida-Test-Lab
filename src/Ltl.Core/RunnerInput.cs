@@ -60,7 +60,7 @@ namespace Ltl
         {
             var did = new List<string>();
             // (CAP=keep: the test's own cap lines are meant, as the settings explorer's are, and kept; else they are replaced too)
-            // (but one that asks for no cap gets the build's own word for that: Cobalt 1.0.0 and NEAT 0.18.3 refuse "unlimited" and stay at 30)
+            // (but one that asks for no cap gets the number every build takes: Cobalt 1.0.0 and NEAT 0.18.3 refuse "unlimited" and stay at 30)
             var mine = new HashSet<string>(r.Has("CAP=keep") ? r.Lines.Skip(1).Select(l => l.Split('=', 2)).Where(p => p.Length == 2).GroupBy(p => p[0].Trim(), StringComparer.OrdinalIgnoreCase)
                 .Where(g => !(Community.CapName(g.Key) && Community.NoCap(g.Last()[1]))).Select(g => g.Key) : new string[0], StringComparer.OrdinalIgnoreCase);
             Func<string, bool> has = w => !string.IsNullOrEmpty(exe) && File.Exists(exe) && ExeWords.Has(exe, w, true);

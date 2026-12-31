@@ -31,11 +31,11 @@ namespace Ltl
                 const string all = "resolution=2560x1440;upscaler=dlss;scale=0.6667;rr=on;hdr=off;framegen=off;cap=off;vsync=off;blur=off";
                 var own = Made("NEWGAME_RESOLUTIONNEWGAME_UPSCALERNEWGAME_UPSCALER_SCALENEWGAME_RRNEWGAME_HDRNEWGAME_FRAME_GENERATIONNEWGAME_FRAME_RATENEWGAME_VSYNC dlss unlimited"); var missing = new List<string>();
                 var l = Lines(own, all, false, missing);
-                Must(l == "NEWGAME_RESOLUTION=2560x1440 NEWGAME_UPSCALER=dlss NEWGAME_UPSCALER_SCALE=0.6667 NEWGAME_RR=on NEWGAME_HDR=0 NEWGAME_FRAME_GENERATION=off NEWGAME_FRAME_RATE=unlimited NEWGAME_VSYNC=0 INI:MOTION_BLUR=0" && missing.Count == 0, l + " | " + string.Join(",", missing));
+                Must(l == "NEWGAME_RESOLUTION=2560x1440 NEWGAME_UPSCALER=dlss NEWGAME_UPSCALER_SCALE=0.6667 NEWGAME_RR=on NEWGAME_HDR=0 NEWGAME_FRAME_GENERATION=off NEWGAME_FRAME_RATE=1000 NEWGAME_VSYNC=0 INI:MOTION_BLUR=0" && missing.Count == 0, l + " | " + string.Join(",", missing));
                 l = Lines(own, all, true); Must(l == "NEWGAME_RESOLUTION=2560x1440 NEWGAME_UPSCALER=dlss NEWGAME_UPSCALER_SCALE=0.6667 NEWGAME_RR=on NEWGAME_HDR=0", "a test: " + l);
                 // Ray Reconstruction as a value of the upscaler (Nerr), whatever else has RR in its name
                 var inUp = Made("NEWGAME_UPSCALERNEWGAME_RR_RAWNEWGAME_FRAME_RATE dlss-rr fsr", "NEWGAME_UPSCALER=dlss-rr"); missing.Clear();
-                Must(Lines(inUp, "upscaler=dlss;rr=on;hdr=on;cap=off", false, missing) == "NEWGAME_UPSCALER=dlss-rr NEWGAME_FRAME_RATE=0" && string.Join(",", missing) == "HDR", "in the upscaler: " + Lines(inUp, "upscaler=dlss;rr=on;cap=off") + " | " + string.Join(",", missing));
+                Must(Lines(inUp, "upscaler=dlss;rr=on;hdr=on;cap=off", false, missing) == "NEWGAME_UPSCALER=dlss-rr NEWGAME_FRAME_RATE=1000" && string.Join(",", missing) == "HDR", "in the upscaler: " + Lines(inUp, "upscaler=dlss;rr=on;cap=off") + " | " + string.Join(",", missing));
                 Must(Lines(inUp, "rr=off") == "NEWGAME_UPSCALER=dlss" && Lines(inUp, "rr=on") == "NEWGAME_UPSCALER=dlss-rr", "switched on and off"); missing.Clear();
                 Must(Lines(inUp, "upscaler=fsr;rr=on", false, missing) == "NEWGAME_UPSCALER=fsr" && missing.Count == 1, "FSR with Ray Reconstruction"); missing.Clear();
                 Must(Lines(inUp, "upscaler=xess;resolution=1920x1080", false, missing) == "" && missing.Count == 2, "an upscaler or a size it has not");

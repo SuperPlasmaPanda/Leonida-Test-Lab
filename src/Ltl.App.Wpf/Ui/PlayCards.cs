@@ -109,7 +109,7 @@ namespace Ltl
             if (cap != null)
             {
                 var now = cap.Value != "" ? cap.Value : cap.Dflt ?? "";
-                var unl = Community.NoCap(w => ExeWords.Has(k.Exe, w)); if (Regex.IsMatch(now, "^(unlimited|1000)$", RegexOptions.IgnoreCase)) unl = now;
+                var unl = Community.Uncapped; if (Regex.IsMatch(now, "^(unlimited|1000)$", RegexOptions.IgnoreCase)) unl = now;
                 add("Frame cap", tipOf(cap), cap, SegsFor(cap, new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("30", "30"), new KeyValuePair<string, string>("40", "40"), new KeyValuePair<string, string>("60", "60"), new KeyValuePair<string, string>("120", "120"), new KeyValuePair<string, string>(unl, "Off") }, false));
             }
             card("Picture");
