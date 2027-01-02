@@ -140,12 +140,20 @@ run=--timeout 0 --data "{game}" "{gamefile}"
 settings=run.sh --game-dir "{game}" --print-env
 prepare=--prepare
 save=SABRE_SAVE_DIR
+saves_convert=--check --convert-sabre-saves 7952987A "{saves}" "{into}.none" --stage "{into}"
+saves_into=game_scarlett_master.gamesave
+storage_into=game_scarlett_master/PersistentLocalStorage
 test=SABRE_PAD=off
 test=SABRE_VKX_ADAPTIVE_RES=off
+test=SABRE_VKX_MOTION_BLUR=off
 test=SABRE_WINDOW_SIZE={SABRE_VKX_RESOLUTION}
 shape_size=SABRE_VKX_RESOLUTION
+play=SABRE_WINDOW=fullscreen
+play=SABRE_OUTPUT={main_screen_sdl}
+exact_screen=SABRE_WINDOW=fullscreen SABRE_OUTPUT={screen_sdl}
 keys=masks
 flight=SABRE_BENCH_DIR SABRE_CHEATS=1
+own=SABRE_VKX_PRESET=medium
 uncapped=SABRE_VKX_FRAME_RATE=240
 uncapped=SABRE_VKX_VSYNC=off
 detect=exe:sabre-linux-run
@@ -171,3 +179,50 @@ detect=exe:pengvin-run
 starter=tools/pengvin/pengvin-run
 needs=
 note=PengVIn runs the Xbox Series files natively on Linux, with its own Vulkan renderer. On NVIDIA cards it is an experiment of its makers. The Test Lab starts it with pengvin-run, a small script beside the program that hands it the Lab's settings.
+
+---
+name=cnf
+shown=CNF
+system=windows
+platform=xbox
+exe_4_1=cnf.exe
+package=
+env=CNF_
+console=0
+victory_kin=0
+press_enter=1
+press_pad=1
+run="{gamefile}"
+locked_tests=1
+home=AppData/Local/cnf
+home_copy=xma,pipelines.blobs,pipelines.index,program_names.bin,PersistentLocalStorage,T,D,gamertag.txt,game.txt,world_memory.txt
+home_needs=PersistentLocalStorage
+home_fresh=PersistentLocalStorage,T,D,running,tried_settings.ini
+home_saves=GameSave
+saves_layout=gamesave
+ini_file=settings.ini
+ini=frame_rate_cap = 120
+ini=dlss_model = m
+ini=dlss_ray_reconstruction = off
+ini=frame_generation = off
+ini=hdr = off
+ini=sharpening = off
+ini=reflex = on
+ini=[picture] anisotropic_filtering = 16
+ini=[picture] texture_mip_bias = -1
+ini=[picture] hair_look = soft
+ini=[picture] ray_traced_reflection_shadows = off
+ini=[picture] distant_tree_reflections = off
+ini=[picture] motion_blur = off
+ini=[picture] motion_blur_scale = 0
+ini=[experimental] lean_post = off
+ini=[experimental] lean_water = off
+test=CNF_RESOLUTION=2560x1440
+test=CNF_UPSCALER=dlss
+test=CNF_UPSCALE=quality
+test=CNF_NO_FRAME_GENERATION=1
+values=CNF_UPSCALER=dlss,fsr,auto
+values=CNF_UPSCALE=native,ultra_quality,quality,balanced,performance,ultra
+detect=exe:cnf.exe
+needs=
+note=CNF runs the Xbox Series files natively on Windows. Its frame cap can't be turned off: tests use its highest, 120 fps. Press Play once and go through its first screens before the first test. Tests use a folder of their own and leave your saves and settings alone.

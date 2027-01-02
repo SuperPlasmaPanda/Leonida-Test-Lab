@@ -30,7 +30,7 @@
     <ProjectReference Include="..\Ltl.Platform.Linux\Ltl.Platform.Linux.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Condition="'$(Checks)' == 'false'" Remove="..\Ltl.App.Wpf\Ui\SelfTest.cs;..\Ltl.App.Wpf\Ui\WindowChecks.cs;..\Ltl.App.Wpf\Ui\FirstTestChecks.cs" />
+    <Compile Condition="'$(Checks)' == 'false'" Remove="..\Ltl.App.Wpf\Ui\SelfTest.cs;..\Ltl.App.Wpf\Ui\WindowChecks.cs;..\Ltl.App.Wpf\Ui\FirstTestChecks.cs;..\Ltl.App.Wpf\Ui\BuildPageChecks.cs" />
     <AssemblyMetadata Include="LabProgram" Value="leonida-test-lab $(Version) linux-x64" />
   </ItemGroup>
   <ItemGroup>

@@ -15,7 +15,7 @@ import concurrent.futures, gzip, os, re, subprocess, sys, time
 import benchmark, far, make, people
 
 FILES = [os.path.join(make.ROUTES, f) for f in (people.FLIGHT, "benchmark.txt", "benchmark-locked.txt")] + [people.OWN_AT]
-TESTS = ("make.py", "people.py", "check.py", "faults.py", "full.py", "after.py", "where.py", "far.py", "verdict.py")
+TESTS = ("make.py", "people.py", "check.py", "faults.py", "full.py", "after.py", "where.py", "far.py", "verdict.py", "spots.py")
 
 
 def text_of(commit, file):

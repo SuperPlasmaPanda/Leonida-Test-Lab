@@ -48,6 +48,14 @@ namespace Ltl
                 }
                 finally { Directory.Delete(root, true); }
             });
+            step("reported bug: a shader preparation whose DirectX file is missing says so and isn't sent as a fault of the Lab (report 92)", () =>
+            {
+                const string last = "Error: The D3D12 SDK version configuration of the host exe is invalid. (0x887E0003)";   // (VODKA Refactor 1.0.0's own last line)
+                var gone = Runner.Stopped(1, last, () => true); Must(gone.StartsWith(Crash.NoDirectX) && gone.Contains(Runtimes.DirectXFile), gone);
+                var other = Runner.Stopped(1, last, () => false); Must(other.Contains("another version") && !other.StartsWith(Crash.NoDirectX), other);
+                Must(Runner.Stopped(1, "Error: no space", () => true) == "it ended with code 1", "another error was called a missing DirectX file");
+                Must(!BugReport.PrepWorth(gone) && BugReport.PrepWorth(other) && BugReport.PrepWorth("it ended with code 1"), "the wrong ones are sent");
+            });
         }
     }
 }

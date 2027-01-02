@@ -3,6 +3,7 @@
 //   Bench      the benchmark's: the save's copy, the presses through the start screens, the cache
 //   ForBuild   the same under the names this kind of build knows, its pack's settings, and what the test says itself
 //   NoBlur     motion blur off
+//   Home       a home of its own, for a build that keeps everything in the person's
 //   Guards     what the Lab always wants: no controller, the Lab hook
 // Nothing here writes a file or starts a program, so the self-checks can ask it about any build. (Between the steps the runner
 // does what needs files: the cache in a build's folder, its settings file, the no-cap lines. Play's: GameStart.cs.)
@@ -56,6 +57,8 @@ namespace Ltl
         public void OwnProgram(string exe, string cache, string console, IReadOnlyDictionary<string, string> play = null)
         {
             if (eng.OwnProgram) foreach (var (name, value) in Hustler.Folders(eng, exe, cache, console, play ?? new Dictionary<string, string>())) if (!TestSays(name)) Env[name] = value;
+            // (LarpCity asks with a window after a start that ended early, and the Lab ends each test itself: no question in a test)
+            if (!eng.OwnProgram && !string.IsNullOrEmpty(eng.Env) && ExeWords.Names(exe, eng.Env + "SAFE_MODE", true)) Env.TryAdd(eng.Env + "SAFE_MODE", "0");
         }
 
         // uncapped: the no-cap and no-generated-frames lines the Lab has just put in Env: they stay, also over the test's own.
@@ -96,8 +99,18 @@ namespace Ltl
             if (own.Count == 0) PackLines.Add(TestBlur.Line);
         }
 
-        public void Guards(bool noController, bool hook)
+        // home: where such a build finds "the person's folders" in a test (OwnHome.cs). settings: what was written into its settings file there,
+        // told to the run's check like the settings given here.
+        public void Home(IEnumerable<KeyValuePair<string, string>> home, IEnumerable<string> settings)
         {
+            foreach (var kv in home) Env[kv.Key] = kv.Value;
+            foreach (var l in settings) if (!PackLines.Contains(l)) PackLines.Add(l);
+        }
+
+        public void Guards(bool noController, bool hook, bool press = false)
+        {
+            // (the pad nobody holds, for start screens that take no key: xinput_proxy.cpp. With the person's own controller let in, theirs is the pad)
+            if (noController && press && eng.PressPad) Env["LTL_PAD_PRESS"] = "1";
             // No controller reaches the game: the larp forks read pads through SDL (a DualSense over USB or Bluetooth), which the
             // stand-in xinput1_4.dll does not cover, and their DUALSENSE=0 only turns haptics off. With this, SDL skips every device.
             if (noController) Env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0001";

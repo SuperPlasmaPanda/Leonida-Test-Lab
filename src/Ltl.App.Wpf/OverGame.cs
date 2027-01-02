@@ -19,15 +19,17 @@ namespace Ltl
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
-        const int HotId = 0x4C54, GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
+        const int HotId = 0x4C54, GWL_EXSTYLE = -20, WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
 
         // The game's window as it is now: its picture's place on the desktop in pixels, whether it has the keyboard, and
-        // whether what has it is on another screen.
-        public struct Sight { public IntPtr Window; public bool Minimized, HasKeyboard, OtherScreen; public double X, Y, Width, Height; }
+        // whether what has it is on another screen, or hidden under the game, which is kept on top.
+        public struct Sight { public IntPtr Window; public bool Minimized, HasKeyboard, OtherScreen, CoversKeyboard; public double X, Y, Width, Height; }
 
         readonly Window w; readonly int pid; readonly Action pressed; readonly string fixedKey; volatile bool keyOn; IntPtr hwnd; FrameworkElement body;
         // fixedKey: the key that calls pressed; null: the overlay's own, from Settings.
@@ -56,10 +58,16 @@ namespace Ltl
             if (at.Window == IntPtr.Zero) return at;
             at.Minimized = IsIconic(at.Window); at.OtherScreen = front != IntPtr.Zero && MonitorFromWindow(front, 2) != MonitorFromWindow(at.Window, 2);
             var p = new POINT(); ClientToScreen(at.Window, ref p); GetClientRect(at.Window, out var r);
-            at.X = p.X; at.Y = p.Y; at.Width = r.R - r.L; at.Height = r.B - r.T; return at;
+            at.X = p.X; at.Y = p.Y; at.Width = r.R - r.L; at.Height = r.B - r.T;
+            bool OnTop(IntPtr h) => (GetWindowLong(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+            if (!at.HasKeyboard && !at.Minimized && front != IntPtr.Zero && !IsIconic(front) && OnTop(at.Window) && !OnTop(front) && GetWindowRect(front, out var f))
+            { double x = (f.L + f.R) / 2.0 - at.X, y = (f.T + f.B) / 2.0 - at.Y; at.CoversKeyboard = x >= 0 && y >= 0 && x < at.Width && y < at.Height; }
+            return at;
         }
         bool keyTold;
         public bool KeyWorks => keyOn;
+        // Whether the key is held down, after it was pressed.
+        public bool KeyDown => OverlayKey.Parse(fixedKey ?? OverlayKey.InUse(), out _, out var vk) && GetAsyncKeyState((int)vk) < 0;
         // The key, taken from every program while on.
         public void Key(bool on)
         {

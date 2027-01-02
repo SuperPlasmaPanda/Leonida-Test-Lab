@@ -39,12 +39,12 @@ namespace Ltl
             public int Anew; public bool StartedAnew(bool follow) { if (Anew == 0) return false; if (follow) { Anew--; EndsAt = Anew > 0 ? Now + 20 : -1; } return true; }
             public void Kill() => Killed = true;
             public IntPtr Window() => Past(WindowAt) && (SecondAt < 0 || followed) ? (IntPtr)1 : IntPtr.Zero;
-            public double DrawsAt = 0; public bool Beside; public double BesideMbS = 1.2; public int Height(IntPtr window) => Past(DrawsAt) ? 1440 : 327;
+            public double DrawsAt = 0; public bool Beside; public double BesideMbS = 1.2, BesideThreads; public int Height(IntPtr window) => Past(DrawsAt) ? 1440 : 327;
             public string Title(IntPtr window) => window == IntPtr.Zero ? "" : "game" + (TitleTells ? $" {U.F(Ms, "0.0")} ms/frame" : "") + (Draws != "" ? $" {(World ? Draws : "100")} draws/frame" : "");
             public void Read(GameWatch watch, IntPtr window, double secs, bool light)
             {
                 bool quiet = Past(QuietAt) || Past(DeadAt), making = Making(secs);
-                var s = new GameSample { Cpu = quiet || !Past(DrawsAt) ? 0.5 : making || World ? 30 : 5, Threads = 12, Gpu = World ? 90 : 5, Vram = World ? 7000 : Past(DrawsAt) ? 900 : 44, Write = !Past(DrawsAt) ? 0 : making ? Math.Max(1, Math.Pow(1.03, secs - 50)) : 0.01, Read = quiet || !Past(DrawsAt) ? 0 : 1, Shader = making || Beside && !Past(DrawsAt) ? (making ? 1.2 : BesideMbS) : 0, Hung = !light && Past(DeadAt) };
+                var s = new GameSample { Cpu = quiet || !Past(DrawsAt) ? 0.5 : making || World ? 30 : 5, Threads = 12, Gpu = World ? 90 : 5, Vram = World ? 7000 : Past(DrawsAt) ? 900 : 44, Write = !Past(DrawsAt) ? 0 : making ? Math.Max(1, Math.Pow(1.03, secs - 50)) : 0.01, Read = quiet || !Past(DrawsAt) ? 0 : 1, Shader = making || Beside && !Past(DrawsAt) ? (making ? 1.2 : BesideMbS) : 0, Others = Beside && !Past(DrawsAt) ? BesideThreads : 0, Hung = !light && Past(DeadAt) };
                 s.T = secs; s.Window = window != IntPtr.Zero; bool shot = change >= 0; double c = change; change = -1; watch.Add(s, shot ? c : (double?)null);
             }
             public MemoryReading Memory() => new MemoryReading { GameMb = 9000, GameInRamMb = 8000, UsedMb = Past(MemoryFullAt) ? 61000 : 20000, LimitMb = 64000, FreeMb = 5000 };
@@ -218,6 +218,9 @@ namespace Ltl
                 // (Nerr 7.2, 27 Dec 2026: next to nothing is written while 10 threads make its shaders, a line in a list after each: 0.0003 to 0.003 MB/s)
                 keys.Clear(); n = 0; g = new Made { DrawsAt = 400, Beside = true, BesideMbS = 0.0003, WorldAt = 460, Asks = far, Making = t => false, Each = Each }; g.Play();
                 Must(keys.All(k => k >= 400), "a key while shaders were made with little written, first at " + keys.FirstOrDefault());
+                // (Engine Hook Enhanced 3.3: nothing written until the end, a second program of its own at work)
+                keys.Clear(); n = 0; g = new Made { DrawsAt = 400, Beside = true, BesideMbS = 0, BesideThreads = 9, WorldAt = 460, Asks = far, Making = t => false, Each = Each }; g.Play();
+                Must(keys.Count > 0 && keys[0] >= 400 && !g.Done.Contains("run stuck on a menu"), $"its second program at work: first key at {keys.FirstOrDefault()} s; {string.Join(", ", g.Done.Distinct())}");
                 keys.Clear(); n = 0; g = new Made { DrawsAt = 400, Beside = true, WorldAt = 900, Asks = far, ByItself = true, Making = t => false, Each = Each }; g.Play();
                 Must(keys.Count > 0 && keys[0] >= 510, $"a game that passes its start screens by itself: first key at {keys.FirstOrDefault()} s");
                 // (a small window that does nothing at all does wait for a key)
@@ -321,7 +324,7 @@ namespace Ltl
                 // (the timer lost frames that the add-on saw: 1546 of 1605 came with a 1% low of 16.5 fps that never was, 24 Dec 2026)
                 List<double> Lost(int every) => Even(0, 40, 25).Where((_, i) => i % every != 0).ToList();
                 r = Flying(out e); m = Fly(r, e); m.FrameStarts = () => Lost(27); Played(m, false, "REDO=1", "of the flight's 1600 frames", "run once more");
-                r = Flying(out e); m = Fly(r, e, "REDO=1"); m.FrameStarts = () => Lost(27); Played(m, true, null, "on its repeat: kept");
+                r = Flying(out e); m = Fly(r, e, "REDO=1"); m.FrameStarts = () => Lost(27); Played(m, false, null, "of the flight's 1600 frames", "on its repeat too", "!run once more"); if (m.Facts.Eligible != false) throw new Exception("it counts");
                 r = Flying(out e); m = Fly(r, e); m.FrameStarts = () => Lost(200); Played(m, true, null, "!lost");
                 // (another game script took the flight over after 2 s, and the game drew on: 3 of 6 runs on Linux, 26 Dec 2026)
                 string Worst(int ms) => $"bench route: finished: 1 zones, 1520 frames in 40.0 s, 38.0 fps average, 1% low 30.0 fps, worst frame {ms} ms, median 25.0 ms, 99th percentile 33.0 ms";

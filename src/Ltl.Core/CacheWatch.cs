@@ -92,11 +92,14 @@ namespace Ltl
         // zlib-*.dat, written while the game streams the world, 60-70 MB/s), nativ64's store of unpacked game data (inflated-reads\, 41 MB/s in a camera flight), log files, and the
         // game's own program made ready for this PC (images\*.dll), and Hustler's list of the shaders it has drawn with (drawn.bin, 0.08 MB
         // written anew in every flight: each test ran twice for it). A write there says nothing about shaders still being made.
+        static readonly HashSet<string> OtherStores = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "texture_cache", "zlib_cache", "xma", "photos", "GameSave", "PersistentLocalStorage" };
         public static bool NotShaders(string path)
         {
             if (string.IsNullOrEmpty(path)) return true;
             var parts = path.Split('\\', '/');
             if (parts.Any(p => p.Equals("dstorage", StringComparison.OrdinalIgnoreCase) || p.Equals("inflated-reads", StringComparison.OrdinalIgnoreCase) || p.Equals("logs", StringComparison.OrdinalIgnoreCase))) return true;
+            // (a build with a home of its own in there, OwnHome.cs: its stores of unpacked textures, data and sound, its saves and pictures)
+            int home = Enumerable.Range(0, parts.Length - 1).FirstOrDefault(i => parts[i] == "home" && parts[i + 1] == "AppData", parts.Length); if (parts.Skip(home).Any(OtherStores.Contains)) return true;   // (only in there: the Lab itself may lie in a folder named photos)
             if (parts[^1].StartsWith("drawn.bin", StringComparison.OrdinalIgnoreCase)) return true;
             try { var ext = Path.GetExtension(path); return ext.Equals(".log", StringComparison.OrdinalIgnoreCase) || ext.Equals(".err", StringComparison.OrdinalIgnoreCase) || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase); }
             catch { return false; }

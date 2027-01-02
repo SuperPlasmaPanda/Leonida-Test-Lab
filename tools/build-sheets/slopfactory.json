@@ -1,0 +1,153 @@
+{
+ "name": "SlopFactory",
+ "version": "0.1.2",
+ "page": "https://git.gtahub.st/slopfactory/slopfactory",
+ "source": "https://git.gtahub.st/slopfactory/slopfactory",
+ "prefix": "SLOPFACTORY_",
+ "code": ["crates", "apps"],
+ "download": {
+  "folder": "SlopFactory",
+  "program": "bin/SlopFactoryGame",
+  "library": "slopfactory_game.dll",
+  "parts": ["render.pack", "render.pipelines", "D3D12/D3D12Core.dll"],
+  "others": {
+   "SlopFactory.exe": ["MZ"]
+  }
+ },
+ "facts": {
+  "start": {
+   "says": "`bin\\SlopFactoryGame.exe -skipToIIS`, working folder the top one, everything else by variables that begin with SLOPFACTORY_ (not LARP_): SLOPFACTORY_GAME_DIR, _DATA_DIR, _CACHE_DIR, _LOG_FILE. The zip has only SlopFactory.exe: at its first start it asks for the game's folder, makes bin\\SlopFactoryGame.exe and starts it. So a fresh download can't be added before that. With the folder already written into game-folder.txt beside it, it doesn't ask.",
+   "is": {
+    "kind": "own"
+   },
+   "from": "source",
+   "proof": [
+    ["apps/game/src/main.rs", "const GAME: &str = \"SlopFactoryGame.exe\";"],
+    ["apps/game/src/main.rs", "command.arg(\"-skipToIIS\").args(arguments).current_dir(root);"],
+    ["apps/game/src/main.rs", "const FOLDER: &str = \"game-folder.txt\";"],
+    ["apps/game/src/main.rs", "(\"SLOPFACTORY_GAME_DIR\", game.to_owned()),"]
+   ]
+  },
+  "refuses": {
+   "says": "Nothing known.",
+   "is": [],
+   "from": "guess"
+  },
+  "cap": {
+   "says": "SLOPFACTORY_FRAME_RATE, a number from 1 to 1000; words, \"unlimited\" too, are refused and the file counts. Without one the game stays at its own 30. No limit: 1000. Not held at 60 in its pacing code.",
+   "is": {
+    "default": 30,
+    "variable": "SLOPFACTORY_FRAME_RATE",
+    "numbers": [1, 1000],
+    "ignored": "settings: %s=%s is nothing frame_rate can be; the file counts",
+    "file": {
+     "at": "{data}/7952987A/settings.ini",
+     "key": "frame_rate"
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["crates/slopfactory-pc/src/settings/mod.rs", "Target::Field { .. } => text.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(f64::from),"],
+    ["crates/slopfactory-pc/src/settings/mod.rs", "is nothing {} can be; the file counts"],
+    ["crates/slopfactory-pc/src/render/pace.rs", "Some(least) => least,"],
+    ["crates/slopfactory-title/src/settings.rs", "env: Some(\"SLOPFACTORY_FRAME_RATE\"),"]
+   ]
+  },
+  "vsync": {
+   "says": "SLOPFACTORY_VSYNC: off, fast (no tearing, no cap) or on. For a test: off.",
+   "from": "source",
+   "proof": [
+    ["crates/slopfactory-title/src/settings.rs", "choices: &[c(\"off\", 0.0), c(\"fast\", 1.0), c(\"on\", 2.0)],"],
+    ["crates/slopfactory-title/src/settings.rs", "env: Some(\"SLOPFACTORY_VSYNC\"),"]
+   ]
+  },
+  "shaders": {
+   "says": "render.pack and render.pipelines come finished in the zip (626 MB), nothing has to be made from the game. The card's own part is in SLOPFACTORY_CACHE_DIR\\pipelines, up to half an hour before the first play. SLOPFACTORY_PC_RENDER_COMPILE=1 makes only that.",
+   "is": {
+    "variable": "SLOPFACTORY_CACHE_DIR",
+    "else": "{local}/slopfactory/cache",
+    "in": "{cache}/pipelines/pc",
+    "file": "finished-1.bin",
+    "count": 100000
+   },
+   "from": "source",
+   "proof": [
+    ["apps/game/src/main.rs", "(\"render.pack\", \"it is part of SlopFactory\"),"],
+    ["crates/slopfactory-pc/src/start.rs", "pipelines: at.made(\"pipelines\")?,"],
+    ["crates/slopfactory-pc/src/render/prepare.rs", "const COMPILES: &str = \"SLOPFACTORY_PC_RENDER_COMPILE\";"],
+    ["README.md", "This takes up to half an hour, only the first time"]
+   ]
+  },
+  "saves": {
+   "says": "In SLOPFACTORY_DATA_DIR, with settings.ini. SlopFactory.exe uses the folder data beside itself.",
+   "is": {
+    "variable": "SLOPFACTORY_DATA_DIR",
+    "else": "{local}/slopfactory/data"
+   },
+   "from": "source",
+   "proof": [
+    ["crates/slopfactory-core/src/config.rs", "SLOPFACTORY_DATA_DIR"],
+    ["apps/game/src/main.rs", "(\"SLOPFACTORY_DATA_DIR\", root.join(\"data\")),"]
+   ]
+  },
+  "data_home": {
+   "says": "Started through SlopFactory.exe everything stays beside it (data, cache, logs, mods). Started directly without the variables it goes to %LOCALAPPDATA%\\slopfactory on C:.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["crates/slopfactory-core/src/config.rs", "Ok(base.join(\"slopfactory\").join(name))"],
+    ["apps/game/src/main.rs", "(\"SLOPFACTORY_CACHE_DIR\", root.join(\"cache\")),"]
+   ]
+  },
+  "launcher": {
+   "says": "No launcher. SlopFactory.exe also reads SLOPFACTORY_ lines from switches.txt beside it; a variable that is already set wins.",
+   "from": "source",
+   "proof": [
+    ["apps/game/src/main.rs", "root.join(\"switches.txt\")"],
+    ["apps/game/src/main.rs", "A variable that is set already stays as it is."]
+   ]
+  },
+  "questions": {
+   "says": "SlopFactory.exe asks for the game's folder once. No administrator question: it only writes into its log that the driver should keep more room, and players may start it as administrator once. The window for the shaders goes on by itself; its Play now skips the rest and makes the game stutter.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["apps/game/src/main.rs", "ask::folder("],
+    ["crates/slopfactory-pc/src/render/driver_profile.rs", "only an administrator may say so"],
+    ["README.md", "run `SlopFactory.exe` as administrator once"]
+   ]
+  },
+  "changed": {
+   "says": "New to us, a fork of Hustler. 0.1.2 has a new shader pack, so all files must be replaced when updating. Only an RTX 5060 Ti was tested by its maker.",
+   "from": "source",
+   "proof": [
+    ["README.md", "Only an RTX 5060 Ti has been tested so far."],
+    ["README.md", "SlopFactory is a fork of **Hustler**"]
+   ]
+  },
+  "log": {
+   "says": "\"settings: the console profile is ...\"; \"settings: the engine's first ones: ...\"; \"DLSS: WxH is drawn for WxH\"; \"PC renderer: everything is compiled before play\".",
+   "proof": [
+    ["crates/slopfactory-pc/src/settings/mod.rs", "settings: the console profile is {profile:?}"],
+    ["crates/slopfactory-pc/src/settings/mod.rs", "settings: the engine's first ones: {said}"],
+    ["crates/slopfactory-pc/src/render/dlss.rs", "\"DLSS: {w}x{h} is drawn for {}x{}\""],
+    ["crates/slopfactory-pc/src/render/prepare.rs", "PC renderer: everything is compiled before play"]
+   ],
+   "from": "source"
+  }
+ },
+ "variables": "SLOPFACTORY_A SLOPFACTORY_AFTER SLOPFACTORY_AIM_VIGNETTE SLOPFACTORY_ANISO SLOPFACTORY_ANISO_ALL SLOPFACTORY_B SLOPFACTORY_BCPACK_OLD_BC7 SLOPFACTORY_BUILD_ID SLOPFACTORY_C SLOPFACTORY_CACHE_DIR SLOPFACTORY_CLZERO_STATS SLOPFACTORY_CONSOLE SLOPFACTORY_CROWD_DENSITY SLOPFACTORY_D3D12_DEBUG SLOPFACTORY_D3D12_DRED SLOPFACTORY_D3D_DEBUG SLOPFACTORY_DARK_EDGES SLOPFACTORY_DATA_DIR SLOPFACTORY_DEFLATE_SRC SLOPFACTORY_DEPTH_OF_FIELD SLOPFACTORY_DISPLAY_MODE SLOPFACTORY_DLSSD_TRY SLOPFACTORY_DLSSG_TRY SLOPFACTORY_DLSS_MODE SLOPFACTORY_DLSS_MODEL SLOPFACTORY_DLSS_TRY SLOPFACTORY_DRAW_SCALE SLOPFACTORY_DSTORAGE_CACHE_GB SLOPFACTORY_DS_HAPTICS SLOPFACTORY_DS_LIGHTBAR SLOPFACTORY_DS_TOUCHPAD SLOPFACTORY_DS_TRIGGERS SLOPFACTORY_DS_TRIGGER_STRENGTH SLOPFACTORY_DUALSENSE SLOPFACTORY_EACH SLOPFACTORY_FIRST_PERSON SLOPFACTORY_FRAME_GENERATION SLOPFACTORY_FRAME_RATE SLOPFACTORY_GAME_DIR SLOPFACTORY_GAME_LANGUAGE SLOPFACTORY_HAPTICS_GAIN_DB SLOPFACTORY_HDR SLOPFACTORY_HDR_PAPER_WHITE SLOPFACTORY_HEAT_HAZE SLOPFACTORY_HUD_SIDE SLOPFACTORY_INPUT_SCRIPT SLOPFACTORY_KIND SLOPFACTORY_LOG SLOPFACTORY_LOG_FILE SLOPFACTORY_MNK SLOPFACTORY_MNK_BINDINGS SLOPFACTORY_MODS_DIR SLOPFACTORY_MOUSE_RAW_THREAD SLOPFACTORY_NO_MODS SLOPFACTORY_NVIDIA SLOPFACTORY_OPUS_SRC SLOPFACTORY_OWNED SLOPFACTORY_PAD_SECONDS SLOPFACTORY_PANEL_SCALE SLOPFACTORY_PARACHUTE_GUARD SLOPFACTORY_PART SLOPFACTORY_PATCH_CLZERO SLOPFACTORY_PC_CENSUS SLOPFACTORY_PC_FILES SLOPFACTORY_PC_HEAP_CHECK SLOPFACTORY_PC_JOB_LOOK SLOPFACTORY_PC_JOB_ORDER SLOPFACTORY_PC_RENDER_CACHED_CHECK SLOPFACTORY_PC_RENDER_COMPILE SLOPFACTORY_PC_RENDER_EVERY SLOPFACTORY_PC_RENDER_KEEP SLOPFACTORY_PC_RENDER_LABELS SLOPFACTORY_PC_RENDER_LATE SLOPFACTORY_PC_RENDER_LATE_FILES SLOPFACTORY_PC_RENDER_LATE_FRAMES SLOPFACTORY_PC_RENDER_LEARN SLOPFACTORY_PC_RENDER_LOOK SLOPFACTORY_PC_RENDER_LOOKS SLOPFACTORY_PC_RENDER_PACK SLOPFACTORY_PC_RENDER_PIPELINES SLOPFACTORY_PC_RENDER_PREPARE SLOPFACTORY_PC_RENDER_RAYS SLOPFACTORY_PC_RENDER_ROWS SLOPFACTORY_PC_RENDER_SPACE SLOPFACTORY_PC_RENDER_SWAP SLOPFACTORY_PC_RENDER_TIMES SLOPFACTORY_PC_RENDER_TIMES_NAMED SLOPFACTORY_PC_RENDER_TRY SLOPFACTORY_PC_RENDER_TRY_FROM SLOPFACTORY_PC_RENDER_TRY_LIBRARY SLOPFACTORY_PC_RENDER_TRY_MOST SLOPFACTORY_PC_RENDER_TRY_PART SLOPFACTORY_PC_RENDER_TRY_WAITS SLOPFACTORY_PC_RENDER_VERTEX SLOPFACTORY_PC_RENDER_WAIT SLOPFACTORY_PC_RENDER_WATCH SLOPFACTORY_PC_RENDER_WRITTEN SLOPFACTORY_PC_SCALE SLOPFACTORY_PC_SOUND_RECORD SLOPFACTORY_PC_TAA_FULL SLOPFACTORY_PERF_OVERLAY SLOPFACTORY_PROMPTS SLOPFACTORY_QUAD SLOPFACTORY_RAIN_FIX SLOPFACTORY_RAY_RECONSTRUCTION SLOPFACTORY_REFLEX SLOPFACTORY_RESOLUTION SLOPFACTORY_SCENE SLOPFACTORY_SCENE_END SLOPFACTORY_SCENE_SHEETS SLOPFACTORY_SCENE_SHOTS SLOPFACTORY_SET SLOPFACTORY_SHARED SLOPFACTORY_STREAM_BUDGET_MB SLOPFACTORY_SUBRENDER_WORKERS SLOPFACTORY_TEST SLOPFACTORY_TEST_ALIVE SLOPFACTORY_TEST_ALONE SLOPFACTORY_TEST_BINDINGS_UNWATCHED SLOPFACTORY_TEST_ENDS SLOPFACTORY_TEST_GAME SLOPFACTORY_TEST_KEPT SLOPFACTORY_TEST_MET SLOPFACTORY_TEST_MOST SLOPFACTORY_TEST_NVIDIA SLOPFACTORY_TEST_PACK SLOPFACTORY_TEST_PICTURE SLOPFACTORY_TEST_PICTURES SLOPFACTORY_TEST_PLACES SLOPFACTORY_TEST_PROGRAM SLOPFACTORY_TEST_SAVES SLOPFACTORY_TEST_SCENES SLOPFACTORY_TEXTURE_DETAIL SLOPFACTORY_TRACE_FOV SLOPFACTORY_TRAFFIC_DENSITY SLOPFACTORY_ULTRAWIDE SLOPFACTORY_UPSCALER SLOPFACTORY_VIGNETTE SLOPFACTORY_VSYNC SLOPFACTORY_WARP SLOPFACTORY_WATER_ORDER SLOPFACTORY_WEATHER_FIX SLOPFACTORY_X SLOPFACTORY_XSTORE_LOCAL_DURABLE_IDS",
+ "words": {
+  "unlimited": false,
+  "can be; the file counts": true,
+  "render.pack": true,
+  "created.bin": true,
+  "uw-options.ini": false,
+  "is no longer read": false,
+  "Arguments for the title, after `--`": false,
+  "WebView2": false,
+  "tauri": false,
+  "egui": false,
+  "native-later": false
+ }
+}

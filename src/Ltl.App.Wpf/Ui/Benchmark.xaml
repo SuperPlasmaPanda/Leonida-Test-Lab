@@ -10,6 +10,8 @@
       <CheckBox x:Name="CommunityRun" Content="Community test" Margin="0,16,0,0"
                 ToolTip="The same test for everyone: no frame cap, V-sync off, and the Lab's card timer left out. A run held at one rate by a cap or V-sync is never shared."/>
       <TextBlock x:Name="CommunityNote" Foreground="#A39AB3" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <CheckBox x:Name="FilmIt" Content="Film one more run" Margin="0,14,0,0"
+                ToolTip="After the counted runs the game is started once more and its window is filmed, without sound. Filming costs some fps, so that run never counts. Watch the video on the build's page or in Data\Videos."/>
       <Button x:Name="MoreOptions" Content="More options" Style="{StaticResource Btn}" Background="Transparent" Foreground="#FFA45C" Padding="0,4" HorizontalAlignment="Left" Margin="0,16,0,0"/>
       <ScrollViewer x:Name="OptionsScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
       <StackPanel x:Name="Options" Margin="0,14,0,0">

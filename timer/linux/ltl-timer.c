@@ -59,8 +59,11 @@ enum { ON_X11 = 1, ON_WAYLAND = 2 };
 typedef struct { void *key; VkInstance it; PFN_vkGetInstanceProcAddr next; PFN_vkDestroyInstance destroy; PFN_surface xlib, xcb, wayland; PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR surfaceIs; PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR surfaceCan; PFN_vkGetPhysicalDeviceMemoryProperties memoryOf; PFN_vkGetPhysicalDeviceMemoryProperties2 memoryNow; } Instance;
 enum { SLOTS = 2048, WAITING = 1024, SPANS = 512 };
 typedef struct { int64_t from, to; } Span;
-// Stamps on one queue family: a slot is a pair of stamps with the two little command buffers that write them.
-typedef struct { uint32_t family; _Atomic bool wanted, ready; bool bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; int kind; int64_t until; } Family;   // (kind, until: what its engine does, and up to when its work is added up)
+// Stamps on one queue family: a slot is a pair of stamps with the two little command buffers that write them. A slot is FREE, ASKED (from taken on),
+// READ, or LOST: its stamps did not come within LOST_AFTER, so its frame goes on without card times. The card may still write them, so a lost slot
+// is passed over until they are there after all.
+enum { FREE, ASKED, READ, LOST }; static const int64_t LOST_AFTER = 2000000000ll;
+typedef struct { uint32_t family; _Atomic bool wanted, ready; bool bad; VkQueryPool pool; VkCommandPool commands; VkCommandBuffer before[SLOTS], after[SLOTS]; uint64_t frame[SLOTS]; int64_t taken[SLOTS]; _Atomic uint8_t used[SLOTS]; uint64_t head; _Atomic uint64_t tail; uint64_t mask; int kind; int64_t until; } Family;   // (kind, until: what its engine does, and up to when its work is added up)
 // The pictures of one window (a swapchain) and when the desktop showed them. An id is a present's number in this swapchain, from 1.
 typedef struct { _Atomic uint64_t id; uint64_t frame; } Asked;
 enum { CHAINS = 8, SHOWN = 1024, SHOWN_ROOM = SHOWN - 64, SHOWN_WAIT = 250000000 };
@@ -128,7 +131,8 @@ static int slot_take(Device *d, uint32_t family, uint64_t frame)
     Pending *p = &d->pending[frame % WAITING]; int got = -1;
     Family *f = d->family[family]; if (!atomic_load(&f->ready)) { atomic_store(&p->incomplete, true); atomic_fetch_add(&block->second.missed, 1); return -1; }
     pthread_mutex_lock(&d->lock);
-    if (!f->bad && f->head - atomic_load(&f->tail) < SLOTS) { got = f->head % SLOTS; f->frame[got] = frame; atomic_fetch_add(&p->open, 1); atomic_store(&f->used[got], 1); f->head++; }
+    while (!f->bad && f->head - atomic_load(&f->tail) < SLOTS && atomic_load(&f->used[f->head % SLOTS]) == LOST) f->head++;
+    if (!f->bad && f->head - atomic_load(&f->tail) < SLOTS) { got = f->head % SLOTS; f->frame[got] = frame; f->taken[got] = now(); atomic_fetch_add(&p->open, 1); atomic_store(&f->used[got], ASKED); f->head++; }
     pthread_mutex_unlock(&d->lock);
     if (got < 0) { atomic_fetch_add(&block->second.missed, 1); if (!f->bad) atomic_store(&p->incomplete, true); } return got;
 }
@@ -323,15 +327,21 @@ static void *reader(void *x)
             Family *f = d->family[i]; if (!atomic_load(&f->ready) && atomic_load(&f->wanted)) { family_make(d, f); atomic_store(&f->ready, true); } pthread_mutex_lock(&d->lock); uint64_t head = f->ready && !f->bad ? f->head : 0; pthread_mutex_unlock(&d->lock);
             for (uint64_t s = atomic_load(&f->tail); s < head; s++)
             {
-                int k = s % SLOTS; if (atomic_load(&f->used[k]) != 1) continue; uint64_t t[4]; if (d->results(d->it, f->pool, k * 2, 2, sizeof t, t, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) < 0 || !t[1] || !t[3]) continue;
-                Pending *p = &d->pending[f->frame[k] % WAITING]; double from = (double)(t[0] & f->mask) * d->period + d->offset, to = (double)(t[2] & f->mask) * d->period + d->offset;
+                int k = s % SLOTS, was = atomic_load(&f->used[k]); if (was != ASKED && was != LOST) continue; uint64_t t[4]; Pending *p = &d->pending[f->frame[k] % WAITING];
+                if (d->results(d->it, f->pool, k * 2, 2, sizeof t, t, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) < 0 || !t[1] || !t[3])
+                {
+                    if (was == ASKED && now() - f->taken[k] > LOST_AFTER) { atomic_fetch_add(&block->second.missed, 1); if (f->frame[k] >= atomic_load(&d->finished)) atomic_store(&p->incomplete, true); atomic_store(&f->used[k], LOST); atomic_fetch_sub(&p->open, 1); }
+                    continue;
+                }
+                if (was == LOST) { d->reset(d->it, f->pool, k * 2, 2); atomic_store(&f->used[k], READ); continue; }
+                double from = (double)(t[0] & f->mask) * d->period + d->offset, to = (double)(t[2] & f->mask) * d->period + d->offset;
                 // (each engine's own time: work of two queues of one kind at once counts once, as one engine's does)
                 if (to >= from) { int64_t a = (int64_t)from > f->until ? (int64_t)from : f->until; if ((int64_t)to > a) { atomic_fetch_add(&block->second.busy[f->kind], (int64_t)to - a); f->until = (int64_t)to; } } else atomic_fetch_add(&block->second.missed, 1);
                 // (a thread that was held up between looking at the frame and taking its stamps: that frame is already told, and its place is a later one's)
                 if (f->frame[k] < atomic_load(&d->finished)) ; else if (p->count < SPANS && to >= from) p->span[p->count++] = (Span){ (int64_t)from, (int64_t)to }; else atomic_store(&p->incomplete, true);
-                d->reset(d->it, f->pool, k * 2, 2); atomic_store(&f->used[k], 2); atomic_fetch_sub(&p->open, 1);
+                d->reset(d->it, f->pool, k * 2, 2); atomic_store(&f->used[k], READ); atomic_fetch_sub(&p->open, 1);
             }
-            uint64_t tail = atomic_load(&f->tail); while (tail < head && atomic_load(&f->used[tail % SLOTS]) == 2) { atomic_store(&f->used[tail % SLOTS], 0); tail++; } atomic_store(&f->tail, tail);
+            uint64_t tail = atomic_load(&f->tail); for (int is; tail < head && ((is = atomic_load(&f->used[tail % SLOTS])) == READ || is == LOST); tail++) if (is == READ) atomic_store(&f->used[tail % SLOTS], FREE); atomic_store(&f->tail, tail);
         }
         pthread_mutex_lock(&d->chains); for (int i = 0; i < CHAINS; i++) { Chain *c = d->chain[i]; if (c && c->x.line) listener_read(d, c); else if (c && c->ready && atomic_load(&c->out) > 0) chain_read(d, c); } pthread_mutex_unlock(&d->chains);
         for (uint64_t k = atomic_load(&d->finished); k < atomic_load(&d->frame); k++) { Pending *p = &d->pending[k % WAITING]; if (!atomic_load(&p->handed) || atomic_load(&p->open) > 0) break;

@@ -83,7 +83,7 @@ namespace Ltl
         {
             if (NotFor(exe)) { said?.Invoke("Start screens: this build ended when the game passed them by itself, so they are passed with keys"); return; }
             // (the Lab closed meanwhile: the game gets its own code back first, or its picture would stay black)
-            bool closing = false; Thread it = null; EventHandler close = (_, _) => { Volatile.Write(ref closing, true); if (it != null && it.IsAlive) try { it.Join(2000); } catch (ThreadStateException) { } };
+            bool closing = false; var begun = DateTime.Now; Thread it = null; EventHandler close = (_, _) => { Volatile.Write(ref closing, true); if (it != null && it.IsAlive) try { it.Join(2000); } catch (ThreadStateException) { } };
             it = new Thread(() =>
             {
                 try
@@ -105,7 +105,7 @@ namespace Ltl
                         {
                             var b = new byte[4]; if (StraightIn.Stage(m, image) is not int stage || !m.Read(image + Black, b))
                             {
-                                if (EndedOnIt(skip, last) && !Volatile.Read(ref closing)) { Remember(exe); said?.Invoke("Start screens: the game ended while it passed them by itself. The next start of this build passes them with keys"); }
+                                if (!Volatile.Read(ref closing) && EndedOnIt(skip, last, () => { using var next = StartedAnew.Of(exe, pid, begun); return next != null; })) { Remember(exe); said?.Invoke("Start screens: the game started itself anew while it passed them by itself. The next start of this build passes them with keys"); }
                                 return;
                             }
                             float black = BitConverter.ToSingle(b, 0);
@@ -135,12 +135,14 @@ namespace Ltl
         internal const int Account = 3;   // (the stage of the choice of the account)
 
         // Builds that don't take this way: right after the account page the game asks its system to start it anew, and LMB 0.8.1 does so
-        // in another process. The one the Lab follows ends there, before the city, every time (26 Dec 2026). So a build whose game ends
-        // while the way is open is remembered, by its program and that file's time, and gets keys through the start screens from then on.
+        // in another process. The one the Lab follows ends there, before the city, every time (26 Dec 2026). So a build that starts
+        // itself anew while the way is open is remembered, by its program and that file's time, and gets keys through the start screens from
+        // then on. Not one that only ended there: a person closed it, the Lab did, or it crashed (CNF got onto the list that way, 1 Jan 2027).
         static string Without => Lab.R("start-screens-by-key.txt");
         static string Key(string exe) => exe + "|" + System.IO.File.GetLastWriteTimeUtc(exe).Ticks;
         internal static bool NotFor(string exe) => !string.IsNullOrEmpty(exe) && U.Lines(Without).Contains(Key(exe));
-        internal static bool EndedOnIt(bool open, int stage) => open && stage > Account;
-        internal static void Remember(string exe) { if (!string.IsNullOrEmpty(exe) && !NotFor(exe)) U.Log(Without, Key(exe)); }
+        internal static bool EndedOnIt(bool open, int stage, Func<bool> anew) => open && stage > Account && anew();
+        // (never one whose start screens take no key: on that list nothing would bring it past them)
+        internal static void Remember(string exe) { if (!string.IsNullOrEmpty(exe) && Engine.OfExe(exe)?.PressPad != true && !NotFor(exe)) U.Log(Without, Key(exe)); }
     }
 }

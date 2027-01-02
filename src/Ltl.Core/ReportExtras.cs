@@ -40,7 +40,7 @@ namespace Ltl
         static IEnumerable<string> RunFar(object run, string label, Scan log)
         {
             yield return "reached: " + Json.S(run, "reached"); yield return Json.S(run, "loading"); yield return "ended as: " + Json.S(run, "result");
-            if (Json.S(run, "integrity_issue") is { Length: > 0 } why) yield return "not counted: " + why;
+            if (Json.S(run, "integrity_issue") is { Length: > 0 } why) yield return "not counted: " + why; if (FailCode.OfTest(label) is { } code) yield return "code: " + code;
             var state = U.Csv(Lab.R(label + "-state.csv")).LastOrDefault(); if (state != null) yield return $"last seen {state.Get("time_s")} s after its start: {state.Get("state")}";
             foreach (var l in log.Places()) yield return l;
         }

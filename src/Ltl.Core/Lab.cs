@@ -170,7 +170,7 @@ namespace Ltl
             Number("DefaultRuns", 1, 5, 1);
             Number("ArchiveDays", 1, 3650, 30);
             Number("KeepDownloadsGB", 1, 2000, 20);
-            foreach (var key in new[] { "WarmUp", "BusyCheck", "DoneFlash", "KeepDownloads", StraightIn.Setting }) Number(key, 0, 1, 1);
+            foreach (var key in new[] { "WarmUp", "BusyCheck", "DoneFlash", "KeepDownloads", BuildRules.Setting, StraightIn.Setting }) Number(key, 0, 1, 1);
             foreach (var key in new[] { "DoneSound", Away.Setting }) Number(key, 0, 1, 0);
             lines.RemoveAll(x => x.Trim().StartsWith("SettingsVersion=", StringComparison.OrdinalIgnoreCase));
             lines.Add("SettingsVersion=1");

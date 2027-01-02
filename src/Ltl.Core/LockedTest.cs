@@ -25,7 +25,7 @@ namespace Ltl
         // shaders, for as long as that takes, and the same place is seen; a flight's flies past the locked one's cars and people.
         internal static string FileOf(string label, IReadOnlyList<string> lines, string asked)
         {
-            bool has(string l) => lines.Contains(l);
+            bool has(string l) => lines.Contains(l); if (PictureTest.Is(asked)) return asked;   // (a picture test has no older version)
             if (has("LOCKED=0") || has("TRIAL=1") || has("PRESS=0") || has("GUARD=0") || U.Key(lines, "ADDON") != null || !PlainInput(lines, asked == null)) return null;
             if (asked != null) return new[] { Benchmark, Flight }.Where(n => Same(asked, Shipped(n))).Select(n => Shipped(n + Suffix)).FirstOrDefault();
             return !Runner.IsWarmUp(label) && U.Key(lines, "EXTERNAL") is Runner.TurningStart or "world" && Report.TimedSeconds(U.Key(lines, "TIMED")) == SpinLength.Default
@@ -38,21 +38,18 @@ namespace Ltl
             return named.All(f => deck ? Same(f, Path.Combine(Lab.AppDir, "world-spin.txt")) : File.Exists(f) && new[] { Runner.MenuInputScript(), Runner.MenuInputScript(4) }.Any(s => File.ReadAllText(f).ReplaceLineEndings() == s.ReplaceLineEndings()));
         }
 
-        // LOCKED=1: locked also where nobody has seen it work yet, or where it was given up (below), to see whether it does. Such a run is never shared.
+        // LOCKED=1: locked also where it was given up (below), to see whether it works after all. Such a run is never shared.
         internal static bool Trying(IEnumerable<string> lines) => lines.Contains("LOCKED=1");
         // Whether a route is one of the locked ones: a build's own console doesn't know their words.
         internal static bool Is(string route) => Path.GetFileNameWithoutExtension(route).EndsWith(Suffix, StringComparison.OrdinalIgnoreCase);
 
         // Why the Lab's add-on can't lock a test in this build; null: it can. A script host or console of the build's own is no reason: the
-        // add-on goes in front of it (RunnerSteps.StageRoute). A kind of build that runs the game in its own way needs to be seen first.
-        // On Linux the add-on is put in by the environment, whatever console the build has. It can lock a test there as well, but
-        // each kind of build runs the game in its own way: only one whose pack says it was seen to work (locked_tests=1), or a try.
-        internal static string WhyNot(string system, Engine engine, bool addOn)
+        // add-on goes in front of it (RunnerSteps.StageRoute). Nor is a kind of build nobody has seen it work in, on Windows or Linux: a run
+        // that counts has proven from its own log that everything was the same (Missed, Unproven), and a build it can't get into is given up.
+        internal static string WhyNot(Engine engine, bool addOn)
         {
             if (!addOn) return "the Lab's camera add-on or its game profiles are missing";
-            if (system != "Windows") return engine?.LockedTests == true ? null : "not on " + system + " yet";
-            if (engine != null && !engine.LockedTests && !engine.VictoryKin && !engine.OwnProgram && engine != Engine.Victory) return "not in " + engine.Shown + " yet";
-            return null;
+            return engine?.Ps5 == true ? "the Lab's camera add-on does not know the PS5's game" : null;
         }
 
         // Asked for in the Lab's window, by a person who was told there when the older version runs (BenchmarkPreflight.cs).
@@ -72,7 +69,7 @@ namespace Ltl
         internal static string WhyNotHere(string locked, IReadOnlyList<string> lines, Engine engine, string exe, out bool tried)
         {
             bool addOn = File.Exists(locked) && (Os.Processes.FlightHost() ?? RouteBench.Host()) != null && RouteBench.HasProfiles();
-            var not = WhyNot(Os.Name, engine, addOn) ?? (File.Exists(exe) ? GaveUp(exe) : null); tried = not != null && Trying(lines) && addOn && engine?.Ps5 != true;
+            var not = WhyNot(engine, addOn) ?? (File.Exists(exe) ? GaveUp(exe) : null); tried = not != null && Trying(lines) && addOn && engine?.Ps5 != true;
             return tried ? null : not;
         }
         internal static string Refusal(string why) => $"the cars, people, wind and clouds would be the game's own, different in every run: {why}. LOCKED=1 tries the fixed ones here; LOCKED=0 asks for this older version, which is never ranked or averaged with the fixed one";
@@ -83,13 +80,20 @@ namespace Ltl
             return WhyOlder(lines[0], lines, Engine.OfTree(tree, exe: exe), exe != "" ? exe : Engine.FindExe(tree)) is string why ? Refusal(why) : null;
         }
 
-        // A build with a script host of its own where the locked test never got as far as the world, twice in a row: the older version
+        // A build where the add-on may not get in, and the locked test never got as far as the world, twice in a row: the older version
         // runs from then on, until the build's program or the Lab's add-on is another, or LOCKED=1 gets there. A line a try: the program.
         internal const int Tries = 2;
         static string Kept => Path.Combine(RouteBench.Own, "locked-tries.log");   // (4.0's list, locked-not-reached.log, also has starts that said nothing about the add-on: not read any more)
         internal static bool HostOfItsOwn(string exe, string workDir) => new[] { Path.GetDirectoryName(exe) ?? workDir, workDir }.Any(d => Path.Combine(d, "xinput1_4.dll") is var own && File.Exists(own) && !OurOwn(own) || Directory.Exists(Path.Combine(d, "script-host")));
+        // A build that reads the xinput1_4.dll beside it before it loads it, and leaves out one it takes for a mod tool, the Lab's add-on too (Xiaohu
+        // Native 4.3.0, 1 Jan 2027; no value of its switch changes that). There the add-on is loaded into the game, as beside a file of the build's own.
+        internal static bool LooksIntoIt(string exe, Engine engine) => !string.IsNullOrEmpty(engine?.Env) && ExeWords.Names(exe, engine.Env + "XINPUT_BESIDE", true);
         // The Lab's own add-on, there for a run or left behind by one, is no host of the build's.
         static bool OurOwn(string file) { try { return RouteBench.Host() is string ours && new FileInfo(ours).Length == new FileInfo(file).Length && StagedFile.Hash(ours) == StagedFile.Hash(file); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; } }
+        // Whether that is counted: in a build with a script host of its own, and in a kind of build nobody has seen it work in (no locked_tests=1
+        // in its pack). In any other, two starts that failed are the build's or the PC's, and say nothing about the add-on.
+        internal static bool MayFail(string system, string exe, string workDir, Engine engine) => HostOfItsOwn(exe, workDir)
+            || engine?.LockedTests != true && (system != "Windows" || engine != null && !engine.VictoryKin && !engine.OwnProgram && engine != Engine.Victory);
         static string Program(string exe) { var f = new FileInfo(exe); var host = Os.Processes.FlightHost() ?? RouteBench.Host(); return $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{(host == null ? "" : StagedFile.Hash(host))}"; }
         internal static string GaveUp(string exe) { var me = Program(exe); var kept = U.Lines(Kept); return kept.Contains(Worked + me) || kept.Count(l => l == me) < Tries ? null : $"the Lab's camera add-on did not get into the world in this build in {Tries} tries (LOCKED=1 tries again)"; }
         // Why a route only the Lab's add-on can fly can't be flown in this build; null: it can. The add-on did not get into the world there, and the
@@ -205,13 +209,15 @@ namespace Ltl
     }
 
     // What a build's runs must share to be averaged and ranked together: how long a deck spin was timed (0: a camera flight, whose length
-    // is its route's), whether everything in it was locked, and whether it may have had motion blur (it was on, or nobody knows: TestBlur.cs).
-    public readonly record struct SpinKind(int Seconds, bool Locked, bool MayBlur = false)
+    // is its route's), whether everything in it was locked, whether it may have had motion blur (it was on, or nobody knows: TestBlur.cs),
+    // and what the rules for this build changed in it (RulesHere.Told; "": nothing). Between two builds only the test counts: AnyRules.
+    public readonly record struct SpinKind(int Seconds, bool Locked, bool MayBlur = false, string Rules = "")
     {
         // Which version of the test: 0 is today's, more is older. Results are listed and ranked by it first.
         public int Age => (Locked ? 0 : 2) + (MayBlur ? 1 : 0);
+        public SpinKind AnyRules => this with { Rules = "" };
         // Told by this, never by what timed the frames: a locked flight is timed by PresentMon like a deck spin.
         public bool Flight => Seconds == 0;
-        public override string ToString() => Seconds + (Locked ? " locked" : "") + (MayBlur ? " may blur" : "");
+        public override string ToString() => Seconds + (Locked ? " locked" : "") + (MayBlur ? " may blur" : "") + (string.IsNullOrEmpty(Rules) ? "" : " rules " + Rules);
     }
 }

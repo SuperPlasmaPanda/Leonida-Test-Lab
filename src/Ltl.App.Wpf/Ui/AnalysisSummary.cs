@@ -22,6 +22,10 @@ namespace Ltl
         // valid / rejected / warm-up / failed, its colour and why
         static string[] RunVerdict(object run)
         {
+            var said = Verdict(run); var code = said[0] is "Failed" or "Rejected" or "Not counted" ? Json.S(run, "fail_code") ?? FailCode.Of(null, Json.S(run, "result"), Json.S(run, "integrity_issue"))?.Code : null; if (code != null && !string.IsNullOrEmpty(said[3])) said[3] += $" ({code})"; return said;
+        }
+        static string[] Verdict(object run)
+        {
             var res = Json.S(run, "result") ?? ""; var kind = Json.S(run, "kind") ?? "";
             var nc = Regex.Match(res, @"not counted: (.*?)(, \d+:\d\d in all)?\)?$"); if (nc.Success && nc.Groups[1].Value != "") return new[] { "Rejected", WarnC, "", char.ToUpper(nc.Groups[1].Value[0]) + nc.Groups[1].Value.Substring(1) };
             bool done = res.StartsWith("done") || res.StartsWith("external");
@@ -121,14 +125,14 @@ namespace Ltl
                 var each = FlightPlaces.Averages(label);
                 if (each.Count > 0) { var t = Tx("Average of its parts: " + string.Join("  ·  ", each.Select(p => $"{p.Name} {U.F(p.Fps, "0.0")} fps, 1% low {U.F(p.Low, "0.0")}")), 13.5, Txt2C); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(2, 10, 0, 0); sp.Children.Add(t); }
                 // 2. what limited it
-                string lim = Json.S(fr, "limited_by") ?? ""; double cpu = N("cpu_busy_ms_median"), gpu = N("gpu_busy_ms_median"), ft = N("frametime_median_ms");
-                string verdict = lim.StartsWith("both") ? "Limited by the CPU and the card about equally" : lim.Contains("CPU") || lim.Contains("cpu") ? "Limited by the CPU" : lim.Contains("card") || lim.Contains("GPU") || lim.Contains("gpu") ? "Limited by the graphics card" : lim != "" ? "Limited by: " + lim : "";
+                string lim = Frames.LimitOf(fr); double cpu = N("cpu_busy_ms_median"), gpu = N("gpu_busy_ms_median"), ft = N("frametime_median_ms");
+                string verdict = lim switch { "both" => "Limited by the CPU and the card about equally", "CPU" => "Limited by the CPU", "GPU" => "Limited by the graphics card", "cap" => "Limited by a frame limit", _ => "" };
                 if (verdict != "")
                 {
                     var vr = new WrapPanel { Margin = new Thickness(2, 12, 0, 12) };
                     vr.Children.Add(new TextBlock { Text = "", FontFamily = Mdl2, FontSize = 15, Foreground = Brush(AccC), Margin = new Thickness(0, 2, 10, 0) });
                     var vt = Tx(verdict, 16, TxtC, FontWeights.SemiBold); vt.FontFamily = DisplayF; vr.Children.Add(vt);
-                    if (!double.IsNaN(cpu) && !double.IsNaN(gpu) && !double.IsNaN(ft)) vr.Children.Add(new TextBlock { Text = $"CPU busy {cpu:0.0} ms, card busy {gpu:0.0} ms, of a {ft:0.0} ms frame", FontSize = 13.5, Foreground = Brush(Txt2C), Margin = new Thickness(14, 2, 0, 0), ToolTip = "Medians per frame, from PresentMon. The higher one limits the fps." });
+                    if (!double.IsNaN(cpu) && !double.IsNaN(gpu) && !double.IsNaN(ft)) vr.Children.Add(new TextBlock { Text = $"CPU busy {cpu:0.0} ms, card busy {gpu:0.0} ms, of a {ft:0.0} ms frame", FontSize = 13.5, Foreground = Brush(Txt2C), Margin = new Thickness(14, 2, 0, 0), ToolTip = "Medians per frame, from PresentMon. A card that is busy nearly the whole frame limits the fps; one with time left waits for the CPU." });
                     sp.Children.Add(vr);
                 }
             }

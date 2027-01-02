@@ -13,8 +13,8 @@ namespace Ltl
     {
         internal const string Name = "Builds, last tests and settings";
         const int BuildsMax = 40, TestsMax = 12, PlaysMax = 6, LineMax = 330, Max = 12000;
-        static readonly string[] Shown = { "UiMode", "Advanced", "SingleTests", "TestOptions", "DefaultRuns", "TimedSeconds", "WarmUp", "Compile", "BusyCheck", "PresentMonHw", "KeepDownloads", "MinPlay", "RestorePlay", "PlayPick", "NamesPutRight" };
-        static readonly string[] PerBuild = { "PlayIniKeys.", "ShaderWarm:", "NvFix:" };   // (only for which builds something is kept, not what)
+        static readonly string[] Shown = { "UiMode", "Advanced", "SingleTests", "TestOptions", "DefaultRuns", "TimedSeconds", "WarmUp", "Compile", "BusyCheck", "PresentMonHw", "KeepDownloads", "BuildRules", "MinPlay", "RestorePlay", "PlayPick", "NamesPutRight" };
+        static readonly string[] PerBuild = { "PlayIniKeys.", "ShaderWarm:", "NvFix:", TakeOver.Key };   // (only for which builds something is kept, not what)
 
         internal static List<string> Lines()
         {
@@ -26,7 +26,7 @@ namespace Ltl
             }
             part("Builds the Lab knows:", Builds); part("Names from before the Lab put them right:", Before);
             part("What the Lab put right, and what it couldn't tell:", () => U.Tail(MixedUp.Done, 20)); part("The Lab's updates:", () => U.Tail(Lab.R("lab-updates.txt"), 6));
-            part("The last tests of all builds, newest first:", Tests); part("The last Play sessions, newest first:", Plays); part("Settings:", Settings);
+            part("The last tests of all builds, newest first:", Tests); part("The last Play sessions, newest first:", Plays); part("Settings:", Settings); part("Rules for single builds:", () => new[] { BuildRules.State() });
             // (too long: the last ones go, so the builds and the newest tests stay)
             int n = 0; return o.TakeWhile(l => (n += l.Length + 1) <= Max).ToList();
         }
@@ -39,7 +39,7 @@ namespace Ltl
                 string Say(Func<string> what) { try { return what(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); return null; } }
                 var state = new List<string> { $"{b.Name}: shown as \"{U.PrettyFull(b.Name)}\"", $"program {Path.GetFileName(b.Exe)} in \"{U.Leaf(Path.GetDirectoryName(b.Exe) ?? "")}\"" + (Paths.In(b.Dir, Lab.Builds) ? " (the Lab's own copy)" : ""), Say(() => (Engine.OfExe(b.Exe) ?? Engine.Victory).Shown), $"{b.Settings?.Length ?? 0} settings" };
                 if (!string.Equals(b.Tested, b.Name, StringComparison.OrdinalIgnoreCase)) state.Add("tested as " + b.Tested); if (HiddenBuild.Has(hidden, b.Name)) state.Add("HIDDEN");
-                if (!File.Exists(b.Exe)) state.Add("PROGRAM IS GONE"); else { if (Say(() => Hustler.Lacks(b.Exe)) is { Length: > 0 } lacks) state.Add("NOT READY: " + lacks); if (Say(() => LockedTest.GaveUp(b.Exe)) is { Length: > 0 } deck) state.Add("ONLY THE DECK IS TIMED: " + deck); }
+                if (!File.Exists(b.Exe)) state.Add("PROGRAM IS GONE"); else { if (Say(() => Hustler.Lacks(b.Exe)) is { Length: > 0 } lacks) state.Add("NOT READY: " + lacks); if (RefusedAtStart.For(b.Exe) is { Count: > 0 } no) state.Add("REFUSED AT ITS START, LEFT OUT: " + string.Join(" ", no)); if (Say(() => LockedTest.GaveUp(b.Exe)) is { Length: > 0 } deck) state.Add("ONLY THE DECK IS TIMED: " + deck); }
                 yield return string.Join(", ", state.Where(s => !string.IsNullOrEmpty(s)));
             }
             if (all.Count > BuildsMax) yield return $"and {all.Count - BuildsMax} more";
@@ -59,8 +59,17 @@ namespace Ltl
             foreach (var f in new DirectoryInfo(Lab.Results).EnumerateFiles("*" + end).OrderByDescending(f => f.LastWriteTimeUtc).Take(TestsMax))
             {
                 var label = f.Name.Substring(0, f.Name.Length - end.Length); var ended = Ended(U.Lines(Lab.R(label + "-crash.txt")));
-                yield return $"{f.LastWriteTime:yyyy-MM-dd HH:mm} {label}: {Crash.One(U.Read(f.FullName), 200)}" + (ended == "" ? "" : "; " + ended);
+                yield return $"{f.LastWriteTime:yyyy-MM-dd HH:mm} {label}: {(FailCode.OfTest(label) is { } code ? code.Code + ", " : "")}{Crash.One(U.Read(f.FullName), 200)}" + (ended == "" ? "" : "; " + ended);
+                if (Noticed.InReport(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label))) is { Length: > 0 } saw) yield return "  " + label + ": " + saw;
             }
+        }
+        // One test, for a report about it: its code, how it ended, and all the Lab wrote down while it ran.
+        internal static IEnumerable<string> OfTest(string label)
+        {
+            yield return "Test: " + label; if (FailCode.OfTest(label) is { } code) yield return code.ToString();
+            yield return "ended as: " + Crash.One(U.Read(Lab.R(label + "-status.txt")), 600); if (Json.S(SavedResult.ReadReport(label), "integrity_issue") is { Length: > 0 } why) yield return "not counted: " + why;
+            if (Ended(U.Lines(Lab.R(label + "-crash.txt"))) is { Length: > 0 } ended) yield return ended;
+            yield return ""; foreach (var l in U.Tail(Lab.R("runner-events.txt"), 2000).Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"(?<![\w.+-])" + System.Text.RegularExpressions.Regex.Escape(label) + @"(?![\w+-])")).TakeLast(60)) yield return l;
         }
         // How the game ended, from its crash record: "" when it left none (it ran to the test's end, or never started).
         internal static string Ended(string[] record)
@@ -79,6 +88,7 @@ namespace Ltl
             {
                 object s; try { s = Json.Parse(U.Read(f.FullName)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); continue; }
                 yield return $"{Json.S(s, "started")} {Json.S(s, "build")}: {Json.S(s, "seconds")} s, exit code {Json.S(s, "exit_code")}: {Json.S(s, "end")}";
+                if (Noticed.InReport(f.DirectoryName) is { Length: > 0 } saw) yield return "  " + Json.S(s, "build") + ": " + saw;
             }
         }
         static IEnumerable<string> Settings()

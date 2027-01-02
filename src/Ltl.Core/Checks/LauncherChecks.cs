@@ -21,7 +21,7 @@ namespace Ltl
         static string Put(string root, string name, string text) { var f = Path.Combine(root, Paths.Local(name)); Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, text); return f; }
         static byte[] Words(params string[] w) => Encoding.ASCII.GetBytes(string.Join("\0", w));
         // (a made-up VIctory fork's program: the start of a Linux one, which Windows does not look at)
-        static string Program(string root, string name, params string[] more)
+        internal static string Program(string root, string name, params string[] more)
         {
             var b = new byte[(1 << 20) + 4096]; b[0] = 0x7F; b[1] = (byte)'E'; b[2] = (byte)'L'; b[3] = (byte)'F'; b[16] = 2; Words(new[] { "run --execute", "NEWGAME_GAME_DIR" }.Concat(more).ToArray()).CopyTo(b, 4096);
             var f = Path.Combine(root, Paths.Local(name) + (OperatingSystem.IsWindows() ? ".exe" : "")); Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllBytes(f, b);

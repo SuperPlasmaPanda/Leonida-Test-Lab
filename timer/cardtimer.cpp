@@ -24,6 +24,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -451,8 +452,10 @@ void Presented(IDXGISwapChain* sc)
 }
 void PresentTook(double ms); void CardLost(HRESULT why);
 inline bool Lost(HRESULT hr) { return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG; }
+#include "picture.h"
 HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b)
 {
+    PictureIfAsked(s, b);
     LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
     HRESULT hr = o_(Present, s)(s, a, b);
     QueryPerformanceCounter(&t1);
@@ -462,6 +465,7 @@ HRESULT STDMETHODCALLTYPE H_Present(IDXGISwapChain* s, UINT a, UINT b)
 }
 HRESULT STDMETHODCALLTYPE H_Present1(IDXGISwapChain1* s, UINT a, UINT b, const DXGI_PRESENT_PARAMETERS* p)
 {
+    PictureIfAsked((IDXGISwapChain*)s, b);
     LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
     HRESULT hr = o_(Present1, s)(s, a, b, p);
     QueryPerformanceCounter(&t1);
@@ -917,6 +921,7 @@ void DrawsWith(IUnknown* queue)
 {
     ID3D12CommandQueue* q = nullptr; ID3D12Device* d = nullptr;
     if (!queue || FAILED(IUnknown_QueryInterface(queue, IID_ID3D12CommandQueue, (void**)&q))) return;
+    ID3D12CommandQueue_AddRef(q); g_shows.store(q);   // (kept for good: a picture can be asked for at any time)
     if (SUCCEEDED(ID3D12CommandQueue_GetDevice(q, IID_ID3D12Device, (void**)&d)))
     {
         // (a member function's struct comes back through a pointer to it: called as it is, whichever way the header writes it)
@@ -1130,6 +1135,7 @@ void Start()
     if (!m) { Log("no block"); return; }
     g_block = (uint8_t*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, SIZE);
     if (!g_block) { Log("no block view"); return; }
+    PictureReady();
     memcpy(g_block, "LTLHOOK1", 8); uint32_t ver = 1; memcpy(g_block + 8, &ver, 4); memcpy(g_block + PID_AT, &pid, 4);
     const char* build = "card timer"; memcpy(g_block + BUILD_AT, build, strlen(build));
     g_keyCompute = NameIdx("compute"); g_keyCopies = NameIdx("copies"); g_keyRays = NameIdx("rays sent"); g_keyBuilds = NameIdx("ray tracing structure builds"); g_keyStart = NameIdx("(start)");

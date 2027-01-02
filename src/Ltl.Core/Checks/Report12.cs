@@ -19,6 +19,17 @@ namespace Ltl
                 var c3 = Crash.Cause(rec(unchecked((int)0x80004005))) ?? "";
                 if (!c3.Contains("Windows or DirectX error")) throw new Exception("0x80004005 read as: " + c3);
             });
+            step("report #13: video memory nobody could read is said to be not known, never -1 MB", () =>
+            {
+                var record = Lab.R("selftest-13-crash.txt");
+                string Said(double vram) { Crash.Collect(record, "selftest-13", Environment.ProcessPath, null, DateTime.Now.AddMinutes(-1), new string[0], new GameSample { Gpu = 5, Vram = vram }, 0, 3); return System.Linq.Enumerable.First(System.IO.File.ReadAllLines(record), l => l.StartsWith("card at the end: ")); }
+                try
+                {
+                    var none = Said(-1); if (none != "card at the end: 5% busy, the game's video memory not known") throw new Exception("not read: " + none);
+                    var some = Said(1537); if (!some.StartsWith("card at the end: 5% busy, the game held 1537 MB of video memory")) throw new Exception("read: " + some);
+                }
+                finally { System.IO.File.Delete(record); }
+            });
             step("report #12: a normal exit is not sent as a crash", () =>
             {
                 foreach (var c in new[] { 0, 1, -1 })

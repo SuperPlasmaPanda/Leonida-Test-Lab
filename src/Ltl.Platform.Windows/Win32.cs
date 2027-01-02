@@ -355,10 +355,11 @@ namespace Ltl
         // front, so only while that is this one, and not while Shift, Ctrl, Alt or the Windows key is held (Alt+Enter changes the window).
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-        public static void Type(IntPtr h, int vk, int scan)
+        public static string Type(IntPtr h, int vk, int scan)
         {
-            if (h == IntPtr.Zero || GetForegroundWindow() != h) return; foreach (var held in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C, vk }) if (GetAsyncKeyState(held) < 0) return;
+            if (h == IntPtr.Zero || GetForegroundWindow() != h) return "another window had the keyboard"; foreach (var (held, name) in new[] { (0x10, "Shift"), (0x11, "Ctrl"), (0x12, "Alt"), (0x5B, "the Windows key"), (0x5C, "the Windows key"), (vk, "the same key") }) if (GetAsyncKeyState(held) < 0) return name + " was held";
             keybd_event((byte)vk, (byte)scan, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); keybd_event((byte)vk, (byte)scan, 2, UIntPtr.Zero);   // (2: up. 80 ms: a game looks once a frame)
+            return null;
         }
         public delegate bool EnumProc(IntPtr h, IntPtr l);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);

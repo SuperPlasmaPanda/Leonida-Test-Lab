@@ -22,9 +22,11 @@ namespace Ltl
             // (only the player's own picks carry over: the common settings, as the frame cap, resolution and upscaler. A build's
             //  inner switches belong to that version: a new one, or one whose numbering started again on a new base (bandaid
             //  1.0.7, then 0.0.4), sets its own, and an old version's would be written over them)
-            foreach (var l in U.Lines(file)) { if (inherited && (Regex.IsMatch(l, @"^\s*\w+_(DATA_DIR|DLSS_PATH|FSR_PATH|SHADER_REPLACE|CACHE_DIR)\s*=") || !SettingsInfo.IsCommon(l.Split('=')[0].Trim()))) continue; var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
+            foreach (var l in inherited ? Carried(file) : U.Lines(file).ToList()) { var kv = l.Trim().Split(new[] { '=' }, 2); if (kv.Length == 2 && kv[0] != "" && !kv[0].StartsWith("#")) d[kv[0].Trim()] = kv[1].Trim(); }
             return d;
         }
+        // The lines of a build's Play settings that another version of it takes: the player's own picks, as said above.
+        public static List<string> Carried(string file) => U.Lines(file).Where(l => l.Contains('=') && !l.TrimStart().StartsWith("#") && !Regex.IsMatch(l, @"^\s*\w+_(DATA_DIR|DLSS_PATH|FSR_PATH|SHADER_REPLACE|CACHE_DIR)\s*=") && SettingsInfo.IsCommon(l.Split('=')[0].Trim())).ToList();
         // The Play settings of another version of a build (the newest file), or null.
         public static string Earlier(string build)
         {

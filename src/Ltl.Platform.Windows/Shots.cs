@@ -6,6 +6,8 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Text;
 
 namespace Ltl
 {
@@ -63,11 +65,27 @@ namespace Ltl
             }
             catch (Exception e) { error($"screenshot {Path.GetFileName(path)}: {e.Message}"); }
         }
+        // The game's own frame, out of the Lab's card timer in it (timer/picture.h): in the size the game draws, whatever the window makes of it.
+        // null: no such timer is in the game (TIMER=0), the window is captured. false: it was asked and there is none (why).
+        static bool? Own(int pid, string bmp, Func<int> moment, out string why)
+        {
+            why = null; MemoryMappedFile block; try { block = MemoryMappedFile.OpenExisting("Local\\LTL-picture-" + pid); } catch (FileNotFoundException) { return null; }
+            using (block) using (var v = block.CreateViewAccessor())
+            {
+                if (v.ReadInt32(4) != 0x504C544C) return null;   // "LTLP": it is ready
+                var path = Encoding.Unicode.GetBytes(Path.GetFullPath(bmp) + "\0"); if (path.Length > 2000) return null;
+                v.Write(0, 0); v.WriteArray(16, path, 0, path.Length); int limitMs = moment(); if (limitMs <= 0) { why = "its moment was missed"; return false; }
+                v.Write(0, 1); for (var t = Stopwatch.StartNew(); v.ReadInt32(0) is 1 or 2 && t.ElapsedMilliseconds < limitMs;) System.Threading.Thread.Sleep(2);
+                int state = v.ReadInt32(0); if (state == 3) return true;
+                var said = new byte[512]; v.ReadArray(2048, said, 0, said.Length); why = state == 4 ? Encoding.UTF8.GetString(said).Split('\0')[0] : $"the game gave no picture in {limitMs} ms"; if (state == 1) v.Write(0, 0); return false;
+            }
+        }
         // Only by the window's own content: what a picture is laid over another for has to be the game's alone. Cut to the window's inside and no
         // further (Cut takes black edges away too: a dark street would be cut otherwise in each build, and the pictures no longer fit).
         public static Action Keep(int pid, string png, Size drawn, Func<int> moment, out string why)
         {
-            var h = ZWin.Largest((uint)pid); var tool = Path.Combine(Lab.AppDir, @"Capture\capture-window.exe"); var bmp = png + ".bmp";
+            var bmp = png + ".bmp"; if (Own(pid, bmp, moment, out why) is bool own) return !own ? null : () => { using (var b = new Bitmap(bmp)) using (var game = b.Clone(new Rectangle(0, 0, b.Width, b.Height), PixelFormat.Format24bppRgb)) game.Save(png, ImageFormat.Png); File.Delete(bmp); };
+            var h = ZWin.Largest((uint)pid); var tool = Path.Combine(Lab.AppDir, @"Capture\capture-window.exe");
             if (h == IntPtr.Zero || !File.Exists(tool)) { why = h == IntPtr.Zero ? "the game has no window" : "no capture tool in Data\\App\\Capture"; return null; }
             using (var cp = Process.Start(new ProcessStartInfo(tool, $"{h.ToInt64()} \"{bmp}\" when-told") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true }))
             {

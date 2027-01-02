@@ -60,6 +60,10 @@ namespace Ltl
                     Func<string> anatomy = () => { Analysis.Write(dir); return Json.Write(Json.At(Json.Parse(U.Read(output)), "frame_anatomy")); };
                     var first = anatomy();
                     if (!first.Contains("host: preparing") || !first.Contains("CPU:") || first != anatomy()) throw new Exception("Frame breakdown depends on a previous export");
+                    // Sums over many frames or threads, as Nerr 7.3 writes them, are no steps of one frame.
+                    File.WriteAllLines(game, Enumerable.Repeat(new[] { "x INFO a::hooks: PC renderer: pipelines: 9 made in 45635 ms of threads (longest 2705 ms)", "x INFO a::frames: frame 7 took 15.4 ms and was over at 15; meanwhile, all threads together: buffers 1.4 ms (172)",
+                        "x INFO a::hooks: jobs: 300 frames of 19.8 ms, half within 19 ms", "x INFO a::frames: 51.2 fps, 19.5 ms a frame, the longest 35.4 ms", "x INFO a::hooks: 5 contexts lent, 0.3 ms a frame of waiting for one" }, 10).SelectMany(l => l));
+                    var steps = anatomy(); if (new[] { "threads", "took", "buffers", "frames of", "half within", ": a frame\"" }.Any(steps.Contains) || !steps.Contains("of waiting for one")) throw new Exception("steps of a frame: " + steps);
                     File.WriteAllText(game, "");
                     if (anatomy().Contains("host: preparing")) throw new Exception("Stale log timings");
                     File.WriteAllLines(csv, new[] { "TimeInMs,MsBetweenPresents,MsCPUBusy,MsGPUBusy" }.Concat(Enumerable.Repeat("0,0,14,12", 40)));
@@ -109,6 +113,21 @@ namespace Ltl
                 if (why == null || !why.Contains("3.0 GB free") || !why.Contains(folder)) throw new Exception("3 GB free not said: " + why);
                 if (DiskRoom.Short(new[] { folder }, 5, d => null) != null) throw new Exception("a disk that can't be read stopped a run");
             });
+            step("disk room: a folder linked to another disk is measured where it really is", () =>
+            {
+                var root = Path.Combine(Path.GetTempPath(), "ltl-linked-" + Guid.NewGuid().ToString("N")); string far = Path.Combine(root, "far"), link = Path.Combine(root, "near", "Videos");
+                try
+                {
+                    Directory.CreateDirectory(far); Directory.CreateDirectory(Path.GetDirectoryName(link));
+                    if (OperatingSystem.IsWindows()) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{far}\"") { UseShellExecute = false, CreateNoWindow = true }).WaitForExit();
+                    else Directory.CreateSymbolicLink(link, far);
+                    // (the temp folder may lie behind a link itself)
+                    var want = DiskRoom.Real(far);
+                    if (DiskRoom.Real(link) != want || DiskRoom.Real(Path.Combine(link, "a", "b")) != Path.Combine(want, "a", "b")) throw new Exception("not followed: " + DiskRoom.Real(link));
+                    if (DiskRoom.Real(Path.Combine(far, "x")) != Path.Combine(want, "x")) throw new Exception("a plain folder changed");
+                }
+                finally { if (Directory.Exists(link)) Directory.Delete(link); if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
             step("NVIDIA shader-heap warning in a game's log", () =>
             {
                 // real lines from runs of 16 Dec 2026 (Popstar, VODKA 0.7.6) and a run that had the setting
@@ -121,6 +140,7 @@ namespace Ltl
             {
                 Func<string, string> pre = t => Engine.PrefixIn(System.Text.Encoding.ASCII.GetBytes(t));
                 if (pre("x\0ZZTOP_GAME_DIR\0y ZZTOP_GAME_DIR --execute NOPE_GAME_DIR") != "ZZTOP_" || pre("ZZTOP_GAME_DIR") != "" || pre("--execute MY_ZZTOP_GAME_DIRS") != "") throw new Exception("a fork's settings prefix is not read from its program");
+                if (pre("--execute VISE_GAME_DIR\0VISE_GAME_DIR\0VISE_GAME_DIR\0ZZTOP_GAME_DIR") != "ZZTOP_" || pre("--execute VISE_GAME_DIR") != "VISE_") throw new Exception("the script host built into a game is taken for the game");
             });
             step("fork recognised: its built-in ultrawide add-on, with no pack", () =>
             {

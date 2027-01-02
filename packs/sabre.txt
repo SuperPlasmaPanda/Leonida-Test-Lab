@@ -12,12 +12,20 @@ run=--timeout 0 --data "{game}" "{gamefile}"
 settings=run.sh --game-dir "{game}" --print-env
 prepare=--prepare
 save=SABRE_SAVE_DIR
+saves_convert=--check --convert-sabre-saves 7952987A "{saves}" "{into}.none" --stage "{into}"
+saves_into=game_scarlett_master.gamesave
+storage_into=game_scarlett_master/PersistentLocalStorage
 test=SABRE_PAD=off
 test=SABRE_VKX_ADAPTIVE_RES=off
+test=SABRE_VKX_MOTION_BLUR=off
 test=SABRE_WINDOW_SIZE={SABRE_VKX_RESOLUTION}
 shape_size=SABRE_VKX_RESOLUTION
+play=SABRE_WINDOW=fullscreen
+play=SABRE_OUTPUT={main_screen_sdl}
+exact_screen=SABRE_WINDOW=fullscreen SABRE_OUTPUT={screen_sdl}
 keys=masks
 flight=SABRE_BENCH_DIR SABRE_CHEATS=1
+own=SABRE_VKX_PRESET=medium
 uncapped=SABRE_VKX_FRAME_RATE=240
 uncapped=SABRE_VKX_VSYNC=off
 detect=exe:sabre-linux-run

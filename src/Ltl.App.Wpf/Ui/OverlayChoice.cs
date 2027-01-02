@@ -33,12 +33,13 @@ namespace Ltl
             catch (Exception ex) { Runner.Event($"{label}: overlay: not started: {ex.Message}"); }
         }
         // Stops the test from inside its game, which stays above every other window: with one screen the Lab can't be reached there.
-        internal const string StopKey = "Ctrl+Shift+F12";
+        internal const string StopKey = "Esc"; internal const int StopHoldMs = 2000;
         internal static void StopByKey(string label) { var ui = Current; ui?.win?.Dispatcher.BeginInvoke(new Action(() => ui.StopTest(label))); }
         // The tests that wait are paused, or the next one's game would be in front again at once.
         void StopTest(string label)
         {
-            if (Runner.Current != label) return; Runner.Event($"{label}: stopped with {StopKey}");
+            // (the touch can have ended the run by itself while the key was held: the tests that wait, its repeat among them, are paused all the same)
+            Runner.Event($"{label}: stopped by holding {StopKey}");
             QueuePause.On(); int wait = MoveAll(Lab.Queue, Lab.Paused).Count;
             if (Following.Name is string first && label.StartsWith(first + "-"))
             {
@@ -46,7 +47,7 @@ namespace Ltl
                 var build = U.Pretty(Following.Build)[0]; StopFirstTest(first);
                 Toast("Test stopped", $"{build} is still in your builds. Nothing was counted: start its test again when you like", Txt2C, null);
             }
-            else { Skip(); SafeRefresh(); Toast("Test stopped", wait == 0 ? "Nothing else is waiting" : $"{wait} waiting {(wait == 1 ? "test is" : "tests are")} paused: \"Resume\" goes on", Txt2C, null); }
+            else { if (Runner.Current == label) Skip(); SafeRefresh(); Toast("Test stopped", wait == 0 ? "Nothing else is waiting" : $"{wait} waiting {(wait == 1 ? "test is" : "tests are")} paused: \"Resume\" goes on", Txt2C, null); }
             if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal; win.Activate();
         }
         // A picture of the screen (the last way the runner has of the game's own) is taken without the overlay on it.
@@ -74,6 +75,7 @@ namespace Ltl
                 switch (parts[i].ToLowerInvariant()) { case "ctrl": case "control": mods |= 2; break; case "shift": mods |= 4; break; case "alt": mods |= 1; break; case "win": mods |= 8; break; default: return false; }
             var k = parts[parts.Length - 1];
             if (k == "~" || k == "`" || k.Equals("tilde", StringComparison.OrdinalIgnoreCase)) { vk = 0xC0; return true; }
+            if (k.Equals("esc", StringComparison.OrdinalIgnoreCase)) { vk = 0x1B; return true; } // (Windows' own name for it is Escape)
             if (k.Length == 1 && char.IsAsciiLetterOrDigit(k[0])) { vk = char.ToUpperInvariant(k[0]); return true; }
             var fm = System.Text.RegularExpressions.Regex.Match(k, @"^[Ff](\d{1,2})$"); if (fm.Success && int.TryParse(fm.Groups[1].Value, out var fn) && fn >= 1 && fn <= 24) { vk = (uint)(0x6F + fn); return true; }
             if (Enum.TryParse<Key>(k, true, out var key)) { vk = (uint)KeyInterop.VirtualKeyFromKey(key); return vk != 0; }

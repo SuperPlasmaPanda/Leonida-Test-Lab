@@ -98,7 +98,9 @@ namespace Ltl
         public static List<KeyValuePair<string, string>> Folders(string exe, string prefix)
         {
             var o = new List<KeyValuePair<string, string>>(); var script = ScriptOf(exe);
-            if (script == null || string.IsNullOrEmpty(prefix)) return o;
+            if (string.IsNullOrEmpty(prefix)) return o;
+            void dlss() { if (!o.Any(kv => kv.Key == prefix + DlssFile.Setting) && DlssFile.ToTell(exe, prefix) is string d) o.Add(new KeyValuePair<string, string>(prefix + DlssFile.Setting, d)); }
+            if (script == null) { dlss(); return o; }
             try
             {
                 var roots = Roots(exe, script);
@@ -107,6 +109,7 @@ namespace Ltl
                     var d = roots.Select(r => Path.Combine(r, folder)).FirstOrDefault(p => File.Exists(Path.Combine(p, file)));
                     if (d != null) o.Add(new KeyValuePair<string, string>(prefix + name, d));
                 }
+                dlss();   // (its download failed: another build's)
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return o;

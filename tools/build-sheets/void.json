@@ -1,0 +1,150 @@
+{
+ "name": "VOID",
+ "version": "2.0.5",
+ "page": "https://github.com/EhRabz/VOID",
+ "source": "https://github.com/EhRabz/VOID",
+ "prefix": "DARNER_",
+ "code": ["native/apps", "native/game/crates"],
+ "download": {
+  "folder": "VOID",
+  "program": "native/void-game",
+  "library": "void_native.dll",
+  "parts": ["render.pack", "D3D12/D3D12Core.dll"],
+  "others": {
+   "void-native.exe": ["MZ"],
+   "native/void-native-make.exe": ["MZ", "pc-program", "void_native.dll"]
+  }
+ },
+ "facts": {
+  "start": {
+   "says": "`void-game.exe -skipToIIS` in the native folder, everything else by variables that begin with DARNER_. The engine reads the arguments itself; only VOID's own benchmark mode cuts them off. Native is the launcher's default. void-native.exe makes and checks everything: `void-native.exe run|warm <game exe> <native folder> <data folder> <cache folder> <bin folder> <log file>`.",
+   "is": {
+    "kind": "own"
+   },
+   "from": "source",
+   "proof": [
+    ["native/apps/void-native/src/main.rs", "(\"run\" | \"warm\", [game, folder, data, cache, bin, log])"],
+    ["native/game/crates/darner-pc/src/start.rs", "The engine reads the program's arguments too."],
+    ["launcher/src-tauri/src/native.rs", "fn native_is_the_default()"]
+   ]
+  },
+  "refuses": {
+   "says": "Nothing known.",
+   "is": [],
+   "from": "guess"
+  },
+  "cap": {
+   "says": "DARNER_FRAME_RATE, a number from 1 to 1000; other words are refused and the file counts. No limit: 1000. Not held at 60.",
+   "is": {
+    "default": 30,
+    "variable": "DARNER_FRAME_RATE",
+    "numbers": [1, 1000],
+    "ignored": "settings: %s=%s is nothing frame_rate can be; the file counts",
+    "file": {
+     "at": "{data}/7952987A/settings-native.ini",
+     "key": "frame_rate"
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["native/game/crates/darner-pc/src/settings/mod.rs", "Target::Field { .. } => text.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(f64::from),"],
+    ["native/game/crates/darner-pc/src/settings/mod.rs", "is nothing {} can be; the file counts"],
+    ["native/game/crates/darner-pc/src/render/pace.rs", "Some(least) => least,"]
+   ]
+  },
+  "vsync": {
+   "says": "DARNER_VSYNC=1 waits for each refresh; unset is off.",
+   "from": "source",
+   "proof": [
+    ["native/game/crates/darner-pc/src/render/refresh.rs", "super::screen::on(\"DARNER_VSYNC\")"]
+   ]
+  },
+  "shaders": {
+   "says": "`void-native.exe warm ...` makes the library, the maker, render.pack, void-game.exe and all pipelines, into <cache folder>\\pipelines\\pc. It ends with \"every shader is ready\" and 0; with \"VOID_NATIVE_CANNOT <why>\" and another number if something is missing. No window, no click.",
+   "is": {
+    "variable": "DARNER_CACHE_DIR",
+    "else": "{local}/VOID/native/cache",
+    "in": "{cache}/pipelines/pc",
+    "file": "finished-1.bin",
+    "count": 115120
+   },
+   "from": "source",
+   "proof": [
+    ["native/apps/void-native/src/main.rs", "say(\"native         every shader is ready\");"],
+    ["native/apps/void-native/src/main.rs", "bail!(\"not every shader could be warmed\");"],
+    ["native/game/crates/darner-pc/src/render/prepare.rs", "const COMPILES: &str = \"DARNER_PC_RENDER_COMPILE\";"]
+   ]
+  },
+  "saves": {
+   "says": "7952987A in DARNER_DATA_DIR. Its settings file there is settings-native.ini, NOT settings.ini.",
+   "is": {
+    "variable": "DARNER_DATA_DIR",
+    "else": "{local}/VOID/native/data"
+   },
+   "from": "source",
+   "proof": [
+    ["native/game/crates/darner-pc/src/start.rs", "config.data_subdir(&format!(\"{:08X}\", title::ID))"],
+    ["native/game/crates/darner-pc/src/start.rs", "settings::load(at.data.join(\"settings-native.ini\"));"]
+   ]
+  },
+  "data_home": {
+   "says": "VOID.exe always puts itself and its files into %LOCALAPPDATA%\\VOID on C:, no switch moves that. void-native.exe and void-game.exe take every folder from outside.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["launcher/src-tauri/src/storage.rs", "PathBuf::from(local).join(\"VOID\")"],
+    ["native/apps/void-native/src/main.rs", ".env(\"DARNER_HOME\", self.folder)"]
+   ]
+  },
+  "launcher": {
+   "says": "The download is one VOID.exe. DON'T open it here: it writes to C:. void-native.exe is packed in it as plain bytes and can be cut out without a start (helpers/void-unpack.py, tried only with a made-up file). The bin folder (D3D12, SDL3, DLSS, FSR, Streamline) is in the public repo at the release's tag.",
+   "from": "source",
+   "proof": [
+    ["setup/pack_release.py", "VOIDNP01"],
+    ["native/apps/void-native/src/main.rs", "parts::runtime(at.folder, &at.bin.join(\"D3D12\"))?;"]
+   ],
+   "ideas": "Sends a session log to its maker only if the player agrees; benchmark and save copies. Copies the saves once before the second engine uses them; switches all engine experiments off."
+  },
+  "questions": {
+   "says": "None found: no administrator question, no click. A window shows missing shaders being made and goes on by itself.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["native/game/crates/darner-pc/src/start.rs", "return render::compile_everything(&places, threads).map(|()| None);"]
+   ]
+  },
+  "log": {
+   "says": "DARNER_LOG_FILE names the file. \"this version: VOID 2.0.5\"; \"settings: the engine's first ones: ...\"; \"PC renderer: pictures are no longer held in even steps\" (smooth pacing is off); \"everything is in place; the game begins\".",
+   "from": "source",
+   "proof": [
+    ["native/game/crates/darner-pc/src/settings/mod.rs", "settings: the engine's first ones: {said}"],
+    ["native/game/crates/darner-pc/src/render/framepace.rs", "PC renderer: pictures are {} in even steps"],
+    ["native/game/crates/darner-pc/src/start.rs", "everything is in place; the game begins"]
+   ]
+  },
+  "changed": {
+   "says": "New to us. Darner's code. SMOOTH FRAME PACING is on by default: where the game can't keep the cap, it holds pictures back to even steps, about 3% under what the PC could do. VOID's own benchmark switches it off for that reason.",
+   "from": "source",
+   "proof": [
+    ["native/game/crates/darner-pc/src/render/framepace.rs", "static ENABLED: AtomicBool = AtomicBool::new(true);"],
+    ["native/game/crates/darner-pc/src/render/framepace.rs", "const SPREAD_PERCENT: u32 = 3;"],
+    ["launcher/src-tauri/src/native.rs", "put(&text,\"frame_pacing\",\"off\",Some(SECTION))"],
+    ["native/game/crates/darner-game/src/settings.rs", "Some(\"DARNER_FRAME_PACING\"),"]
+   ]
+  }
+ },
+ "variables": "DARNER_ACHIEVEMENTS DARNER_ADAPTER DARNER_ADVISOR DARNER_AIM_VIGNETTE DARNER_AMBIENT DARNER_AMBIENT_AIR DARNER_AMBIENT_SPECULAR DARNER_ANISO DARNER_ANISO_ALL DARNER_ASPECT DARNER_AUDIO_HEAP_LOCK DARNER_BCPACK_OLD_BC7 DARNER_BENCHMARK DARNER_BENCHMARK_BACK DARNER_BUILD_ID DARNER_CACHE_DIR DARNER_CARD_BUDGET_MB DARNER_CLZERO_STATS DARNER_CONSOLE DARNER_CONTROLS_INI DARNER_CROWD_DENSITY DARNER_CUTSCENE_BARS DARNER_CVV DARNER_D3D12_DEBUG DARNER_D3D12_DRED DARNER_DARKENING_STRENGTH DARNER_DARK_EDGES DARNER_DARK_TITLE DARNER_DATA_DIR DARNER_DEFLATE_SRC DARNER_DEPTH_OF_FIELD DARNER_DISPLAY_MODE DARNER_DISTANT_RT_SHADOWS DARNER_DLC_OWNED DARNER_DLSS5_DIRECT DARNER_DLSS_PATH DARNER_DLSS_PRESET DARNER_DRAW_DISTANCE DARNER_DSP_GAIN DARNER_DSTORAGE_CACHE_GB DARNER_DS_HAPTICS DARNER_DS_LIGHTBAR DARNER_DS_TOUCHPAD DARNER_DS_TRIGGERS DARNER_DS_TRIGGER_STRENGTH DARNER_DS_TRIGGER_STRENGTH_LEFT DARNER_DS_TRIGGER_STRENGTH_RIGHT DARNER_DUALSENSE DARNER_EXPOSURE DARNER_FETCH_BACK DARNER_FIRST_PERSON DARNER_FRAME_GENERATION DARNER_FRAME_GENERATOR DARNER_FRAME_PACING DARNER_FRAME_RATE DARNER_FRAME_WARP DARNER_FRAME_WARP_MAX_DEG DARNER_FSR4_INT8 DARNER_FSR_PATH DARNER_GAME_DIR DARNER_GAME_LANGUAGE DARNER_GENERIC_PADS DARNER_HAPTICS_GAIN_DB DARNER_HDR DARNER_HDR_MAX_NITS DARNER_HDR_PAPER_WHITE DARNER_HEAT_HAZE DARNER_HID_PADS DARNER_HOME DARNER_HOST_NAME DARNER_HUD_PLACEMENT DARNER_HUD_SCALE DARNER_HUD_SIDE DARNER_IMPULSE_GAIN DARNER_IMPULSE_TEST DARNER_IMPULSE_TRIGGERS DARNER_IMPULSE_WHEELS DARNER_INPUT_SCRIPT DARNER_KEEP_AWAKE DARNER_KEPT_TEXTURES_MB DARNER_KEY_STICK_MENU DARNER_LANGUAGE DARNER_LEAVE_OUT DARNER_LENS_FLARE DARNER_LOG DARNER_LOG_FILE DARNER_MIP_BIAS DARNER_MIRROR_AMBIENT DARNER_MNK DARNER_MNK_BINDINGS DARNER_MODS_DIR DARNER_MOUSE_RAW_THREAD DARNER_MVFG_OFF DARNER_NO_MODS DARNER_NO_PADS DARNER_NO_TEARING DARNER_OPUS_SRC DARNER_OWNED DARNER_PACE DARNER_PAD_BUTTONS DARNER_PAD_HOTKEYS DARNER_PAD_LOG DARNER_PAD_SECONDS DARNER_PANEL_SCALE DARNER_PARACHUTE_GUARD DARNER_PATCH_CLZERO DARNER_PAUSE_BARS DARNER_PAUSE_ENTRIES DARNER_PAUSE_IDLE_SECS DARNER_PC_CENSUS DARNER_PC_FILES DARNER_PC_HEAP_CHECK DARNER_PC_JOB_LOOK DARNER_PC_JOB_ORDER DARNER_PC_RENDER_AGAIN DARNER_PC_RENDER_CACHED_CHECK DARNER_PC_RENDER_COMPILE DARNER_PC_RENDER_EVERY DARNER_PC_RENDER_GPU_UPLOAD DARNER_PC_RENDER_KEEP DARNER_PC_RENDER_LABELS DARNER_PC_RENDER_LATE_FILES DARNER_PC_RENDER_LATE_FRAMES DARNER_PC_RENDER_LEARN DARNER_PC_RENDER_LOOK DARNER_PC_RENDER_LOOKS DARNER_PC_RENDER_PACK DARNER_PC_RENDER_PIPELINES DARNER_PC_RENDER_PREPARE DARNER_PC_RENDER_RAYS DARNER_PC_RENDER_SPACE DARNER_PC_RENDER_SWAP DARNER_PC_RENDER_TIMES DARNER_PC_RENDER_TIMES_NAMED DARNER_PC_RENDER_TOP_BUILD DARNER_PC_RENDER_TRY DARNER_PC_RENDER_TRY_FROM DARNER_PC_RENDER_TRY_LIBRARY DARNER_PC_RENDER_TRY_MOST DARNER_PC_RENDER_TRY_PART DARNER_PC_RENDER_TRY_WAITS DARNER_PC_RENDER_WAIT DARNER_PC_RENDER_WATCH DARNER_PC_SCALE DARNER_PC_SOUND_RECORD DARNER_PIPELINE_RELEASE DARNER_PRELOAD_JOBS DARNER_PROBE_NEUTRAL DARNER_PROFILE DARNER_PROMPTS DARNER_PS_CREATE_SELECT DARNER_RAIN_FIX DARNER_RAM_TRIM DARNER_RAY_TRACING DARNER_RECORD_GUARD DARNER_RECORD_SIDE DARNER_REFLEX DARNER_RESOLUTION DARNER_RESTARTED_FROM DARNER_RR DARNER_RRB DARNER_RR_PRESET DARNER_SCENE DARNER_SCENE_END DARNER_SCENE_SHOTS DARNER_SCREENSHOT_DIR DARNER_SCREEN_OVERLAY DARNER_SCRIPT_NULL DARNER_SDL_PATH DARNER_SHADOW_LIFT DARNER_SHARPENER DARNER_SHARPENING DARNER_SKIP_INTRO DARNER_SKIP_START DARNER_SKIP_TITLE_ASSERTS DARNER_STACKS DARNER_STREAM_BUDGET_MB DARNER_STREAM_FOLLOW DARNER_STRETCH DARNER_SUBRENDER_WORKERS DARNER_SUPERSAMPLING DARNER_TEST DARNER_TEST_COMPILES DARNER_TEXTURE_DETAIL DARNER_TITLE_DENOISERS DARNER_TRACE_FOV DARNER_TRACY_FINE DARNER_TRACY_WAIT DARNER_TRAFFIC_DENSITY DARNER_TREE_DISTANCE DARNER_UI_PCT DARNER_UPSCALER DARNER_UPSCALER_SCALE DARNER_VIGNETTE DARNER_VSYNC DARNER_WATER_LIGHT DARNER_WEATHER DARNER_WEATHER_FIX DARNER_X DARNER_XSTORE_LOCAL_DURABLE_IDS",
+ "words": {
+  "unlimited": true,
+  "can be; the file counts": true,
+  "render.pack": true,
+  "created.bin": true,
+  "uw-options.ini": false,
+  "is no longer read": false,
+  "Arguments for the title, after `--`": false,
+  "WebView2": false,
+  "tauri": false,
+  "egui": false,
+  "native-later": false
+ }
+}

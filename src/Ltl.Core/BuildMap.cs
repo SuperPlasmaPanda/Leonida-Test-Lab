@@ -59,6 +59,14 @@ namespace Ltl
             return (src == "" ? "" : src + ": ") + (what.Length > 60 ? what.Substring(0, 60) : what);
         }
 
+        // Whether the nth number of a log line can be a step of one frame: not a sum over many frames or threads, unless the line says "a frame" of it.
+        public static bool OfOneFrame(string line, int n)
+        {
+            var parts = line.Split('#'); if (n < 1 || n >= parts.Length) return false;
+            if (Regex.IsMatch(parts[n], @"^\s?ms (a|per) frame of\b|^\s?ms/fr")) return true;
+            return !Regex.IsMatch(line, @"(?i)all threads together|since the last|\bof threads\b|# frames (of|in|shown|went)\b") && !Regex.IsMatch(parts[n], @"^\s?ms (a|per) frame\b|^\s?ms in (all|th(at|ose))\b");
+        }
+
         // Every metric two or more builds have, where the best build beats the reference by 5% and 0.2 ms at least
         // (all metrics when there is no reference among them), the largest saving first.
         public static List<Row> Table(string reference, Dictionary<string, Dictionary<string, double>> builds)

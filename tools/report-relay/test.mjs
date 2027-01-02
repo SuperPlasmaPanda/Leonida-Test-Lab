@@ -176,7 +176,8 @@ const all = groups([...many, row("bbbbbbbbbbbbbbbb", 30), row("cccccccccccccccc"
 assert.equal(all.length, 1); assert.equal(all[0].pcs, 4); assert.equal(all[0].fps, 84.7, "the average of every run, each once: (20 x 90 + 30 + 31 + 88) / 23");
 assert.equal(all[0].fps_min, 30); assert.equal(all[0].fps_max, 90);
 assert.equal(all[0].limited_by, "GPU", "26 ms card against 20 ms CPU is the card");
-assert.equal(limitedBy(30, 20), "CPU"); assert.equal(limitedBy(20, 21), "both");
+// (real runs: Nerr 7.2's processor time is close to the card's, but the card is busy 98% of the frame)
+assert.deepEqual([limitedBy(51.6, 17.78, 18.99), limitedBy(46.8, 20.35, 19.53), limitedBy(34.7, 28.11, 22.04), limitedBy(60, 5, 6), limitedBy(60, null, 6)], ["GPU", "both", "CPU", "cap", null]);
 // different processors are different rows: a CPU-bound build's number is about the CPU
 assert.equal(groups([row("c1", 30), { ...row("c2", 40), cpu: "Intel Core i9-14900K" }]).length, 2);
 // different setups are never mixed

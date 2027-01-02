@@ -1,7 +1,7 @@
 // Builds of the Hustler family: the game's own program, made into one Windows starts by itself. All of the build's code is in a
 // library beside it. So they differ from every other kind in four ways, each seen to here for the whole family, by what the
 // files are and never by a build's name:
-//   Library    what such a program is known by (its section .pcdata, which begins with HUSTLER), and the library with the build's
+//   Library    what such a program is known by (its section .pcdata, which names that library), and the library with the build's
 //              settings in it. A build that renames its files or its settings is still found
 //   Make       a download can't hold that program (it is the player's own game), only the tool that makes it. The Lab runs the tool
 //   Lacks      parts that come from another download, named before a start that would fail
@@ -29,7 +29,7 @@ namespace Ltl
                 var fi = new FileInfo(exe ?? ""); if (!fi.Exists) return null;
                 var key = fi.FullName + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks; string known;
                 lock (libraries) if (libraries.TryGetValue(key, out known) && (known == null || File.Exists(known))) return known;
-                var kept = Section(fi.FullName, ".pcdata"); known = kept != null && Encoding.ASCII.GetString(kept, 0, Math.Min(7, kept.Length)) == "HUSTLER" ? Named(kept, fi.DirectoryName) : null;
+                var kept = Section(fi.FullName, ".pcdata"); known = kept != null ? Named(kept, fi.DirectoryName) : null;
                 // (a program without its library is looked at again: the library may still be unpacked)
                 if (kept == null || known != null) lock (libraries) libraries[key] = known;
                 return known;
@@ -70,14 +70,17 @@ namespace Ltl
                 Defaults = new[] { env + "FIDELITY_DIR=none", env + "DSTORAGE_CACHE_GB=15" },
                 // (its own reading of a PlayStation pad, which the stand-in for a controller does not cover)
                 // (and no question to the internet for a newer version while a test runs)
-                InTests = new[] { env + "SKIP_BINK=1", env + "DUALSENSE=0", env + "UPDATE_CHECK=0" }, Note = "The game's own program made for Windows (Hustler), recognised from what it is (" + env + " settings)" };
+                // (nor Windows' question for administrator rights, for more shader room in NVIDIA's driver: LarpSandwich from 0.2.2 on waits a
+                // minute for the answer, and a test's save is a new copy each time, so it would ask in every test. In Play it asks once, as its makers want.
+                // NV_HEAP_OFFER: the same question in Darner, Visix and Anachronic)
+                InTests = new[] { env + "SKIP_BINK=1", env + "DUALSENSE=0", env + "UPDATE_CHECK=0", env + "DRIVER_ROOM=0", env + "NV_HEAP_OFFER=0" }, Note = "The game's own program made for Windows (Hustler), recognised from what it is (" + env + " settings)" };
 
         // The folders and the console it is started with, all by settings: it takes no game path and no --console. home: the build's cache folder.
         // play: only for a test, the person's Play settings of the build. Where those keep its cache, a test looks too: that is where Warm up put
         // the shaders. Its own files are apart from Play's: a build may keep saves and settings there.
         // shaders: another cache folder than the Lab's (SetUp.InPlace).
         // The rest only for a build that knows the setting: a folder for its own files (it would be on C: otherwise), and NVIDIA's files
-        // beside the program, which the build's own launcher tells it of: some leave DLSS off without that word.
+        // beside the program, which the build's own launcher tells it of: some leave DLSS off without that word (none there: DlssFile).
         public static IEnumerable<(string Name, string Value)> Folders(Engine kind, string exe, string home, string console, IReadOnlyDictionary<string, string> play = null, string shaders = null)
         {
             var cache = shaders ?? (play != null && play.TryGetValue(kind.Env + "CACHE_DIR", out var own) && own != "" ? own : Path.Combine(home, "hustler"));
@@ -86,10 +89,15 @@ namespace Ltl
             //  Without that look it goes straight into the game and writes the list as it plays: Listed)
             if (knows("PC_RENDER_PREPARE") && !Listed(exe, cache)) yield return (kind.Env + "PC_RENDER_PREPARE", "0");
             yield return (kind.Env + "GAME_DIR", Lab.GameDir); yield return (kind.Env + "CACHE_DIR", cache);
+            if (Pack(exe) is string pack && Path.GetDirectoryName(pack) != Path.GetDirectoryName(exe)) yield return (kind.Env + "PC_RENDER_PACK", pack);
             if (!string.IsNullOrEmpty(console)) yield return (kind.Env + "CONSOLE", console);
             if (knows("HOME")) yield return (kind.Env + "HOME", Path.Combine(home, play == null ? "home" : "test home"));
+            // (an engine made beside an older one of the same build, Xiaohu Native: it refuses to start when both are told the same save folder, and
+            //  the older one goes by VICTORY_DATA_DIR before its own name. That one isn't started here, so it is told an empty folder of its own)
+            if (Regex.Match(kind.Env, "^([A-Z0-9]+_)NATIVE_$") is { Success: true } beside && ExeWords.Names(exe, beside.Groups[1].Value + "DATA_DIR", true))
+                foreach (var its in new[] { beside.Groups[1].Value, "VICTORY_" }) yield return (its + "DATA_DIR", Path.Combine(home, "other engine"));
             string holds(string file, params string[] folders) => folders.Select(f => Path.Combine(Path.GetDirectoryName(exe), f)).FirstOrDefault(d => File.Exists(Path.Combine(d, file)));
-            foreach (var (folder, on, path) in new[] { (holds("nvngx_dlss.dll", "dlss"), "PC_DLSS", "DLSS_PATH"), (holds("sl.interposer.dll", "streamline", "dlss"), "PC_STREAMLINE", "STREAMLINE_DIR") })
+            foreach (var (folder, on, path) in new[] { (holds(DlssFile.Name, "dlss") ?? DlssFile.For(exe, kind.Env), "PC_DLSS", DlssFile.Setting), (holds("sl.interposer.dll", "streamline", "dlss"), "PC_STREAMLINE", "STREAMLINE_DIR") })
             {
                 if (folder == null) continue;
                 if (knows(on)) yield return (kind.Env + on, "1"); if (knows(path)) yield return (kind.Env + path, folder);
@@ -98,9 +106,10 @@ namespace Ltl
         // Whether the list of what its shader warm-up makes is there: it came with the build (render.pipelines), or the build wrote it on this PC,
         // in its cache folder, while it was in the world. That one is whole when the build says so, or with so many in it (its own rule:
         // the game makes some 60,000 before its menu and 84,000 with a world).
+        static bool ListBeside(string exe) => new[] { "render.pipelines", "render.pipelines.zlib" }.Any(f => File.Exists(Path.Combine(Path.GetDirectoryName(exe), f))); // (packed: VCRR Native 0.7.3)
         internal static bool Listed(string exe, string cache)
         {
-            if (File.Exists(Path.Combine(Path.GetDirectoryName(exe), "render.pipelines"))) return true; if (string.IsNullOrEmpty(cache)) return false;
+            if (ListBeside(exe)) return true; if (string.IsNullOrEmpty(cache)) return false;
             var own = Path.Combine(cache, "pipelines", "pc"); try { return File.Exists(Path.Combine(own, "collected.txt")) || Counted(Path.Combine(own, "created.bin")) >= Whole; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
         }
         internal const int Whole = 70000;
@@ -115,7 +124,7 @@ namespace Ltl
         // Its shader warm-up: with this setting it makes every shader, on so many threads (ShaderThreads.cs), and ends.
         public static string WarmUp(Engine kind) => kind.Env + "PC_RENDER_COMPILE";
         // What it is started with for that: also its usual log, which says how far it is (a build's own "warnings only" would leave no progress to show).
-        public static IEnumerable<(string Name, string Value)> WarmUpWith(Engine kind) => new[] { (WarmUp(kind), ShaderThreads.Fit(withGame: false).ToString()), (kind.Env + "LOG", "info") };
+        public static IEnumerable<(string Name, string Value)> WarmUpWith(Engine kind) => new[] { (WarmUp(kind), ShaderThreads.Fit(withGame: false).ToString()), (kind.Env + "LOG", "info"), (kind.Env + "DRIVER_ROOM", "0"), (kind.Env + "NV_HEAP_OFFER", "0") };
         public static bool CanWarmUp(string exe) => Library(exe) != null && Engine.OfExe(exe) is { } kind && ExeWords.Has(exe, WarmUp(kind), true);
 
         // Is this running program a warm-up? Told by what it was started with: a person can start the game without any argument too.
@@ -143,6 +152,8 @@ namespace Ltl
             if (!Directory.Exists(tree ?? "")) return null;
             var programs = LauncherCopy.FilesOf(tree).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Count(c => c is '\\' or '/')).ThenBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
             var tool = programs.FirstOrDefault(f => new FileInfo(f).Length < 64 << 20 && File.ReadAllBytes(f).AsSpan().IndexOf(Encoding.ASCII.GetBytes(MakeWord)) >= 0);
+            // (one program that carries the whole build and writes the game's beside itself when it is opened: Darner, Suspect Native. A bare tool reads no settings)
+            if (tool != null && programs[0] == tool && Named(File.ReadAllBytes(tool), Path.GetDirectoryName(tool)) == null && Engine.SettingsPrefix(new ProgramText(tool)) != "") return Path.GetFileName(tool);
             return tool == null || Named(File.ReadAllBytes(tool), Path.GetDirectoryName(tool)) != null || programs[0] == tool ? null : Path.GetFileName(programs[0]);
         }
         internal static bool AnySystem;   // (for the self-checks, which run on Linux too)
@@ -177,13 +188,20 @@ namespace Ltl
         }
 
         // ---------------- parts from another download ----------------
+        // Where its render.pack is: beside the program, or in the cache folder of the build's own launcher, which tells the game so (VCRR Native). Null: nowhere.
+        // shortcut: a cache folder the person moved elsewhere in that launcher isn't found, read its settings when somebody needs it.
+        internal static string Pack(string exe)
+        {
+            var dir = Path.GetDirectoryName(exe); var beside = Path.Combine(dir, "render.pack"); if (File.Exists(beside)) return beside;
+            var made = Path.Combine(Path.GetDirectoryName(dir) ?? dir, "cache", "render.pack"); return File.Exists(made) && Engine.OfExe(exe) is { } kind && ExeWords.Names(exe, kind.Env + "PC_RENDER_PACK", true) ? made : null;
+        }
         // What the game can't start without and is not there, in words; null: nothing, or another kind of build.
         // warmUp: what its shader warm-up can't do without. That is one part more, render.pipelines: the list of what is made from render.pack.
         // The game plays without it, and makes its shaders as it goes. cache: its cache folder, where a build may have written that list itself.
         public static string Lacks(string exe, bool warmUp = false, string cache = null)
         {
             if (Library(exe) == null) return null; var dir = Path.GetDirectoryName(exe);
-            var gone = new[] { "render.pack", "render.pipelines", Path.Combine("D3D12", "D3D12Core.dll") }.Where(p => !File.Exists(Path.Combine(dir, p)) && (!p.StartsWith("render.") || ExeWords.Has(exe, "render.pack", true))).ToList();
+            var gone = new[] { "render.pack", "render.pipelines", Path.Combine("D3D12", "D3D12Core.dll") }.Where(p => (p == "render.pack" ? Pack(exe) == null : p == "render.pipelines" ? !ListBeside(exe) : !File.Exists(Path.Combine(dir, p))) && (!p.StartsWith("render.") || ExeWords.Has(exe, "render.pack", true))).ToList();
             if (gone.Count == 1 && gone[0] == "render.pipelines")
             {
                 if (!warmUp || Listed(exe, cache)) return null;

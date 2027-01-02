@@ -30,7 +30,8 @@ namespace Ltl
         void Reopen()
         {
             // (this very program: another exe in the folder may be an older one)
-            try { OwnTemp.Outside(() => Process.Start(new ProcessStartInfo(ProgramPath, Shell.RestartWith) { UseShellExecute = true, WorkingDirectory = Lab.Root })); win.Close(); }
+            try { OpenProgram(ProgramPath); win.Close(); }
+            catch (Exception ex) when (updated) { Log("the new version could not be started: " + ex.Message); win.Close(); }   // (WatchUpdate offers the way back)
             catch (Exception ex) { restarting = false; Runner.Cleaning = false; U.Log(Lab.R("agent-log.txt"), $"{DateTime.Now:s} restart failed, the Test Lab goes on as it was: {ex.Message}"); EnsureRunner(false); }   // (never left half-restarted: no refresh, no tests)
         }
 

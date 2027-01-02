@@ -13,3 +13,6 @@ app/world-spin.txt text eol=lf
 
 # The hook bundle is applied to other repositories as is.
 hook/larp/* text eol=lf
+
+# (two parts that each add a line here do not clash: both lines stay)
+CHANGELOG.md merge=union

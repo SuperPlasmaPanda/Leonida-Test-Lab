@@ -65,6 +65,13 @@ namespace Ltl
             if (part is Panel p) foreach (var c in p.Children) o.AddRange(TextIn(c)); else if (part is Border d) o.AddRange(TextIn(d.Child)); else if (part is ContentControl k) o.AddRange(TextIn(k.Content));
             return o;
         }
+        // Every button or field (T) under a part of the window, in order.
+        static IEnumerable<T> PartsIn<T>(object part) where T : class
+        {
+            if (part is T it) yield return it;
+            var under = part is Panel p ? p.Children.Cast<object>() : part is Border d ? new object[] { d.Child } : part is ContentControl k ? new[] { k.Content } : new object[0];
+            foreach (var c in under.ToList()) foreach (var i in PartsIn<T>(c)) yield return i;
+        }
         // A refresh, and everything it had read in the background taken in.
         void Settle()
         {
@@ -166,7 +173,8 @@ namespace Ltl
                 try
                 {
                     Ran("up-a-r1", "up-a 1.0", 50, "X_UPSCALER=dlss", "INFO x: upscaler=\"FSR\" max_render=1712x960 max_upscale=2560x1440"); Ran("up-b-r1", "up-b 1.0", 40, "X_UPSCALER=dlss", "INFO x: upscaler=\"DLSS\" max_render=1712x960 max_upscale=2560x1440"); Ran("up-c-r1", "up-c 1.0", 30, "X_UPSCALER=dlss", "dlss           DLSS not there: no NVIDIA card");
-                    ui.benchOpen.Add("up-a 1.0"); string text = ""; for (int i = 0; i < 3; i++) { ui.Settle(); ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background); text = string.Join("|", TextIn(ui.TableView(ui.boards["X"]))); }
+                    ui.benchOpen.Add("up-a 1.0"); string text = ""; // (the logs are read beside the window: until all three are, "DLSS" stands there as asked for. On a busy PC that took longer than three looks)
+                    for (int i = 0; i < 3 || i < 200 && (text.Contains("|DLSS|") || !text.Contains("FSR Quality")); i++) { if (i >= 3) System.Threading.Thread.Sleep(50); ui.Settle(); ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background); text = string.Join("|", TextIn(ui.TableView(ui.boards["X"]))); }
                     string row(int rank) => text.Substring(text.IndexOf($"|{rank}|")).Split($"|{rank + 1}|")[0];
                     if (!row(1).Contains("FSR Quality") || row(1).Contains("DLSS") || !row(2).Contains("DLSS Quality") || System.Text.RegularExpressions.Regex.IsMatch(row(3), "DLSS|FSR")) throw new Exception(text);
                     if (System.Text.RegularExpressions.Regex.Matches(row(1), "FSR Quality").Count != 2) throw new Exception("not in its open run too: " + text);
@@ -306,6 +314,46 @@ namespace Ltl
                 var c = new Card { Name = "made up", Vendor = "amd", Driver = "amdgpu", DriverShown = "Mesa 25.2.8 (amdgpu)" }; Is(InResults(c, true), "Mesa 25.2.8 (amdgpu)", "on Linux"); Is(InResults(c, false), "amdgpu", "on Windows");
                 if (Os.Name == "Linux" && Os.Cards.Main() is { } main) Is(InResults(main), Os.Pc.Hardware().Get("gpu_driver"), "this PC's card, in its results");
             });
+            step("window: a version added beside another is offered its shaders, and once it has worked the other one may go", () =>
+            {
+                using var lab = new MadeUpLab(ui); var cache = Lab.Cache; Lab.Cache = Path.Combine(Lab.Builds, "..", "Cache"); var local = ShaderPlaces.Local; ShaderPlaces.Local = Path.Combine(Lab.Builds, "none"); bool play = ui.playMode; var host = ui.E<StackPanel>("ToastHost"); ui.TakeAnew(); ui.takeTell.Clear();
+                void Until(Func<bool> so, string what) { for (var t = System.Diagnostics.Stopwatch.StartNew(); !so();) { if (t.ElapsedMilliseconds > 10000) throw new Exception("never " + what + ": " + string.Join("; ", TextIn(host).Concat(TextIn(ui.playTools)))); System.Threading.Thread.Sleep(20); ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background); } }
+                bool Button(string word) { ui.PlayMoreAgain(); return TextIn(ui.playTools).Any(t => t == word); }
+                try
+                {
+                    lab.Build("wc-fork-1.0"); var f = Path.Combine(Lab.Cache, "wc-fork-1.0", "a.bin"); Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllBytes(f, new byte[21 << 20]); ui.playMode = true; ui.Settle(); ui.Settle(); host.Children.Clear();
+                    lab.Build("wc-fork-1.1"); ui.arrivedAt = default; ui.Settle(); ui.Settle(); Until(() => TextIn(host).Any(t => t.EndsWith("1.0 already")), "asked");
+                    var k = ui.FindBuild("wc-fork-1.1"); var old = U.PrettyFull("wc-fork-1.0"); ui.playPick = k.Name; ui.playPicked = true; if (!Button("Copy from " + old)) throw new Exception("no button: " + string.Join("; ", TextIn(ui.playTools)));
+                    Is(TakeOver.Take(k, ui.takeOffers[k.Name]) ?? "done", "done", "the copy"); ui.TakeAnew(); host.Children.Clear(); ui.TakenOverTick(); if (host.Children.Count > 0 || Button("Remove " + old)) throw new Exception("asked to remove it before the new one worked");
+                    Lab.Set("ShaderWarm:" + k.Name, DateTime.Now.AddMinutes(1).ToString("s")); ui.TakenOverTick(); if (!TextIn(host).Contains(U.PrettyFull(k.Name) + " works") || !Button("Remove " + old)) throw new Exception("not asked: " + string.Join("; ", TextIn(host).Concat(TextIn(ui.playTools))));
+                    host.Children.Clear(); ui.TakenOverTick(); if (host.Children.Count > 0) throw new Exception("asked twice"); if (!Directory.Exists(Path.Combine(Lab.Builds, "wc-fork-1.0")) || !File.Exists(f)) throw new Exception("removed by itself");
+                }
+                finally { Lab.Cache = cache; ShaderPlaces.Local = local; ui.playMode = play; ui.playPick = null; ui.playPicked = false; host.Children.Clear(); ui.TakeAnew(); ui.takeTell.Clear(); }
+            });
+            step("this PC: what the system did not tell has no line, so none has a gap in it", () =>
+            {
+                List<string> Shown(Dictionary<string, object> pc, Dictionary<string, object> facts) { var w = new Window(); var list = new StackPanel(); ui.FillPc(w, list, pc, facts, new List<Tuple<string, double, string>>()); return TextIn(list).ToList(); }
+                var none = Shown(new Dictionary<string, object> { ["cpu"] = "Test CPU", ["ram_gb"] = 16 }, new Dictionary<string, object>()); var gap = new[] { "MHz", "MT/s", "used", "Committed", "cores,", ", ," }.Where(g => none.Any(t => t.Contains(g))).ToList();
+                if (gap.Count > 0 || !none.Contains("Test CPU, 16 GB") || none.Contains("Base clock") || !none.Contains("Not known on this PC")) throw new Exception(string.Join(", ", gap) + ": " + string.Join("; ", none));
+                var all = Shown(new Dictionary<string, object> { ["cpu"] = "Test CPU", ["cpu_max_mhz"] = 3300, ["ram_gb"] = 32, ["ram_sticks"] = 2, ["ram_mts"] = 3200 }, new Dictionary<string, object>()); if (!all.Contains("3300 MHz") || !all.Contains("2 sticks at 3200 MT/s")) throw new Exception("known ones: " + string.Join("; ", all));
+            });
+            step("window: a full drive is said once, not written down as a mistake of the Lab", () =>
+            {
+                var host = ui.E<StackPanel>("ToastHost"); host.Children.Clear(); ui.fullSaid = default; var full = new IOException("full", OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28);
+                try
+                {
+                    if (ui.FullDrive(new IOException("in use")) || host.Children.Count > 0) throw new Exception("another mistake was taken for a full drive"); if (!ui.FullDrive(new InvalidOperationException("saving", full)) || !ui.FullDrive(full)) throw new Exception("not seen as a full drive");
+                    Is(TextIn(host).Count(t => t == "The drive is full").ToString(), "1", "how often it is said");
+                }
+                finally { host.Children.Clear(); ui.fullSaid = default; }
+            });
+            step("window: opened again on a smaller screen it fits, and its place is kept where it does", () =>
+            {
+                string at(double x, double y, double w, double h, Rect screen) { var r = OnScreen(new Rect(x, y, w, h), screen); return $"{r.Left} {r.Top} {r.Width} {r.Height}"; }
+                Rect hd = new Rect(0, 0, 1920, 1080), two = new Rect(-1920, 0, 4480, 1440);
+                Is(at(0, 0, 2500, 1400, hd), "0 0 1920 1080", "a window of a larger screen"); Is(at(900, 100, 1200, 800, hd), "720 100 1200 800", "half of it outside"); Is(at(300, 100, 1200, 800, hd), "300 100 1200 800", "one that fits");
+                Is(at(-7, 0, 974, 1087, hd), "-7 0 974 1087", "put to one side by Windows"); Is(at(-1900, 50, 1500, 900, two), "-1900 50 1500 900", "on a second screen left of the first");
+            });
             step("window: a build that could not be added is told at once, with why; one that was added is no failed test", () =>
             {
                 using var lab = new MadeUpLab(ui); lab.Build("wc-one-1.0"); ui.Settle(); ui.Settle(); var host = ui.E<StackPanel>("ToastHost"); host.Children.Clear(); ui.toastWait.Clear(); var was = Runner.Current;
@@ -316,11 +364,33 @@ namespace Ltl
                 }
                 try
                 {
-                    var said = Ended("add-wc-a-1", "not run: no game exe found in /x"); if (said.Count(t => t == "VODKA 0.9 could not be added") != 1 || !said.Contains("No game exe found in /x.") || said.Any(t => t.StartsWith("Test failed"))) throw new Exception("a failed one: " + string.Join("; ", said));
+                    var said = Ended("add-wc-a-1", "not run: no game exe found in /x"); if (said.Count(t => t == "VODKA 0.9 could not be added") != 1 || !said.Contains("No game exe found in /x. (E12)") || said.Any(t => t.StartsWith("Test failed"))) throw new Exception("a failed one: " + string.Join("; ", said));
                     said = Ended("add-wc-b-1", "done"); if (said.Count > 0) throw new Exception("one that was added: " + string.Join("; ", said));
                     said = Ended("add-wc-c-1", "not run: skipped before its game started"); if (said.Count > 0) throw new Exception("a skipped one: " + string.Join("; ", said));
                 }
                 finally { Runner.Current = was; ui.adding.Clear(); ui.toastWait.Clear(); host.Children.Clear(); }
+            });
+            step("window: a failed test is told with its reason and code, stays with the offer to report it, and nothing is sent by that", () =>
+            {
+                using var lab = new MadeUpLab(ui); lab.Build("wc-one-1.0"); ui.Settle(); ui.Settle(); var host = ui.E<StackPanel>("ToastHost"); ui.toastWait.Clear(); ui.offered.Clear(); var was = Runner.Current; string wasOn = Lab.Get("SendBugReports", "0"); Lab.Set("SendBugReports", "0");
+                int Out() => new[] { BugReport.Outbox, BugReport.Sent }.Where(Directory.Exists).Sum(d => Directory.GetFiles(d).Length); int before = Out();
+                List<string> Ended(string label, string status, string crash = null)
+                {
+                    host.Children.Clear(); Runner.Current = label; ui.Settle(); if (crash != null) File.WriteAllText(Lab.R(label + "-crash.txt"), crash); File.WriteAllText(Lab.R(label + "-status.txt"), status);
+                    Runner.Current = was; ui.Settle(); foreach (var k in ui.toastWait.Keys.ToList()) ui.toastWait[k] = DateTime.UtcNow.AddMinutes(-1); ui.Settle(); return TextIn(host).ToList();
+                }
+                Button Offer() => PartsIn<Button>(host).FirstOrDefault(b => b.Content as string == "Send this report");
+                try
+                {
+                    var said = Ended("wc-one-1.0-r1", "done (stuck on a menu: nothing loaded, compiled or moved for 5 min (400 s), 6:40 in all)"); if (!said.Any(t => t.Contains("Stuck on a menu") && t.EndsWith("(E41)")) || Offer() == null) throw new Exception("stuck: " + string.Join("; ", said));
+                    Offer().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); if (ui.bugForm == null) throw new Exception("the button opened nothing"); var form = string.Join("\n", PartsIn<TextBox>(ui.bugForm.Content).Select(t => t.Text)); ui.bugForm.Close(); if (!form.StartsWith("E41: the game stood still on a menu\nThe test of ")) throw new Exception("the form: " + form);
+                    said = Ended("wc-one-1.0-r2", "done (stuck on a menu: nothing loaded, compiled or moved for 5 min (410 s), 6:50 in all)"); if (!said.Any(t => t.Contains("(E41)")) || Offer() != null) throw new Exception("the same again: " + string.Join("; ", said));
+                    said = Ended("wc-one-1.0-r3", "not run: only 3.0 GB free on E:, where Cache is (at least 10 GB must stay free there: make room, then queue it again)"); if (!said.Any(t => t.EndsWith("(E18)")) || Offer() != null) throw new Exception("no room: " + string.Join("; ", said));
+                    said = Ended("wc-one-1.0-r4", "not run: skipped before its game started"); if (said.Count > 0) throw new Exception("a skipped one: " + string.Join("; ", said));
+                    said = Ended("wc-one-1.0-warm", "done (stopped after 900 s, 15:00 in all)"); if (said.Count > 0) throw new Exception("a warm-up that ran to its limit: " + string.Join("; ", said));
+                    if (Out() != before) throw new Exception("a report was made without a press on Send");
+                }
+                finally { Runner.Current = was; Lab.Set("SendBugReports", wasOn); ui.toastWait.Clear(); ui.offered.Clear(); host.Children.Clear(); ui.bugForm?.Close(); }
             });
             step("window: a build has one number, on its Play page, its card and the leaderboard", () =>
             {
@@ -416,7 +486,7 @@ namespace Ltl
                 try
                 {
                     ui.playMode = false; Run("wc-a-1.0-r1", "wc-a-1.0", 30, 3840, 2160); Run("wc-a-1.0-r2", "wc-a-1.0", 40, 2560, 1440); Run("wc-a-1.0-r3", "wc-a-1.0", 42, 2560, 1440); lab.Run("wc-a-1.0-r4", "wc-a-1.0", 44); Run("wc-b-1.0-r1", "wc-b-1.0", 35, 3840, 2160);
-                    ui.Settle(); Is(Lines(), "wc-a-1.0=42.0 of 3 at 1440p wc-b-1.0=35.0 of 1 at 2160p", "the leaderboard"); if (!ui.sizesDiffer) throw new Exception("the sizes are not told");
+                    ui.Settle(); Is(Lines(), "wc-a-1.0=42.0 of 3 at 1440p wc-b-1.0=35.0 of 1 at 2160p", "the leaderboard"); if (!ui.picturesDiffer) throw new Exception("the sizes are not told");
                     var ln = ui.benchLines[0]; if (!TextIn(ui.RunsView(ln, 900)).Any(t => t.Contains("2160p") && t.Contains("other picture settings, not in the average"))) throw new Exception("its runs: " + string.Join("; ", TextIn(ui.RunsView(ln, 900))));
                     ui.SetSlot(0, ln.Best); Is(ui.cmp[0].Labels + " " + ui.cmp[0].Fps, "wc-a-1.0-r2|wc-a-1.0-r3|wc-a-1.0-r4 42.0", "compared by itself");
                     ui.Tick(ln, "wc-a-1.0-r4", false); Is(ui.cmp[0].Labels + " " + ui.cmp[0].Fps, "wc-a-1.0-r2|wc-a-1.0-r3 41.0", "one taken out"); ui.resultsStamp = -1; ui.Settle(); Is(ui.cmp[0].Fps, "41.0", "after the results were read again"); Is(U.F(ui.benchLines[0].Fps, "0.0"), "42.0", "the leaderboard's own number");
@@ -427,6 +497,49 @@ namespace Ltl
                     HiddenBuild.Hide("wc-mine-1.0", new string[0], new Tuple<string, string>[0]); HiddenBuild.Back("wc-mine-1.0"); Is(HiddenBuild.All().Count.ToString(), "0", "added again after it was removed");
                 }
                 finally { ui.ticks.Clear(); ui.playMode = play; if (Directory.Exists(own)) Directory.Delete(own, true); }
+            });
+            step("window: builds are ranked only against those with the same resolution, upscaler mode and Ray Reconstruction setting", () =>
+            {
+                using var lab = new MadeUpLab(ui); bool play = ui.playMode;
+                void Run(string build, double fps, int height, string mode, bool rr = false)
+                {
+                    var label = build + "-r1"; lab.Run(label, build, fps); File.WriteAllText(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "settings-check.json"), $"{{\"items\":[],\"upscaler\":{{\"kind\":\"dlss\",\"mode\":\"{mode}\",\"ray_reconstruction\":{(rr ? "true" : "false")},\"output_width\":{height * 16 / 9},\"output_height\":{height}}}}}");
+                }
+                string Lines() { ui.benchSig = null; ui.ShowBench(); return string.Join(" ", ui.benchLines.Select(l => l.Rank + ":" + l.Build)); }
+                try
+                {
+                    ui.playMode = false; Run("wp-a-1.0", 40, 2160, "quality"); Run("wp-b-1.0", 60, 1440, "quality"); Run("wp-c-1.0", 45, 2160, "quality"); ui.Settle(); Is(Lines(), "1:wp-c-1.0 2:wp-a-1.0 1:wp-b-1.0", "the places");
+                    Run("wp-d-1.0", 70, 2160, "performance"); Run("wp-e-1.0", 20, 2160, "quality", true); lab.Run("wp-f-1.0-r1", "wp-f-1.0", 42); ui.resultsStamp = -1; ui.Settle(); var said = Lines();
+                    if (!said.StartsWith("1:wp-c-1.0 2:wp-f-1.0 3:wp-a-1.0 1:")) throw new Exception("one that doesn't say its picture goes with the most: " + said);
+                    var texts = TextIn(ui.Table(ui.boards[ui.Series])).ToList(); foreach (var want in new[] { "4K, DLSS Quality", "1440p, DLSS Quality", "4K, DLSS Performance", "4K, DLSS Quality with Ray Reconstruction" }) Is(texts.Count(t => t == want).ToString(), "1", "the heading " + want);
+                    ui.benchSort = "build"; ui.benchDesc = false; Lines(); if (ui.Against(ui.benchLines.First(l => l.Build == "wp-b-1.0")) != null) throw new Exception("held against another picture"); Is(ui.Against(ui.benchLines[1]).Build, "wp-c-1.0", "held against");
+                    var picture = string.Join("|", TextIn(BoardPicture(ui.benchLines, ui.benchLines.Select(l => (IReadOnlyList<string[]>)new[] { new string[9] }).ToList(), BoardSet, "X"))); if (!picture.Contains("4K, DLSS Performance|")) throw new Exception("the shared picture: " + picture);
+                }
+                finally { ui.benchSort = "fps"; ui.benchDesc = true; ui.playMode = play; }
+            });
+            step("window: Clean up space lists each build with what it takes, and deletes only what was picked", () =>
+            {
+                using var lab = new MadeUpLab(ui); var (data, cache) = (Lab.Data, Lab.Cache); var home = Path.GetDirectoryName(Lab.Export);
+                string Put(int mb, params string[] at) { var f = Path.Combine(new[] { home }.Concat(at).ToArray()); Directory.CreateDirectory(Path.GetDirectoryName(f)); using var s = File.Create(f); s.SetLength((long)mb << 20); return f; }
+                try
+                {
+                    Lab.Data = home; Lab.Cache = Path.Combine(home, "Cache"); foreach (var b in new[] { "wc-a-1.0", "wc-b-1.0" }) lab.Build(b); lab.Run("wc-a-1.0-r1", "wc-a-1.0", 50);
+                    var big = Put(300, "Builds", "wc-a-1.0", "data.bin"); var a = Put(40, "Cache", "wc-a-1.0", "pipelines", "1"); var two = Put(20, "Cache", "wc-b-1.0", "pipelines", "1"); var driver = Put(9, "Cache", "NVIDIA-DXCache", "1"); ui.allBuilds = null; ui.Settle(); ui.Settle();
+                    ui.CleanupDialog((w, rows, other, show) =>
+                    {
+                        try
+                        {
+                            Is(string.Join(" ", rows.OrderByDescending(r => r.Bytes).Select(r => r.Name + "=" + KeptDownloads.Size(r.Bytes))), "Wc A 1.0=342 MB Wc B 1.0=22 MB", "the builds"); Is(string.Join("|", other.Where(p => p.CanGo).Select(p => p.Name)), "The graphics driver's shaders|Game logs of old runs", "the rest");
+                            var text = string.Join("|", TextIn(w.FindName("Head")).Concat(TextIn(w.FindName("List")))); foreach (var word in new[] { "Your builds take 363 MB", "Results and saves always stay.", "SHADERS", "Wc A 1.0", "302 MB", "Other files" }) if (!text.Contains(word)) throw new Exception($"no \"{word}\" in: {text}");
+                            if (PickedSpace(rows, other).Count != 0) throw new Exception("something is picked from the start");
+                            rows.Single(r => r.Name == "Wc A 1.0")[SpaceKind.Build].Picked = true; rows.Single(r => r.Name == "Wc B 1.0")[SpaceKind.Shaders].Picked = true; show(); var picked = PickedSpace(rows, other); Is(string.Join("|", picked.Select(x => x.Plan.Path)), Path.Combine(Lab.Builds, "wc-a-1.0") + "|" + Path.Combine(Lab.Cache, "wc-b-1.0"), "picked");
+                            var asked = CleanupAsks(rows, other, picked.Sum(x => x.Plan.Bytes)); foreach (var word in new[] { "Delete 322 MB for good?", "Wc A 1.0. The Lab keeps no download", "Shaders: Wc B 1.0", "Results and saves stay" }) if (!asked.Contains(word)) throw new Exception($"no \"{word}\" in: {asked}");
+                            Is(string.Join("|", DeleteSpace(picked)), "", "what went wrong"); if (Directory.Exists(Path.GetDirectoryName(big)) || File.Exists(two) || !File.Exists(a) || !File.Exists(driver) || !File.Exists(Path.Combine(Lab.Export, "wc-a-1.0", "r1", "run.json"))) throw new Exception("not what was picked is gone");
+                        }
+                        finally { w.Close(); }
+                    });
+                }
+                finally { (Lab.Data, Lab.Cache) = (data, cache); }
             });
             step("window: the fps so far of a test being timed, and a comparison exported away from the window's thread", () =>
             {
@@ -456,9 +569,20 @@ namespace Ltl
                         void Until(Func<bool> so, string what) { for (var t = System.Diagnostics.Stopwatch.StartNew(); !so();) { if (t.ElapsedMilliseconds > 10000) throw new Exception("never " + what + ": " + v.Said()); System.Threading.Thread.Sleep(5); win(); } }
                         void win() => ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background);
                         Until(() => v.Split.A.Source != null && v.Split.B.Source != null, "shown"); v.Press(Key.Right); Until(() => v.Player.At > 0, "one picture on"); v.Press(Key.Left); Until(() => v.Player.At < 0.001, "back");
-                        v.Split.Divide(0.25); if (Math.Abs(v.Split.Cut - 0.25) > 0.1) throw new Exception("the line crosses at " + v.Split.Cut); v.Split.Zoom(4, new Point(0, 0)); if (v.Split.Cut > 0.1) throw new Exception("zoomed in, it crosses at " + v.Split.Cut);
+                        v.Split.Divide(0.25); if (Math.Abs(v.Split.Cut(0) - 0.25) > 0.1) throw new Exception("the line crosses at " + v.Split.Cut(0)); v.Split.Zoom(4, new Point(0, 0)); if (v.Split.Cut(0) > 0.1) throw new Exception("zoomed in, it crosses at " + v.Split.Cut(0));
+                        // (A 16:9, B 4:3: equally high, B in the middle, and beside B nothing of A)
+                        v.Split.Fit(); v.Split.Divide(0); v.Host.UpdateLayout(); double left(Image i) => i.RenderTransform.Value.Transform(new Point(0, 0)).X; double middle(Image i) => left(i) + i.Width / 2; Image ia = v.Split.A, ib = v.Split.B; double w = v.Host.ActualWidth, h = v.Host.ActualHeight;
+                        if (ia.Height != ib.Height || Math.Abs(ia.Width / ia.Height - 16 / 9.0) > 0.01 || Math.Abs(ib.Width / ib.Height - 4 / 3.0) > 0.01 || Math.Abs(middle(ia) - middle(ib)) > 0.5) throw new Exception($"two shapes: A {ia.Width} x {ia.Height} at {middle(ia)}, B {ib.Width} x {ib.Height} at {middle(ib)}");
+                        int beside() => Paint.Pixels(Paint.Snapshot(v.Host, 1, null))[(int)(h * 0.6) * (int)Math.Ceiling(w) + (int)(left(ia) + ia.Width * 0.05)] & 0xFFFFFF;
+                        if (beside() != 0x120F18) throw new Exception($"beside B is {beside():X6}"); v.Split.Divide(1); v.Host.UpdateLayout(); if (beside() == 0x120F18) throw new Exception("A is not seen there");
                         v.W.Width += 40; Until(() => v.Split.Zoomed == 1, "whole again in a window of another size");
                         v.Press(Key.Space); Until(() => v.Player.At > 0.2, "playing"); v.Press(Key.Space); Until(() => !v.Player.Playing, "paused"); if (v.Said() != "") throw new Exception(v.Said());
+                    }, r => new MadeUpVideo(MadeUpVideo.Uneven(6), r == two ? 48 : 64, 36));
+                    // (its own run's frame times under the film: a stutter 2.6 s into the test plays from a second before it, elsewhere the film shows that second)
+                    ui.ShowVideo(a, null, 0, v =>
+                    {
+                        var ms = Enumerable.Repeat(20.0, 200).ToArray(); ms[130] = 200; var g = new Moments(v.Player); double to = -1; bool plays = false; g.Pressed = (at, on) => { to = at; plays = on; }; g.Add(ms, null, new List<double> { ms.Sum() / 1000 }, AccC); g.View.Width = 400; ((StackPanel)((Border)v.W.FindName("Foot")).Child).Children.Add(g.View); v.W.UpdateLayout();
+                        var on = g.Stutters.ToList(); if (on.Count != 1) throw new Exception(on.Count + " stutters under the film"); g.Press(on[0] + 3); if (!plays || Math.Abs(to - 1.6) > 0.03) throw new Exception($"a stutter at 2.6 s: from {to}, playing {plays}"); g.Press(100); if (plays || Math.Abs(to - 1) > 0.03) throw new Exception($"a quarter along: {to}, playing {plays}");
                     }, r => new MadeUpVideo(MadeUpVideo.Uneven(6), 64, 36));
                 }
                 finally { ui.videos = was; ui.stills = stills; ui.playMode = play; ui.playPick = null; ui.playPicked = false; }
@@ -478,6 +602,30 @@ namespace Ltl
                     v.Parts[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Must(At(0.05, 0.7) == 0x0000FF && At(0.25, 0.7) == 0xFFFF00 && v.Note.Text.Contains("different sizes"), "the second part");
                 });
             });
+            step("window: picture quality shows two builds' spots, changes sides, and marks what differs", () =>
+            {
+                var dir = Path.Combine(Lab.Results, "selftest-pictures"); Directory.CreateDirectory(dir);
+                try
+                {
+                    // (the first build's picture has a square of another colour)
+                    PictureTest.Taken made(string name, bool square, params string[] spots)
+                    {
+                        const int wide = 640; var px = new int[wide * 360]; for (int i = 0; i < px.Length; i++) px[i] = square && i % wide >= 480 && i / wide >= 240 ? 0xE08020 : 0x303030;
+                        return new PictureTest.Taken { Label = name, Build = name, Quality = "DLAA", At = DateTime.Now, Files = spots.Select(s => { var f = Path.Combine(dir, name + s + ".png"); Paint.SavePng(Paint.Of(px, wide), f); return (s, f); }).ToList() };
+                    }
+                    ui.PictureQuality(new List<PictureTest.Taken>(), (v, a, b) => { if (v.Parts.Count != 0 || !v.Note.Text.StartsWith("No pictures yet")) throw new Exception("without a run: " + v.Note.Text); });
+                    ui.PictureQuality(new List<PictureTest.Taken> { made("one-1.0", true, "Street", "Beach"), made("two-1.0", false, "Beach", "Street"), made("three-1.0", false, "Street") }, (v, a, b) =>
+                    {
+                        int Seen(double x, double y) { v.Host.UpdateLayout(); var px = Paint.Pixels(Paint.Snapshot(v.Host, 1, null)); int w = (int)v.Host.ActualWidth, h = (int)v.Host.ActualHeight; return px[(int)(y * h) * w + (int)(x * w)] & 0xFFFFFF; }
+                        Is(string.Join("|", v.Parts.Select(AutomationProperties.GetName)), "Beach|Street", "the spots both have"); Is($"{Seen(0.9, 0.9):X6}", "E08020", "B, right of the line"); if (!v.Note.Text.Contains("B: DLAA")) throw new Exception(v.Note.Text);
+                        v.Parts[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Shell.Press(v.Changes);
+                        for (var t = System.Diagnostics.Stopwatch.StartNew(); v.Busy() && t.ElapsedMilliseconds < 10000;) { System.Threading.Thread.Sleep(10); v.W.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background); }
+                        if (!v.Note.Text.Contains("In colour")) throw new Exception("marked: " + v.Note.Text); Is($"{Seen(0.9, 0.9):X6}", "E08020", "what differs"); if ((Seen(0.2, 0.7) & 255) >= 0x30) throw new Exception("what is the same is not darker");
+                        a.SelectedIndex = 2; if (v.Parts.Count != 0 || v.A.Source == null) throw new Exception($"one spot in common: {v.Parts.Count} buttons");
+                    });
+                }
+                finally { Directory.Delete(dir, true); }
+            });
             step("window: while an update puts its files in place no test, game or request starts and the window stays open", () =>
             {
                 if (!Runner.BeginCleanup("the update")) throw new Exception("the runner is busy");
@@ -485,7 +633,7 @@ namespace Ltl
                 try
                 {
                     ui.installing = true; Is(Runner.GameHold(), "the update is running", "what holds the tests"); ui.DoAgentRequests(); if (!File.Exists(f)) throw new Exception("a request was taken");
-                    var running = Runner.Running; ui.EnsureRunner(false); if (Runner.Running != running) throw new Exception("the runner was started"); var e = new System.ComponentModel.CancelEventArgs(); ui.Closing(ui, e); if (!e.Cancel) throw new Exception("the window closes between two files"); if (Runner.BeginCleanup()) throw new Exception("Free up space starts too");
+                    var running = Runner.Running; ui.EnsureRunner(false); if (Runner.Running != running) throw new Exception("the runner was started"); var e = new System.ComponentModel.CancelEventArgs(); ui.Closing(ui, e); if (!e.Cancel) throw new Exception("the window closes between two files"); if (Runner.BeginCleanup()) throw new Exception("Clean up space starts too");
                 }
                 finally { ui.installing = false; Runner.Cleaning = false; File.Delete(f); ui.E<StackPanel>("ToastHost").Children.Clear(); }
             });
@@ -500,7 +648,7 @@ namespace Ltl
                     foreach (var name in new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", "Settings.txt", tool, font }) Put(from, name, "new"); foreach (var name in new[] { "CHANGELOG.md", "LICENSE.txt", "Settings.txt", tool }) Put(here, name, "old");
                     KeepParts(from, here, kept); CopyParts(from, here);
                     Is(string.Join(" ", new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", font, tool, "Settings.txt" }.Select(Has)), "new new new new new old", "after the update");
-                    PutBack(kept, here); Is(string.Join(" ", new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", font, tool, "Settings.txt", "new-files.txt" }.Select(Has)), "old old none none old old none", "after one that failed");
+                    WayBack.PutBack(kept, here); Is(string.Join(" ", new[] { "CHANGELOG.md", "LICENSE.txt", "VISE-LICENSE.txt", font, tool, "Settings.txt", "new-files.txt" }.Select(Has)), "old old none none old old none", "after one that failed");
                 }
                 finally { Directory.Delete(dir, true); }
             });
@@ -510,6 +658,23 @@ namespace Ltl
                 try { Runner.Cleaning = true; ui.inAgent = true; var said = ui.PlayFor(new KnownBuild { Name = "WcPlay" }, "series-x"); if (!said.StartsWith("not started: Wait for ")) throw new Exception(said); if (toasts.Count == 0) throw new Exception("the window says nothing"); }
                 finally { Runner.Cleaning = busy; ui.inAgent = false; toasts.Clear(); }
             });
+            step("window: Saves lists the copies, marks the one the save is now, and Go back changes the save and the mark", () => SaveBackupsChecks.InFolder((root, save) =>
+            {
+                var mine = Lab.MySave; Lab.MySave = save;
+                try
+                {
+                    var k = new KnownBuild { Name = "WcSaves", Exe = Path.Combine(root, "x") }; List<string> Rows(Window w) => TextIn(((DockPanel)w.Content).Children[1]);
+                    ui.SavesWindow(k, w => { if (!Rows(w).Any(t => t.StartsWith("No copies yet"))) throw new Exception(string.Join("|", Rows(w))); });
+                    var one = SaveBackupsChecks.Of(save); SaveBackups.Keep(save, "before playing A"); SaveBackupsChecks.Put(save, "two"); SaveBackups.Keep(save, "after 5 min in A");
+                    ui.SavesWindow(k, w =>
+                    {
+                        string Said() => string.Join("|", Rows(w).Where(t => t.StartsWith("Your save now") || t.Contains(" A") || t.StartsWith("Done")));
+                        Is(Said(), "Your save now|After 5 min in A|Before playing A", "the list"); var list = (Panel)((ScrollViewer)((Panel)((Border)((DockPanel)w.Content).Children[1]).Child).Children[1]).Content;
+                        Shell.Press((Button)((Panel)((Border)list.Children[1]).Child).Children[0]); Is(SaveBackupsChecks.Of(save), one, "the save"); if (!Said().StartsWith("After 5 min in A|Your save now|Before playing A|Done. Play goes on from Today")) throw new Exception(Said());
+                    });
+                }
+                finally { Lab.MySave = mine; }
+            }));
             step("window: closed while a game is played, it takes the Lab's lines out of the build's env.ini, unless the game only starts", () =>
             {
                 using var lab = new MadeUpLab(ui); var ini = Path.Combine(Lab.Builds, "env.ini"); long at = ui.playAt;

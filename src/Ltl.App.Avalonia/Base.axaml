@@ -81,8 +81,8 @@
   <!-- WPF paints nothing of its own behind a pressed toggle button's content; the theme here painted a light bar -->
   <Style Selector="ToggleButton:checked /template/ ContentPresenter"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
   <Style Selector="ScrollBar Thumb"><Setter Property="MinHeight" Value="8.5"/><Setter Property="MinWidth" Value="0"/></Style>
-  <!-- the keyboard's place: WPF's dotted line, shown only once Tab or an arrow key is used -->
+  <!-- the keyboard's place: a light line with a dark one in it, so that it is seen on an orange button too, as in Program.cs of Windows; shown only once Tab or an arrow key is used -->
   <Style Selector=":is(Control)"><Setter Property="FocusAdorner"><FocusAdornerTemplate>
-    <Rectangle Stroke="#EEE8F2" StrokeThickness="1" StrokeDashArray="1,2" Margin="0"/>
+    <Panel><Rectangle Stroke="#EEE8F2" StrokeThickness="2" RadiusX="6" RadiusY="6"/><Rectangle Stroke="#120F18" StrokeThickness="1" RadiusX="4" RadiusY="4" Margin="2"/></Panel>
   </FocusAdornerTemplate></Setter></Style>
 </Styles>

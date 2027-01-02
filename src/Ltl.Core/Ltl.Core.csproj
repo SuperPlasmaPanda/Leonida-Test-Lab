@@ -12,6 +12,7 @@
     <InternalsVisibleTo Include="leonida-test-lab" />
     <!-- the build packs of this version, for a preview (Packs.Newest) -->
     <EmbeddedResource Include="..\..\packs\*.txt" LogicalName="Ltl.pack.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\rules\builds.txt" LogicalName="Ltl.rules.builds.txt" />
   </ItemGroup>
   <ItemGroup Condition="'$(Checks)' == 'false'">
     <Compile Remove="Checks\**" />

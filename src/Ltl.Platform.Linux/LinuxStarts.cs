@@ -86,7 +86,9 @@ namespace Ltl
         }
         // (read by others while it is written)
         static StreamWriter Open(string file) => new StreamWriter(new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
-        static void Line(StreamWriter w, string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } } }
+        // (a full drive loses the line, never the test: a mistake on the thread that reads would end the whole Lab, and a game nobody reads stands still)
+        static void Line(StreamWriter w, string line) { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { } catch (IOException skipped) { Diagnostics.Skipped(skipped); } } }
+        static void Close(StreamWriter w) { if (w != null) lock (w) { try { w.Dispose(); } catch (IOException skipped) { Diagnostics.Skipped(skipped); } } }   // (it writes what is left first)
 
         public List<int> Programs() => Marked();
         // (one of them: told without looking at every program of the PC)
@@ -109,7 +111,7 @@ namespace Ltl
             for (int round = 0; round < 30; round++) { var left = Marked(); if (left.Count == 0) return "ended"; foreach (var x in left) kill(x, 9); Thread.Sleep(100); }
             return $"{Marked().Count} of its programs could not be ended";
         }
-        public void Dispose() { if (HasExited) { lock (all) all.Remove(this); to?.Dispose(); errTo?.Dispose(); } }
+        public void Dispose() { if (HasExited) { lock (all) all.Remove(this); Close(to); Close(errTo); } }
     }
 
     // What the Lab adds to a game's environment on Linux.

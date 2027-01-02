@@ -58,7 +58,7 @@ namespace Ltl
                     lock (exeLock) if (exeHas.TryGetValue(key, out var known)) return known;   // (found while this one waited)
                     if (exeBytesKey != stamp) { exeBytes = File.ReadAllBytes(exe); exeBytesKey = stamp; }
                     letGo.Change(30000, System.Threading.Timeout.Infinite);
-                    bool found = word.StartsWith(Whole) ? HasName(exeBytes, word.Substring(Whole.Length)) : exeBytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(word)) >= 0;
+                    bool found = word.StartsWith(Whole) ? HasName(exeBytes, word.Substring(Whole.Length)) : exeBytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(word)) >= 0;
                     lock (exeLock) { exeHas[key] = found; try { File.AppendAllText(Lab.R("exe-words.txt"), key + "=" + (found ? "1" : "0") + "\r\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
                     return found;
                 }

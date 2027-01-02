@@ -21,7 +21,7 @@ namespace Ltl
                 // (the Lab's own capture tool, as this Lab has it: launchers are run in a copy with it)
                 var tool = LauncherCopy.Tool; Lab.Init(own); ShaderPlaces.Local = Path.Combine(own, "local"); if (File.Exists(tool)) { Directory.CreateDirectory(Path.GetDirectoryName(LauncherCopy.Tool)); File.Copy(tool, LauncherCopy.Tool); }
                 Lab.Set("ReportRelay", "");   // (no relay: reports, results and stats a check makes up go nowhere, whichever of them it turns on)
-                RegressionChecks(step, log); WatchChecks(step, log); FlightTwinChecks.Run(step, log);
+                RegressionChecks(step, log); WatchChecks(step, log); FlightTwinChecks.Run(step, log); FakeBuildsChecks.Run(step, log);
             }
             finally { ShaderPlaces.Local = local; Lab.Init(real); RunTools.ResetCache(); try { Directory.Delete(own, true); } catch { } }
         }
@@ -30,9 +30,11 @@ namespace Ltl
 
         static void RegressionChecks(Action<string, Action> step, List<string> log)
         {
+            CheckPartsChecks.Run(step);   // (`ltl selftest` by several processes)
             OverlayChecks.Run(step);
             ReportingChecks.Run(step);
             QueueFileChecks.Run(step);
+            OwnHomeChecks.Run(step);
             DeepAcrossChecks.Run(step);
             ResultFileChecks.Run(step);
             Report6Checks.Run(step);   // (GitHub issue #6: frame generation and comparisons)
@@ -40,11 +42,14 @@ namespace Ltl
             BuildSettingsChecks.Run(step);
             Report28Checks.Run(step);   // (GitHub issue #28: blank card timestamps)
             TesterChecks.Run(step);
-            ReportNativeChecks.Run(step);   // (public issue 75: two builds with their program in a folder "native")
+            ReportNativeChecks.Run(step); BuildIdChecks.Run(step); FailCodeChecks.Run(step);   // (public issue 75: two builds with their program in a folder "native")
+            WayBackChecks.Run(step); TakeOverChecks.Run(step);
             Report68Checks.Run(step);   // (GitHub issue #68: builds side by side in one folder each have their own name)
-            Report75Checks.Run(step); ForkTakesChecks.Run(step); TakeOverChecks.Run(step); LauncherSettingsChecks.Run(step);
+            Report75Checks.Run(step); ForkTakesChecks.Run(step); LauncherSettingsChecks.Run(step); NoticedChecks.Run(step); BuildRulesChecks.Run(step);
+            DlssFileChecks.Run(step);   // (Suspect Native 3.2.2 and VOID 2.0.5: a build without NVIDIA's DLSS file, or with it in another folder)
             Report70Checks.Run(step);   // (GitHub issues #49, #70, #71 and #72: NVIDIA's shader heap in Play, a build without its DirectX file)
             Report69Checks.Run(step);   // (GitHub issue #69: a build that calls off its own start did not crash)
+            Report38Checks.Run(step);   // (GitHub issue #38: a memory setting with CAP in its name is no frame cap)
             Report46Checks.Run(step);   // (GitHub issue #46: an added build has the name given to it)
             CommunityChecks.Run(step);   // (the community board: what is shared, and the middle PC)
             CompileChecks.Run(step);   // (how far a build is with its shaders, and what a first test stands beside)
@@ -63,6 +68,7 @@ namespace Ltl
             BenchmarkIdeasChecks.Run(step);
             AgentToolsChecks.Run(step);   // (trials, turns on the PC, two runs laid over each other, memory from the start)
             SettingsRowsChecks.Run(step);
+            LeftOutChecks.Run(step);
             GameStartChecks.Run(step);
             BinDeleteChecks.Run(step);   // (Delete build asks before a folder is gone for good)
             OwnFolderChecks.Run(step);   // (a build that lies loose in Downloads is not added)
@@ -78,11 +84,14 @@ namespace Ltl
             AmdChecks.Run(step);
             RunGlanceChecks.Run(step);   // (what a first test's result page tells of the run)
             KeptDownloadsChecks.Run(step);   // (a build's download is kept, and the build put back from it)
+            SaveBackupsChecks.Run(step);   // (the person's save: its last versions, and back to one)
             HustlerChecks.Run(step);   // (builds that are the game's own program made for Windows)
             BoardFactsChecks.Run(step);
             SameSettingsChecks.Run(step);   // (the same settings for every build)
             AnalysisChecks.Run(step);
             PartPicturesChecks.Run(step);
+            FilmChecks.Run(step);    // (filming a run: what is kept of it, and which videos go)
+            PictureTestChecks.Run(step);
             VideoChecks.Run(step);   // (which run has a video, and two of them in step)
         }
 
@@ -350,7 +359,13 @@ namespace Ltl
                 if (!CacheWatch.NotShaders(@"E:\c\larp\cache\dstorage\data.bin") || !CacheWatch.NotShaders(@"E:\c\vodka.log") || !CacheWatch.NotShaders(@"E:\c\run.err") || !CacheWatch.NotShaders(@"E:\c\larp\cache\images\larp-image-2d3f.dll") || !CacheWatch.NotShaders(null) || !CacheWatch.NotShaders("")) throw new Exception("dstorage, logs and empty paths must not count");
                 if (CacheWatch.NotShaders(@"E:\c\larp\cache\pipelines\blobs\00\0fed78") || CacheWatch.NotShaders(@"C:\u\NVIDIA\DXCache\a_b.toc")) throw new Exception("shader files must count");
                 var dir2 = Path.Combine(Lab.Root, "selftest-cache2"); Directory.CreateDirectory(Path.Combine(dir2, "dstorage"));
-                using (var cw = new CacheWatch(new[] { dir2 })) { File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); System.Threading.Thread.Sleep(400); if (cw.QuietSeconds != null) throw new Exception("a dstorage write was counted"); }
+                // (a shader file is written after it: what is told comes in order, so once that one is seen the other one was told of too. The short
+                // sleep: a file's time may be a few ms behind the clock, and one from before the watch is no new file)
+                using (var cw = new CacheWatch(new[] { dir2 }))
+                {
+                    System.Threading.Thread.Sleep(30); File.WriteAllText(Path.Combine(dir2, "dstorage", "data.bin"), "x"); File.WriteAllText(Path.Combine(dir2, "p.bin"), "x"); bool Told(string file) => cw.ShaderBytes >= -1 && cw.Grown().Any(l => l.EndsWith("," + file));
+                    if (!Soon(() => cw.QuietSeconds != null && Told("p.bin"))) throw new Exception("a shader file beside dstorage was not seen"); if (Told("data.bin")) throw new Exception("a dstorage write was counted");
+                }
                 if (Analysis.ShortOfRam(new double?[] { 8443.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) || !Analysis.ShortOfRam(new double?[] { 900, 0, 1200, 700, null, 0, 800, 0, 0, 0 }) || Analysis.ShortOfRam(new double?[0])) throw new Exception("short of RAM: one burst was taken for a shortage, or a shortage was not seen");
                 { double?[] u = { 99, 99, 99, 99, 99, 99 }, pw = { 65, 66, 64, 250, 260, 255 }, lim = { 300, 300, 300, 300, 300, 300 };
                   if (Math.Abs(Analysis.BusyAtLowPower(u, pw, lim) - 50) > 0.1 || Analysis.BusyAtLowPower(u, new double?[] { 250, 260, 255, 250, 260, 255 }, lim) != 0 || Analysis.BusyAtLowPower(new double?[] { 99 }, new double?[] { 60 }, new double?[] { 300 }) != 0) throw new Exception("a card busy at low power is not told right"); }
@@ -366,11 +381,11 @@ namespace Ltl
                 using (var cw = new CacheWatch(new[] { dir3 }))
                 {
                     if (cw.ShaderBytes != 0) throw new Exception("shader bytes at the start: " + cw.ShaderBytes);
-                    File.WriteAllBytes(Path.Combine(dir3, "dstorage", "zlib-0000000000000038.dat"), new byte[8 << 20]); System.Threading.Thread.Sleep(400);
-                    if (cw.ShaderBytes != 0) throw new Exception("a data cache was counted as shaders: " + cw.ShaderBytes);
+                    File.WriteAllBytes(Path.Combine(dir3, "dstorage", "zlib-0000000000000038.dat"), new byte[8 << 20]); System.Threading.Thread.Sleep(30);
+                    // (counted, it would be in the first number below: what is told comes in order)
                     var tmp = Path.Combine(dir3, "pipelines", "a.tmp"); File.WriteAllBytes(tmp, new byte[1000]); Soon(() => cw.ShaderBytes >= 1000); var mid = cw.ShaderBytes; File.Move(tmp, Path.Combine(dir3, "pipelines", "a.bin"));
                     using (var f = File.Open(pack, FileMode.Append)) { f.Write(new byte[10], 0, 10); f.Flush(true); } Soon(() => cw.ShaderBytes >= 1010); var first = cw.ShaderBytes;
-                    using (var f = File.Open(pack, FileMode.Append)) f.Write(new byte[500], 0, 500); System.Threading.Thread.Sleep(400);
+                    using (var f = File.Open(pack, FileMode.Append)) f.Write(new byte[500], 0, 500); Soon(() => cw.ShaderBytes >= 1510);
                     // a pack kept open and written to: grows without Windows telling
                     using (var f = new FileStream(pack, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { f.Write(new byte[7000], 0, 7000); f.Flush(); Soon(() => cw.ShaderBytes >= 8510); if (cw.ShaderBytes != 8510) throw new Exception("an open pack's growth: " + cw.ShaderBytes); }
                     if (mid != 1000 || first != 1010) throw new Exception($"shader bytes: {mid}, {first}, expected 1000, 1010");
@@ -381,6 +396,9 @@ namespace Ltl
                 Func<double, string> fly = shader => GameWatch.Classify(Enumerable.Range(0, 11).Select(i => new GameSample { T = i * 2, Window = true, Cpu = 75, Threads = 12, Gpu = 90, Vram = 8119, Write = 63, Shader = shader }).ToList(), new double[0], true);
                 if (fly(0.01) != "in game" || fly(0.5) != "in game and still compiling" || fly(-1) != "in game and still compiling") throw new Exception("state: " + fly(0.01) + ", " + fly(0.5) + ", " + fly(-1));
                 if (Frames.StutterCause(30, 10, 63, 5, 5, 0, 0, 0, 0) == "shaders compiled" || Frames.StutterCause(30, 10, 63, 5, 5, 0, 0, 0, 0.01) != "shaders compiled" || Frames.StutterCause(30, 10, 63, 5, 5, 0, 0, 0) != "shaders compiled") throw new Exception("stutter cause from a data cache");
+                // as measured on 30 Dec 2026: a hard disk kept busy (100% and 31%, usually 4%) while the game saved; pages read with 11 GB of RAM free are the game's files
+                string slow(double busy, double pages, double free) => Frames.StutterCause(690, 12, 0, 1, 1, pages, 0, 0, 0, free, busy, 4);
+                if (slow(100, 0, 11000) != "a busy drive" || slow(31, 0, 11000) != "a busy drive" || slow(8, 0, 11000) != "CPU spike" || slow(8, 900, 11000) != "loading from disk" || slow(8, 900, 600) != "memory paged in" || slow(8, 900, -1) != "memory paged in") throw new Exception("stutter cause with a busy drive or RAM to spare");
             });
         }
     }

@@ -190,7 +190,14 @@ namespace Ltl
             step("the overlay's key is one a keyboard has a code for; more runs are asked for until the verdict can be clear", () =>
             {
                 if (OverlayKey.Parse("ö", out _, out _) || !OverlayKey.Parse("Ctrl+Shift+O", out _, out _)) throw new Exception("keys");
+                if (!OverlayKey.Parse(StopKey, out var with, out var stop) || with != 0 || stop != 0x1B) throw new Exception($"the key that stops a test, {StopKey}, is not taken: {stop}");
                 RunsNeeded(3, 0.5, 0.5, 1, 1, out var more); if (more != RunQuality.Enough - 1) throw new Exception("of 1: " + more); RunsNeeded(1.07, 0.5, 0.5, 3, 3, out more); if (more < 1) throw new Exception("of 3: " + more);
+            });
+            step("reported bug: the overlay stays where it is when a cause of stutters joins the key under its graph", () =>
+            {
+                double High(int causes) { var k = Overlay.Key(Overlay.KindNames.Take(causes)); k.Measure(new Size(Overlay.PanelW, double.PositiveInfinity)); return k.DesiredSize.Height; }
+                var high = Enumerable.Range(0, Overlay.KindNames.Length + 1).Select(High).ToArray();
+                if (high.Any(h => Math.Abs(h - high[0]) > 0.01)) throw new Exception("its height with 0, 1, 2... causes: " + string.Join(", ", high.Select(h => h.ToString("0.0", U.Inv))));
             });
             step("a finished test of a queue is not told as failed while the next one runs", () =>
             {
@@ -218,7 +225,7 @@ namespace Ltl
                 Func<string, string> v = json => { var x = RunVerdict(Json.Parse(json)); return x[0] + "|" + x[3]; };
                 if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"crashed after 12 s\"}").StartsWith("Failed|")) throw new Exception("a crashed warm-up reads as made");
                 if (!v("{\"label\":\"a-1.0-warm\",\"kind\":\"warm-up\",\"result\":\"done\"}").StartsWith("Warm-up|")) throw new Exception("a finished warm-up reads as failed");
-                var no = v("{\"label\":\"a-1.0-1\",\"result\":\"done\",\"counted\":false,\"integrity_issue\":\"the camera did not turn\"}"); if (no != "Not counted|The camera did not turn") throw new Exception(no);
+                var no = v("{\"label\":\"a-1.0-1\",\"result\":\"done\",\"counted\":false,\"integrity_issue\":\"the camera did not turn\"}"); if (no != "Not counted|The camera did not turn (E63)") throw new Exception(no);
             });
             step("the queue put in another order: every test in its place, more than 99 too, and one put first later goes first", () =>
             {
@@ -265,6 +272,7 @@ namespace Ltl
                     if (at(room, videos) != want) throw new Exception($"in {room}: left out \"{at(room, videos)}\", not \"{want}\"");
             });
             WindowChecks(step, ui);   // (WindowChecks.cs)
+            BuildPageChecks(step, ui);   // (BuildPageChecks.cs)
             FirstTestChecks(step, ui);   // (FirstTestChecks.cs)
             step("route board", () =>
             {
@@ -393,7 +401,7 @@ namespace Ltl
                         void Look()
                         {
                             Settle(); tried++; var a = asked(); string now = $"{last}: {string.Join(", ", all.Where(x => ((ToggleButton)x).IsChecked == true).Select(x => x.Content))}\n{box.Text}"; void Is(bool ok, string what) { if (!ok) throw new Exception(what + " after " + now); }
-                            Is(a.Problem == null, "refused (" + a.Problem + ")"); var files = BenchmarkFiles(a); var f = files.Last(); var plan = Runner.PlanOf(f); var b = builds[build.SelectedIndex];
+                            Is(a.Problem == null, "refused (" + a.Problem + ")"); var files = BenchmarkFiles(a); var filmed = files.Where(x => x.Contains("VIDEO=1")).ToList(); Is(filmed.Count == (On("FilmIt") ? 1 : 0) && (filmed.Count == 0 || filmed[0] == files.Last() && !filmed[0].Contains("COMMUNITY=1")), "another filmed run"); files.RemoveAll(filmed.Contains); var f = files.Last(); var plan = Runner.PlanOf(f); var b = builds[build.SelectedIndex];
                             Is(files.Count == SegIndex(d.Get<Panel>("Runs")) + 1 + (On("Warm") ? 1 : 0) && Runner.IsWarmUp(files[0][0]) == On("Warm"), "another number of runs");
                             var own = U.Key(BenchmarkPreset.Parse(box.Text), "TIMED"); foreach (var x in files) Is(U.Key(x, "TIMED") == (own ?? SpinLength.For(x[0]).ToString(U.Inv)), x[0] + " timed for another length: " + U.Key(x, "TIMED"));
                             Is(f.Contains("REPO=" + b.Dir) && f.Contains("ARGS=--console " + (On("ModeS") ? "series-s" : "series-x")), "another build or console");

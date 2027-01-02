@@ -4,6 +4,7 @@
 //   settings-check.json   what the game's log shows of it (SettingsCheck)
 //   timeline.csv          one line a second while it was played: fps, memory, the card (PlayTimeline)
 //   crash.txt             when it did not close normally: what Windows knows (Crash.Collect, as for a benchmark)
+//   noticed.json          where what happened differs from what the Lab asked for (Noticed)
 //   session.json          when, how long, how it ended, the shader cache before and after, the PC's state (PcState)
 // Only the newest 5 sessions of each build are kept. Called when the game closes, off the window's thread. Never throws.
 using System;
@@ -50,7 +51,10 @@ namespace Ltl
         }
         public static long SizeOf(string dir) { try { return Directory.Exists(dir) ? new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0; } catch { return -1; } }
 
-        public static SettingsCheck.Result Save(string build, string logFile, IList<string> settings, DateTime started, int secs, int code, string end, string exe, string tree, string cacheDir, long cacheBefore)
+        // The graphics driver's own shader folder; -1: not told.
+        public static long DriverCache() { try { return Os.Cards.Main() is Card c && Os.Cards.DriverCacheDirs(c).Length > 0 ? Os.Cards.DriverCacheBytes(c) : -1; } catch (Exception skipped) { Diagnostics.Skipped(skipped); return -1; } }
+
+        public static SettingsCheck.Result Save(string build, string logFile, IList<string> settings, DateTime started, int secs, int code, string end, string exe, string tree, string cacheDir, long cacheBefore, long driverBefore = -1, string refused = null, bool again = false)
         {
             try
             {
@@ -58,17 +62,19 @@ namespace Ltl
                 File.WriteAllLines(Path.Combine(dir, "settings.txt"), settings);
                 var check = SettingsCheck.Save(dir, settings, logFile, build, 3, () => Os.Cards.ShaderHeap(exe)?.StartsWith("ok") == true);   // (the log's first three lines are the Lab's own)
                 var played = PlayTimeline.Rows(dir);
-                if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, PlayTimeline.Sample(played), PlayTimeline.CommitPct(played), code, PlayTimeline.Lines(played));
+                if (!NormalEnd(code)) Crash.Collect(Path.Combine(dir, "crash.txt"), build, exe, tree, started, new[] { logFile }, PlayTimeline.Sample(played), PlayTimeline.CommitPct(played), code, (refused == null ? new string[0] : new[] { RefusedAtStart.Line + refused }).Concat(PlayTimeline.Lines(played)));
                 BugReport.FromCheck(check, build, exe, play: true); BugReport.FromCrash(Path.Combine(dir, "crash.txt"), build, exe, settings, logFile);   // (only when the person turned bug reports on)
                 Stats.FromPlay(dir, build, settings, secs, code, end, check);   // (only when the person turned anonymous stats on)
-                long after = SizeOf(cacheDir);
+                long after = SizeOf(cacheDir), driverAfter = driverBefore < 0 ? -1 : DriverCache();
+                Dictionary<string, object> grew(long was, long now) => new Dictionary<string, object> { ["mb_before"] = was < 0 ? (object)null : Math.Round(was / 1048576.0, 1), ["mb_after"] = now < 0 ? (object)null : Math.Round(now / 1048576.0, 1) };
                 U.Write(Path.Combine(dir, "session.json"), Json.Write(new Dictionary<string, object>
                 {
                     ["build"] = build, ["started"] = started.ToString("s"), ["seconds"] = secs, ["exit_code"] = code, ["end"] = end, ["normal_end"] = NormalEnd(code), ["played"] = PlayTimeline.Said(played), ["last_two_minutes"] = PlayTimeline.Said(PlayTimeline.Last(played)),
                     ["build_fingerprint"] = BuildPrint.Of(exe), ["settings_ok"] = check?.Ok, ["settings_why"] = check?.Why,
-                    ["shader_cache"] = cacheDir == null ? null : new Dictionary<string, object> { ["mb_before"] = cacheBefore < 0 ? (object)null : Math.Round(cacheBefore / 1048576.0, 1), ["mb_after"] = after < 0 ? (object)null : Math.Round(after / 1048576.0, 1) },
+                    ["shader_cache"] = cacheDir == null ? null : grew(cacheBefore, after), ["driver_cache"] = driverBefore < 0 ? null : grew(driverBefore, driverAfter),
                     ["pc"] = PcState.Take("play " + build),
                 }));
+                Noticed.OfPlay(dir, build, settings, logFile, check, refused, again);
                 Trim(Path.GetDirectoryName(logFile), build);
                 return check;
             }

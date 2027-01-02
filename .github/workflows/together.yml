@@ -1,0 +1,75 @@
+# Keeps the next version always put together, in the private copy only: joins every branch marked ready with `next` (tools/together/ready.py marks one
+# and starts this), checks the whole on Linux and Windows, packs a test version, and only then moves `next` to exactly that commit.
+# While one runs, one more waits. It takes everything marked by then, so many parts cost one check.
+name: Together
+on:
+  workflow_dispatch:
+    inputs:
+      most: { required: false, default: "99", description: "At most so many parts at once (it halves this by itself to find the one that fails)" }
+
+permissions:
+  contents: write
+  actions: write
+  statuses: write
+
+concurrency: { group: together, cancel-in-progress: false }
+
+jobs:
+  join:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.join.outputs.commit }}
+      parts: ${{ steps.join.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: join
+        env: { GH_TOKEN: "${{ github.token }}", MOST: "${{ inputs.most }}", RUN: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" }
+        run: python3 tools/together/together.py join
+  checks:
+    needs: join
+    if: needs.join.outputs.parts != ''
+    permissions: { contents: read, actions: read }
+    uses: ./.github/workflows/build.yml
+    with: { commit: "${{ needs.join.outputs.commit }}" }
+  # (from what the checks built: nothing is built twice)
+  pack:
+    needs: [join, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.join.outputs.commit }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/download-artifact@v4
+        with: { name: leonida-test-lab-linux, path: src/bin }
+      - uses: actions/download-artifact@v4
+        with: { name: leonida-test-lab, path: "${{ runner.temp }}/built" }
+      - run: |
+          app=$(dirname "$(find "$RUNNER_TEMP/built" -name built-from.txt)")
+          before=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/latest | sed 's:.*/v::')
+          curl -fsSL -o "$RUNNER_TEMP/before.zip" "https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/download/v$before/Leonida-Test-Lab-$before.zip"
+          dotnet run --project tools/pack-windows -- "$RUNNER_TEMP/before.zip" "$app"
+          mkdir out; mv src/bin/Leonida-Test-Lab-*.zip src/bin/leonida-test-lab-*-linux-x64.tar.gz out/
+          cd out; git rev-parse HEAD > commit.txt; sha256sum *.zip *.tar.gz | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: test-version, retention-days: 3, compression-level: 0, path: out, if-no-files-found: error }
+  finish:
+    needs: [join, checks, pack]
+    if: ${{ !cancelled() && needs.join.outputs.parts != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+          COMMIT: ${{ needs.join.outputs.commit }}
+          PARTS: ${{ needs.join.outputs.parts }}
+          GOOD: ${{ needs.checks.result == 'success' && needs.pack.result == 'success' }}
+        run: python3 tools/together/together.py finish

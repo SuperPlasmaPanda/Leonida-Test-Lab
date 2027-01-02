@@ -6,6 +6,8 @@
 set -e
 preview=; if [ "$1" = preview ]; then preview=-preview; shift; fi
 cd "$(dirname "$0")"
+# No download without every reported bug's test passed on this very source (tests/reported-bugs.txt).
+python3 tests/reported-bugs.py passed || { echo "NOT PACKED: see the line above"; exit 1; }
 # The parts kept built in app/linux may not be older than their source.
 . timer/linux/parts.sh
 for f in $parts; do

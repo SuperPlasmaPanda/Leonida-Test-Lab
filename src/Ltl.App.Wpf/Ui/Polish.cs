@@ -67,6 +67,9 @@ namespace Ltl
             for (int i = 0; d != null && i < VisualTreeHelper.GetChildrenCount(d); i++) { var c = VisualTreeHelper.GetChild(d, i); if (c is T t && ok(t)) return t; var r = Down(c, ok); if (r != null) return r; }
             return null;
         }
+        // The card a thing belongs to. The card's resting place counts too: with the pointer on a card's lower edge the card lifted away from
+        // it, came back, lifted again and so on for good, which kept two processor cores busy and the rest of the window waiting.
+        static Border CardOver(DependencyObject at) => at is Border { Name: "CardPlace" } place ? ((Panel)place.Parent).Children.OfType<Border>().Last() : Up<Border>(at, x => x.Tag is string);
         void WireCardLift()
         {
             var ic = (UIElement)ui["BuildCards"];
@@ -82,7 +85,7 @@ namespace Ltl
             };
             ic.MouseMove += (s, e) =>
             {
-                var card = Up<Border>(e.OriginalSource as DependencyObject, x => x.Tag is string);
+                var card = CardOver(e.OriginalSource as DependencyObject);
                 if (ReferenceEquals(card, lifted)) return; lift(lifted, false); lifted = card; lift(card, true);
             };
             ic.MouseLeave += (s, e) => { lift(lifted, false); lifted = null; };
@@ -91,7 +94,15 @@ namespace Ltl
         // ---- toasts: "Test finished", "Test failed", "Build added"; 5 s each, newest at the bottom, a click opens it ----
         HashSet<string> toastRuns, toastBuilds; string toastCur; readonly Dictionary<string, DateTime> toastWait = new Dictionary<string, DateTime>();
 
-        void Toast(string title, string meta, string color, Action click, int seconds = 5)
+        void Toast(string title, string meta, string color, Action click, int seconds = 5) => ShowToast(title, meta, color, click, seconds, null);
+        // One with a button under its words: it stays until it is closed or the button is pressed.
+        void ToastWithReport(FailedTest bad, string text, Action click)
+        {
+            var send = Act("Send this report"); send.Height = 28; send.Margin = new Thickness(0, 10, 0, 2); send.HorizontalAlignment = HorizontalAlignment.Left;
+            send.Click += (s, e) => BugForm(bad); ShowToast(bad.Head, text, BadC, click, 0, send);
+        }
+        // seconds 0: it stays. under: a button below the words; pressing it closes the message too.
+        void ShowToast(string title, string meta, string color, Action click, int seconds, Button under)
         {
             var host = E<StackPanel>("ToastHost"); if (host == null) return;
             while (host.Children.Count >= 4) host.Children.RemoveAt(0);
@@ -102,6 +113,7 @@ namespace Ltl
             DockPanel.SetDock(x, Dock.Right); g.Children.Add(x);
             var sp = new StackPanel(); sp.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC), TextWrapping = TextWrapping.Wrap });
             if (!string.IsNullOrEmpty(meta)) sp.Children.Add(new TextBlock { Text = meta, FontSize = 11, Foreground = Brush(Txt2C), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
+            if (under != null) sp.Children.Add(under);
             g.Children.Add(sp);
             var b = new Border { Child = g, Background = Brush(RaisedC), BorderBrush = Brush("#3A3346"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 12, 11), Margin = new Thickness(0, 8, 0, 0), Cursor = click != null ? Cursors.Hand : Cursors.Arrow,
                 Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = 0.5, Color = Colors.Black } };
@@ -110,9 +122,16 @@ namespace Ltl
             close = () => { if (gone) return; gone = true; Animate(b, UIElement.OpacityProperty, b.Opacity, 0, 160, () => host.Children.Remove(b)); };
             x.MouseLeftButtonUp += (s, e) => { e.Handled = true; close(); };
             b.MouseLeftButtonUp += (s, e) => { if (click != null) { click(); close(); } };
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) }; timer.Tick += (s, e) => StandstillWatch.While("a message going", () => { if (b.IsMouseOver) return; timer.Stop(); close(); });
-            host.Children.Add(b); timer.Start();
+            if (under != null) under.Click += (s, e) => { e.Handled = true; close(); };
+            host.Children.Add(b); if (seconds > 0) CloseLater(b, seconds, close);
             Animate(b, UIElement.OpacityProperty, 0, 1, 180); Animate(t, TranslateTransform.YProperty, 10, 0, 180);
+        }
+
+        // (not while the mouse is on it)
+        static void CloseLater(Border message, int seconds, Action close)
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+            timer.Tick += (s, e) => StandstillWatch.While("a message going", () => { if (message.IsMouseOver) return; timer.Stop(); close(); }); timer.Start();
         }
 
         // The run is in the index with its fps. (the boards are read again only when nothing runs, so between two tests of a
@@ -123,13 +142,14 @@ namespace Ltl
         {
             var builds = ((E<ComboBox>("BuildBox").ItemsSource as IEnumerable<KnownBuild>) ?? new List<KnownBuild>()).Select(k => k.Name).ToList();
             var cur = Runner.Current; TellNotAdded(cur);
+            foreach (var n in BuildIds.TakeNotices()) Toast(n.Head, n.Text, BadC, EventsWindow, 60);   // (a build that is gone, or lacks a file it needs)
             if (toastRuns == null && (!runsRead || E<ComboBox>("BuildBox").ItemsSource == null)) return;
             if (toastRuns == null) { toastRuns = new HashSet<string>(runInfo.Keys); toastBuilds = new HashSet<string>(builds); toastCur = cur; return; }
             foreach (var l in runInfo.Keys.Where(l => !toastRuns.Contains(l)).ToList())
             {
                 toastRuns.Add(l); toastWait.Remove(l); if (l.EndsWith("-warm") || l == Following.Name + "-r1") continue;   // (the first test has a page of its own)
                 var r = runInfo[l];
-                var others = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Spin == r.Spin && o.Label != l && o.Method == r.Method && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList();
+                var others = runInfo.Values.Where(o => r.Board != null && o.Board == r.Board && o.Mode == r.Mode && o.Spin.AnyRules == r.Spin.AnyRules && o.Label != l && o.Method == r.Method && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList();
                 double best = others.Count > 0 ? others.Max() : 0;
                 string vs = best <= 0 ? "" : r.Fps > best ? "  ·  new best" : "  ·  " + ((r.Fps / best - 1) * 100).ToString("+0.0;-0.0;0.0", U.Inv) + "% vs the best";
                 var label = l;
@@ -139,20 +159,33 @@ namespace Ltl
                     Toast($"Slower than before: {U.Pretty(r.Build)[0]}", $"{r.Fps:0.0} fps vs its best {prev:0.0} ({(r.Fps / prev - 1) * 100:+0.0;-0.0}%). Open to see what changed", BadC, () => { if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchDetail = label; benchSig = null; ShowBench(); });
             }
             // a run that stopped without a timed result (given 30 s for its results to be written)
-            if (toastCur != null && toastCur != cur && !runInfo.ContainsKey(toastCur) && !toastCur.EndsWith("-warm") && !toastCur.StartsWith("add-")) toastWait[toastCur] = DateTime.UtcNow;
+            if (toastCur != null && toastCur != cur && !runInfo.ContainsKey(toastCur) && !toastCur.StartsWith("add-") && !(Following.Name is { } first && toastCur.StartsWith(first + "-"))) toastWait[toastCur] = DateTime.UtcNow;
             toastCur = cur;
             foreach (var w in toastWait.Where(w => (DateTime.UtcNow - w.Value).TotalSeconds > 30).ToList())
             {
-                toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key) || TimedInIndex(w.Key) || w.Key == cur || ComesAgainOrSkipped(w.Key)) continue;
-                if (Setups.CrashedWithoutTrail(w.Key)) Toast($"The build crashed: {Shown(w.Key)}", "Click to run it once more and record what the graphics card was doing. That test is not shared.", BadC, () => RunWithTrail(w.Key), 60);
-                else if (Report.Preview) Toast($"Test failed: {Shown(w.Key)}", "Click to send a bug report. The logs go with it.", BadC, BugForm);
-                else Toast($"Test failed: {Shown(w.Key)}", "No timed result. Events has why.", BadC, EventsWindow);
+                toastWait.Remove(w.Key); if (runInfo.ContainsKey(w.Key) || w.Key == cur || ComesAgainOrSkipped(w.Key)) continue;
+                var bad = FailedTest.Of(w.Key, w.Key.EndsWith("-warm")); if (bad == null && (TimedInIndex(w.Key) || w.Key.EndsWith("-warm"))) continue;
+                TellFailed(w.Key, bad);
             }
             foreach (var n in builds.Where(n => !toastBuilds.Contains(n)).ToList())
             {
                 toastBuilds.Add(n); var name = n;
                 Toast($"Build added: {U.Pretty(n)[0]}", U.Pretty(n)[1], AccC, () => { if (!playMode) E<RadioButton>("ModePlay").IsChecked = true; playPick = name; playPicked = true; Lab.Set("PlayPick", name); SafeRefresh(); });
+                TakeAnew(); if (FindBuild(name) is { } k) TakeOfferLater(k, tell: true);
             }
+            foreach (var name in takeTell.ToList()) if (FindBuild(name) is { } k) TakeOfferLater(k, tell: true);   // (one added during a test)
+            TakenOverTick();
+        }
+
+        // A failed test: why, with its code, and the offer to send that one report. Nothing is sent before the person presses Send in the window that
+        // opens. In a long queue the same build failing in the same way is offered once, then only said.
+        readonly HashSet<string> offered = new HashSet<string>();
+        void TellFailed(string label, FailedTest bad)
+        {
+            if (bad == null) { Toast($"Test failed: {Shown(label)}", "No timed result. Events has why.", BadC, EventsWindow, 20); return; }
+            Action click = EventsWindow; var text = bad.Text;
+            if (Setups.CrashedWithoutTrail(label)) { text += "\nClick to run it once more and record what the graphics card was doing. That test is not shared."; click = () => RunWithTrail(label); }
+            if (!bad.Code.Theirs && offered.Add(bad.Build + "|" + bad.Code.Code)) ToastWithReport(bad, text, click); else Toast(bad.Head, text, BadC, click, 20);
         }
 
         // A build that could not be added: said as soon as that is over, with why (one that was added shows by itself).
@@ -162,7 +195,9 @@ namespace Ltl
             {
                 var end = U.First(Lab.R(label + "-status.txt")) ?? ""; if (!System.Text.RegularExpressions.Regex.IsMatch(end, "^(not run|not done|build failed|done|skipped)")) continue;   // (still waiting for its turn)
                 adding.Remove(label); if (end.StartsWith("done") || ComesAgainOrSkipped(label)) continue;
-                Toast($"{name} could not be added", WentWrong(name, null, end, null).Why, BadC, EventsWindow, 60);
+                var bad = FailedTest.OfAdding(label, name, end);
+                if (bad == null) Toast(FailedTest.NotAdded(name), FailedTest.WentWrong(name, null, end, null).Why, BadC, EventsWindow, 60);
+                else if (bad.Code.Theirs) Toast(bad.Head, bad.Text, BadC, EventsWindow, 60); else ToastWithReport(bad, bad.Text, EventsWindow);
             }
         }
 
@@ -206,7 +241,7 @@ namespace Ltl
             };
             Func<KnownBuild, BoardRow> bestOf = b => BoardRows().Where(x => b.Is(x.Build) && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
             string fpsOf(BoardRow r) => NumberOf(BoardRows().Where(x => x.Line == r.Line && !x.Archived)).FpsText;
-            Action<BoardRow, BoardRow> compare = (a, b) => { cmp[0] = null; cmp[1] = null; SetSlot(0, a); SetSlot(1, b); benchDetail = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
+            Action<BoardRow, BoardRow> compare = (a, b) => { cmp[0] = null; cmp[1] = null; SetSlot(0, a); SetSlot(1, b); benchDetail = buildPage = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
             Action render = null;
             Action fill = () =>
             {

@@ -279,7 +279,18 @@ namespace Ltl
                 }
                 finally { File.Delete(link); File.Delete(f); }
             });
-            if (!OperatingSystem.IsWindows()) step("what a program said is kept when it leaves another one running", () => Must((U.Run("/bin/sh", "-c \"echo said; sleep 30 &\"", null, 20000) ?? "").Contains("said"), "lost"));
+            if (!OperatingSystem.IsWindows()) step("what a program said is kept when it leaves another one running", () =>
+            {
+                // (more than a pipe holds, and the caller soon goes on: it waited 5 s for the one left running)
+                var t = System.Diagnostics.Stopwatch.StartNew(); var said = U.Run("/bin/sh", "-c \"sleep 30 & i=0; while [ $i -lt 20000 ]; do echo said $i; i=$((i+1)); done; echo wrong >&2\"", null, 20000, out var code) ?? "";
+                Must(code == 0 && said == string.Concat(Enumerable.Range(0, 20000).Select(i => $"said {i}\n")) + "wrong\n", $"lost: {said.Length} characters, code {code}"); Must(t.ElapsedMilliseconds < 4000, $"waited {t.ElapsedMilliseconds} ms");
+            });
+            if (!OperatingSystem.IsWindows()) step("what one left running still says is waited for, however long it talks", () =>
+            {
+                // (for longer than the 5 s after which it was cut off)
+                var said = U.Run("/bin/sh", "-c \"(i=0; while [ $i -lt 55 ]; do sleep 0.1; echo said $i; i=$((i+1)); done; sleep 30) & echo first\"", null, 60000) ?? "";
+                Must(said == "first\n" + string.Concat(Enumerable.Range(0, 55).Select(i => $"said {i}\n")), "cut off after: " + said.Split('\n').Reverse().Skip(1).FirstOrDefault());
+            });
             step("a run's name the Windows helper would refuse is refused in the queue", () =>
             {
                 foreach (var ok in new[] { "vodka-0.9.1-r1", "a_b.c", new string('a', 114) }) Must(QueueCheck.NameProblem(ok) == null, QueueCheck.NameProblem(ok));

@@ -37,6 +37,7 @@ namespace Ltl
             var said = (lines ?? new string[0]).Select(l => (l ?? "").Trim('\uFEFF').Trim()).Where(l => !l.EndsWith("(from its launcher)")).ToList();
             var tool = ToolTests.FirstOrDefault(said.Contains);
             if (tool != null) return OfTools + $" ({tool}), not of the build";
+            if (said.Contains("VIDEO=1")) return "made only for its video: filming costs some fps";
             if (Regex.IsMatch(Json.S(run, "why") ?? "", @"\bnot ranked\b", RegexOptions.IgnoreCase)) return "its own purpose says it is not ranked";
             if (moved != null && moved < GameWatch.MovingMin)
                 return (Json.S(run, "route") ?? "") != "" ? "the camera did not fly the route: the picture hardly changed while it was timed" : "the camera did not turn: the picture hardly changed while it was timed";
@@ -74,7 +75,7 @@ namespace Ltl
             if (run is Dictionary<string, object> named && !string.IsNullOrEmpty(Json.S(run, "benchmark_build"))) named["benchmark_build"] = BuildProgram.NameOf(run);   // (a run from before the program was in it)
             if (!(run is Dictionary<string, object> d) || !Json.B(run, "counted")) return run;
             var why = Reason(run, dir);
-            if (why != null) { d["counted"] = false; d["integrity_issue"] = why; }
+            if (why != null) { d["counted"] = false; d["integrity_issue"] = why; d["fail_code"] = FailCode.Of(null, "done", why)?.Code; }
             return run;
         }
         // (kept per run until its files change: the leaderboards read every run)

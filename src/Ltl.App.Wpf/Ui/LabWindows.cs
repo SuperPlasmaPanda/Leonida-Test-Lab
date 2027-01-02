@@ -117,6 +117,7 @@ namespace Ltl
             else if (res.StartsWith("not counted")) { r.Status = "Rejected"; r.Color = WarnC; r.Icon = "\uE7BA"; r.Reason = cap(res.Substring(res.IndexOf(':') + 1).Trim()); }
             else if (res == "" || res.StartsWith("external:") || res.StartsWith("stopped with") || res.StartsWith("bench route: finished:")) { r.Status = "Done"; r.Color = GoodC; r.Icon = "\uE73E"; }   // (nothing to tell: a build added or only built; timed on the deck, an older untimed run, a camera flight flown to its end)
             else { r.Status = "Failed"; r.Color = BadC; r.Icon = "\uE711"; r.Reason = cap(Regex.Replace(res, @",? \d+:\d\d in all$", "")); }
+            if (r.Reason != null && FailCode.OfTest(r.Label) is { } code) r.Reason += $" ({code.Code})";
         }
         // (from WindowsChecks)
         internal static void CheckEvents()
@@ -311,6 +312,7 @@ namespace Ltl
             list.Children.Clear(); var text = new StringBuilder();
             Func<string, string> H = k => h.TryGetValue(k, out var v) && v != null ? Convert.ToString(v, U.Inv) : "";
             Func<string, string> W = k => wf.TryGetValue(k, out var v) && v != null ? Convert.ToString(v, U.Inv) : "";
+            string With(string text, params string[] known) => known.All(k => k != "") ? text : "";   // (a sentence with a gap in it is left out)
             // a card: title and rows of label, value; a row's colour and tooltip say when a value can lower the numbers
             Func<string, string, List<string[]>, UIElement> card = (title, icon, rows) =>
             {
@@ -318,7 +320,8 @@ namespace Ltl
                 var hd = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
                 hd.Children.Add(new TextBlock { Text = icon, FontFamily = Mdl2, FontSize = 14, Foreground = Brush(AccC), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
                 var t = Tx(title, 16, TxtC, FontWeights.SemiBold); t.FontFamily = DisplayF; hd.Children.Add(t); sp.Children.Add(hd);
-                foreach (var r in rows)
+                var known = rows.Where(r => !string.IsNullOrWhiteSpace(r[r.Length == 1 ? 0 : 1])).ToList(); if (rows.Count > 0 && known.Count == 0) known.Add(new[] { "Not known on this PC" });
+                foreach (var r in known)   // (what the system didn't tell has no row)
                 {
                     if (r.Length == 1) { var sub = Tx(r[0], 13.5, TxtC, FontWeights.SemiBold); sub.Margin = new Thickness(0, 6, 0, 2); sub.TextWrapping = TextWrapping.Wrap; sub.TextTrimming = TextTrimming.None; sp.Children.Add(sub); text.AppendLine("  " + r[0]); continue; }
                     var g = new Grid { Margin = new Thickness(0, 3, 0, 3) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) }); g.ColumnDefinitions.Add(new ColumnDefinition());
@@ -329,11 +332,11 @@ namespace Ltl
             };
             var head = new DockPanel { Margin = new Thickness(0, 0, 10, 14) };
             var copy = Flat("Copy all", "\uE8C8", () => { try { Clipboard.SetText(BugReport.ForSharing(text.ToString())); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }, "Everything on this page as plain text, to paste in a message", true); DockPanel.SetDock(copy, Dock.Right); head.Children.Add(copy);
-            var ht = Tx(H("cpu") + ", " + (H("gpu") != "" ? H("gpu") : gpus.Count > 0 ? gpus[0].Item1 : "") + ", " + H("ram_gb") + " GB", 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
+            var ht = Tx(string.Join(", ", new[] { H("cpu"), H("gpu") != "" ? H("gpu") : gpus.Count > 0 ? gpus[0].Item1 : "", With(H("ram_gb") + " GB", H("ram_gb")) }.Where(x => x != "")), 13.5, Txt2C); head.Children.Add(ht); list.Children.Add(head);
             // What this system sets that can change a game's speed: its page file, or swap, and its own card.
             List<string[]> PagingRows() => Os.Name == "Linux"
-                ? new List<string[]> { new[] { "Swap space", W("swap_gb") + " GB", U.D(W("swap_gb")) == 0 ? WarnC : TxtC, "Where Linux puts memory when the RAM is full. None: a program is closed when it runs out" }, new[] { "Swap now", W("swap_used_gb") + " GB used" } }
-                : new List<string[]> { new[] { "Page file", string.Join(", ", W("page_file_setting").Split(';').Select(x => Regex.Match(x.Trim(), @"^(\w):\\\S+ (\d+) (\d+)$")).Where(m => m.Success).Select(m => m.Groups[1].Value.ToUpper() + ": " + (m.Groups[3].Value == "0" ? "Windows decides" : $"{U.D(m.Groups[2].Value) / 1024:0}-{U.D(m.Groups[3].Value) / 1024:0} GB"))), null, "Where the page file is and its size; it limits how much memory games can commit. " + W("page_file_setting") }, new[] { "Page file now", $"{W("page_file_size_mb")} MB, at most {W("page_file_peak_use_mb")} MB used" } };
+                ? new List<string[]> { new[] { "Swap space", With(W("swap_gb") + " GB", W("swap_gb")), U.D(W("swap_gb")) == 0 ? WarnC : TxtC, "Where Linux puts memory when the RAM is full. None: a program is closed when it runs out" }, new[] { "Swap now", With(W("swap_used_gb") + " GB used", W("swap_used_gb")) } }
+                : new List<string[]> { new[] { "Page file", string.Join(", ", W("page_file_setting").Split(';').Select(x => Regex.Match(x.Trim(), @"^(\w):\\\S+ (\d+) (\d+)$")).Where(m => m.Success).Select(m => m.Groups[1].Value.ToUpper() + ": " + (m.Groups[3].Value == "0" ? "Windows decides" : $"{U.D(m.Groups[2].Value) / 1024:0}-{U.D(m.Groups[3].Value) / 1024:0} GB"))), null, "Where the page file is and its size; it limits how much memory games can commit. " + W("page_file_setting") }, new[] { "Page file now", With($"{W("page_file_size_mb")} MB, at most {W("page_file_peak_use_mb")} MB used", W("page_file_size_mb"), W("page_file_peak_use_mb")) } };
             UIElement SystemCard()
             {
                 if (Os.Name == "Linux")
@@ -350,14 +353,14 @@ namespace Ltl
                     new[] { "Virtualization security", vbs, vbs == "on" ? WarnC : TxtC, "On costs a few percent of CPU" } });
             }
             var grid = new UniformGrid { Columns = w.Width >= 1100 ? 3 : 2 }; list.Children.Add(grid);
-            grid.Children.Add(card("Processor", "\uE950", new List<string[]> { new[] { H("cpu") }, new[] { "Cores, threads", $"{H("cpu_cores")} cores, {H("cpu_threads")} threads" }, new[] { "Base clock", H("cpu_max_mhz") + " MHz" }, new[] { "Motherboard", H("motherboard") } }));
+            grid.Children.Add(card("Processor", "\uE950", new List<string[]> { new[] { H("cpu") }, new[] { "Cores, threads", With($"{H("cpu_cores")} cores, {H("cpu_threads")} threads", H("cpu_cores"), H("cpu_threads")) }, new[] { "Base clock", With(H("cpu_max_mhz") + " MHz", H("cpu_max_mhz")) }, new[] { "Motherboard", H("motherboard") } }));
             var gr = new List<string[]>(); int gameCard = Math.Max(0, gpus.FindIndex(x => x.Item1 == H("gpu")));
             for (int i = 0; i < gpus.Count; i++) { gr.Add(new[] { gpus[i].Item1 }); if (gpus[i].Item2 > 0) gr.Add(new[] { "Video memory", gpus[i].Item2.ToString("0", U.Inv) + " GB" }); gr.Add(new[] { "Driver", gpus[i].Item3 }); gr.Add(i == gameCard ? new[] { "Used by the game", "Yes", GoodC, "The card the last game ran on, or the one with the most video memory" } : new[] { "Used by the game", "No", Txt2C, "A second card: not used by the game, but it can take a PCIe lane or the display" }); }
             if (gpus.Count == 0) gr.Add(new[] { H("gpu") });
             grid.Children.Add(card("Graphics", "\uE7F4", gr));
             double ram = U.D(H("ram_gb")), free = U.D(W("ram_free_now_gb"));
-            grid.Children.Add(card("Memory", "\uE964", new List<string[]> { new[] { $"{H("ram_gb")} GB RAM" }, new[] { "Sticks, speed", $"{H("ram_sticks")} sticks at {H("ram_mts")} MT/s" }, new[] { "Free now", free.ToString("0.0", U.Inv) + " GB", free < 4 ? WarnC : TxtC, "Under 4 GB free: the game pages to disk; close other programs before a run" },
-                new[] { "Committed now", $"{W("committed_now_gb")} of {W("commit_limit_gb")} GB" } }.Concat(PagingRows()).ToList()));
+            grid.Children.Add(card("Memory", "\uE964", new List<string[]> { new[] { With($"{H("ram_gb")} GB RAM", H("ram_gb")) }, new[] { "Sticks, speed", With($"{H("ram_sticks")} sticks at {H("ram_mts")} MT/s", H("ram_sticks"), H("ram_mts")) }, new[] { "Free now", With(free.ToString("0.0", U.Inv) + " GB", W("ram_free_now_gb")), free < 4 ? WarnC : TxtC, "Under 4 GB free: the game pages to disk; close other programs before a run" },
+                new[] { "Committed now", With($"{W("committed_now_gb")} of {W("commit_limit_gb")} GB", W("committed_now_gb"), W("commit_limit_gb")) } }.Concat(PagingRows()).ToList()));
             grid.Children.Add(SystemCard());
             grid.Children.Add(card("Display", "\uE7F4", new List<string[]> { new[] { H("display").Replace("x", "×") }, new[] { "Driven by", H("display_gpu") != "" ? H("display_gpu") : gpus.Count > 0 ? gpus[0].Item1 : H("gpu") } }.Concat(H("desktop_gpu") == "" ? new string[0][] : new[] { new[] { "Desktop drawn by", H("desktop_gpu"), H("desktop_gpu") == H("gpu") ? TxtC : WarnC, "The card that puts all windows on the screen. When it is not the game's card, every picture is copied across: fewer reach the screen at high fps, each a few ms later" } }).ToList()));
             // disks: the drives the Test Lab's folders are on

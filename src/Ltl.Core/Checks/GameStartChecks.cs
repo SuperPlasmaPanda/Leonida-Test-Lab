@@ -12,7 +12,7 @@ namespace Ltl
     static class GameStartChecks
     {
         // What a warm-up leaves out or adds on purpose (StartFor): the save, the intros, the window and its shape, the fps panels; the game's folder by name.
-        const string Meant = @"_(DATA_DIR|SAVE_DIR|SKIP_BINK|KEYS|WINDOW|OUTPUT|ULTRAWIDE|RESOLUTION|PERF_OVERLAY|HUD_SPECS|PERF_ALERTS|GAME_DIR)$";
+        const string Meant = @"_(DATA_DIR|SAVE_DIR|SKIP_BINK|KEYS|WINDOW|OUTPUT|ULTRAWIDE|RESOLUTION|ASPECT|PERF_OVERLAY|HUD_SPECS|PERF_ALERTS|GAME_DIR)$";
 
         internal static void Run(Action<string, Action> step)
         {
@@ -26,7 +26,7 @@ namespace Ltl
                     {
                         var dir = Path.Combine(root, name); var bin = Path.Combine(dir, "bin"); Directory.CreateDirectory(bin); var f = Path.Combine(bin, exe);
                         // (a program of this system, 1 MB at least: how a fork is recognised)
-                        var b = new byte[(1 << 20) + 4096]; b[0] = 0x7F; b[1] = (byte)'E'; b[2] = (byte)'L'; b[3] = (byte)'F'; b[16] = 2; var t = Encoding.ASCII.GetBytes(words); Array.Copy(t, 0, b, 4096, t.Length); File.WriteAllBytes(f, b);
+                        var b = new byte[(1 << 20) + 4096]; b[0] = 0x7F; b[1] = (byte)'E'; b[2] = (byte)'L'; b[3] = (byte)'F'; b[16] = 2; var t = Encoding.UTF8.GetBytes(words); Array.Copy(t, 0, b, 4096, t.Length); File.WriteAllBytes(f, b);
                         foreach (var w in new[] { "uw-options.ini", "LARP_ULTRAWIDE" }) ExeWords.Has(f, w, true);
                         made.Add(id + name); return new KnownBuild { Name = id + name, Dir = dir, Exe = f, Args = args, Settings = settings };   // (no folder of its own, as a preset: its cache goes by its name)
                     }
@@ -63,11 +63,34 @@ namespace Ltl
                     Is("a fork with its launcher's, saved and the person's settings", k2, null, true, string.Format(both, copy, "LARP_SKIP_BINK=1 LARP_ULTRAWIDE=0 ", "VICTORY_DATA_DIR=" + Path.Combine("{root}", "copy") + " ", " VICTORY_SKIP_BINK=1"), string.Format(both, copy, "", "", ""), "run \"{gamefile}\" --execute --x --console series-x", null);
                     var start = GameStart.Of(k2, StartFor.Play, "series-x", from, false); Must(start.Write() == null, "the save was not given"); var ini = Path.Combine(root, "copy", "7952987A", "settings.ini");
                     Must(Regex.IsMatch(U.Read(ini), @"(?m)^\s*motion_blur\s*=\s*off\s*$") && !File.Exists(PictureShape.UwIni(k2.Exe)), "the game's own settings: " + U.Read(ini));
+                    // (a program that reads another file in the save, as VOID's Native engine does: written there too, and only for such a one)
+                    var native = Path.Combine(Path.GetDirectoryName(ini), Ini.Native); Must(!File.Exists(native) && Ini.InSave(root, k2.Exe).Count == 1, "a file its program doesn't read");
+                    var kn = build("reads-native", "madeup" + ext, fork + Ini.Native + "\0", "", "LARP_BAR=3"); mine(kn, "INI:motion_blur=off", "LARP_DATA_DIR=" + Path.Combine(root, "copy")); Must(GameStart.Of(kn, StartFor.Play, "series-x", from, false).Write() == null, "the save was not given to it");
+                    Must(Regex.IsMatch(U.Read(native) ?? "", @"(?m)^\s*motion_blur\s*=\s*off\s*$") && Ini.InSave(root, kn.Exe).Count == 2, "settings-native.ini: " + U.Read(native)); File.Delete(native);
 
                     // (4:3: the add-on's switch, and no size of the build's own beside it)
                     var k3 = build("three", "madeup" + ext, fork, "", "LARP_RESOLUTION=2560x1440", "HOME=user"); mine(k3, "LAB:SHAPE=4:3", "LAB:SHAPE_RES=1600x1200", "LARP_DATA_DIR=" + Path.Combine(root, "copy"));
                     Is("a preset with the player's own folder, at 4:3", k3, null, false, copy + "LARP_ULTRAWIDE=1 VICTORY_DATA_DIR=" + Path.Combine("{root}", "copy"), copy + "LARP_RESOLUTION=2560x1440", "run \"{gamefile}\" --execute --console series-x", null);
                     start = GameStart.Of(k3, StartFor.Play, "series-x", from, false); start.Write(); Must(start.Cache == null && start.ShapeNote.StartsWith("Picture shape: 4:3 at 1600x1200") && U.Read(PictureShape.UwIni(k3.Exe)).Contains("res_y = 1200"), "4:3: " + start.ShapeNote);
+
+                    // (other ways to 4:3, each by what the program holds: its own list of sizes, its setting for the shape, or none)
+                    (string Note, string Set) shaped(string folder, string words, string size, string shape = "4:3")
+                    {
+                        var k = build(folder, "madeup" + ext, words, "", "LARP_RESOLUTION=2560x1440"); mine(k, "LAB:SHAPE=" + shape, "LAB:SHAPE_RES=" + size);
+                        var g = GameStart.Of(k, StartFor.Play, "series-x", from, false); g.Write(); Must(File.Exists(PictureShape.UwIni(k.Exe)) == g.ShapeNote.Contains("uw-options"), "4:3, the add-on's file: " + g.ShapeNote);
+                        return (g.ShapeNote ?? "", string.Join(" ", g.Set.Where(x => Regex.IsMatch(x.Key, "^LARP_(RESOLUTION|ASPECT|ULTRAWIDE)$")).OrderBy(x => x.Key).Select(x => x.Key + "=" + x.Value)));
+                    }
+                    const string plain = "--execute\0LARP_GAME_DIR\0LARP_RESOLUTION\02560x14401920x1080\0", listed = plain + "1680x10501664x9361600x12001440x1080\0", asks = plain + "LARP_ASPECT\04:3 (1920 × 1440)\021:9 (3440 × 1440)\0";
+                    var first = PictureShape.Sizes("4:3").First(z => listed.Contains(z.Key)).Key;   // (this screen's own size comes first)
+                    foreach (var (what, got, note, set) in new[] {
+                        ("a size of its own list", shaped("shape1", listed, "1600x1200"), "4:3 at 1600x1200", "LARP_RESOLUTION=1600x1200"),
+                        ("a size it does not list", shaped("shape2", listed, "2048x1536"), "4:3 at " + first, "LARP_RESOLUTION=" + first),
+                        ("its own setting for the shape", shaped("shape3", asks, "1920x1440"), "4:3 at 1920x1440", "LARP_ASPECT=4:3 LARP_RESOLUTION=2560x1440"),
+                        ("its own setting, wider", shaped("shape4", asks, "3440x1440", "wide"), "wide at 3440x1440", "LARP_ASPECT=21:9 LARP_RESOLUTION=2560x1440"),
+                        ("16:9 only", shaped("shape5", plain, "1600x1200"), "16:9 (this build has no 4:3 picture)", "LARP_RESOLUTION=2560x1440"),
+                        ("a list and the add-on", shaped("shape6", fork + listed, "1600x1200"), "4:3 at 1600x1200", "LARP_RESOLUTION=1600x1200"),
+                        ("the add-on for a size not listed", shaped("shape7", fork + listed, "2048x1536"), "4:3 at 2048x1536", "LARP_ULTRAWIDE=1") })
+                        Must(got.Note.StartsWith("Picture shape: " + note) && got.Set == set, $"4:3, {what}: {got.Note} | {got.Set}");
 
                     // (no switch of its own for the videos, but it hands the game its arguments, as VODKA does: the game's own word for it, once, after the "--")
                     const string hands = "--execute\0LARP_GAME_DIR\0LARP_SKIP_BINK_LOG\0Arguments for the title, after `--` (it reads\0"; string line(KnownBuild k, bool skip = true) => GameStart.Of(k, StartFor.Play, "series-x", from, skip).Args.Split(" --execute ").Last();
@@ -81,7 +104,7 @@ namespace Ltl
                     var k8 = build("eight", "madeup" + ext, hands + "LARP_FRAME_RATE\0unlimited\0 is nothing \0 can be; the file counts\0", ""); var k9 = build("nine", "madeup" + ext, hands + "LARP_FRAME_RATE\0unlimited\0", "");
                     string played(KnownBuild k, string cap) { mine(k, "LARP_FRAME_RATE=" + cap); return GameStart.Of(k, StartFor.Play, "series-x", from, false).Set["LARP_FRAME_RATE"]; }
                     Must(played(k8, "unlimited") == "1000" && played(k8, "60") == "60" && played(k9, "unlimited") == "1000", "no cap in Play: " + played(k8, "unlimited") + ", " + played(k9, "unlimited"));
-                    string tested(KnownBuild k, string cap) { var e = new Dictionary<string, string> { ["LARP_FRAME_RATE"] = cap }; var did = Runner.CapsGivenTo("check", "LARP_", k.Exe, e, "CAP=keep", "LARP_FRAME_RATE=" + cap); return e["LARP_FRAME_RATE"] + (did.Contains("LARP_FRAME_RATE=" + e["LARP_FRAME_RATE"]) ? "" : " kept"); }
+                    string tested(KnownBuild k, string cap) { var e = new Dictionary<string, string> { ["LARP_FRAME_RATE"] = cap }; var did = Runner.CapsGiven("LARP_", k.Exe, e, null, "CAP=keep", "LARP_FRAME_RATE=" + cap); return e["LARP_FRAME_RATE"] + (did.Contains("LARP_FRAME_RATE=" + e["LARP_FRAME_RATE"]) ? "" : " kept"); }
                     Must(tested(k8, "unlimited") == "1000" && tested(k8, "0") == "1000" && tested(k8, "60") == "60 kept" && tested(k9, "unlimited") == "1000", "no cap asked for in a test: " + tested(k8, "unlimited") + ", " + tested(k8, "60") + ", " + tested(k9, "unlimited"));
                     var script = Packs.Parse("name=mypack\nexe=mypack.exe\nenv=MYPACK_\ntest=MYPACK_SKIP_INTRO=1\ntest=MYPACK_PAD=off\n"); var k7 = build("seven", "mypack.exe", "#!/bin/sh", ""); string film(bool skip) { var at = GameStart.Of(k7, StartFor.Play, "series-x", from, skip, kind: script).Set; return (at.TryGetValue("MYPACK_SKIP_INTRO", out var f) ? f : "") + at.ContainsKey("MYPACK_PAD"); }
                     Must(film(true) == "1False" && film(false) == "False", "a start script with a pack, past the videos: " + film(true) + " | " + film(false));
@@ -111,11 +134,14 @@ namespace Ltl
                 Must(stuck.Take(6).All(d => d == StraightIn.Do.Enter) && stuck.Contains(StraightIn.Do.Space) && stuck.Last() != StraightIn.Do.Done, "a screen that Enter doesn't pass: " + string.Join(" ", stuck));
                 go = new StraightIn.Steps(); Must(go.Next(20, null, true) == StraightIn.Do.Enter && go.Next(31, null, true) == StraightIn.Do.Nothing, "a game that can't be read: Enter for half a minute");
                 go = new StraightIn.Steps(); go.Next(1, 3, true); Must(go.Next(2, null, true) == StraightIn.Do.Nothing, "a key into a game that is closing");
+                IntPtr titled = 1, picture = 2, small = 3; int tall(IntPtr w) => w == small ? 263 : 1080; IntPtr to(IntPtr front, bool games) => StraightIn.Target(titled, front, games, tall);
+                Must(to(picture, true) == picture && to(titled, true) == titled && to(small, true) == titled && to(picture, false) == titled && to(IntPtr.Zero, true) == titled, "the key doesn't go to the game's window that has the keyboard");
+                Must(StraightIn.Presses(3, 0, null) == "3 key presses by the Lab" && StraightIn.Presses(0, 81, "Alt was held") == "0 key presses by the Lab, 81 not made: Alt was held", "what the presses came to");
                 using (var own = Os.GameMemory.Open(Environment.ProcessId)) Must(StraightIn.Image(own, true) == 0 && StraightIn.Stage(own, 0) == null, "the Lab taken for the game");
             });
-            step("the way into the city: a build whose game ends on it gets keys the next time, until its program is another", () =>
+            step("the way into the city: a build that starts itself anew on it gets keys the next time, until its program is another", () =>
             {
-                Must(OwnWayIn.EndedOnIt(true, 6) && !OwnWayIn.EndedOnIt(true, 1) && !OwnWayIn.EndedOnIt(true, OwnWayIn.Account) && !OwnWayIn.EndedOnIt(false, 13), "when it counts");
+                bool counts(bool open, int stage, bool anew = true) => OwnWayIn.EndedOnIt(open, stage, () => anew); Must(counts(true, 6) && !counts(true, 1) && !counts(true, OwnWayIn.Account) && !counts(false, 13), "when it counts"); Must(!counts(true, 6, false), "a game that was closed there, or crashed, is no build that starts itself anew");
                 var exe = Path.Combine(Lab.Data, "selftest-way.exe"); var list = Lab.R("start-screens-by-key.txt"); var was = U.Read(list);
                 try
                 {
@@ -174,10 +200,12 @@ namespace Ltl
                 string of(TestEnv t, params string[] but) => string.Join(" ", t.Env.Where(kv => !but.Contains(kv.Key) && !kv.Key.EndsWith("_KEYS")).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
                 void Is(string what, string got, string want) => Must(got == want, $"{what}: {got}\nnot {want}");
                 var none = new KeyValuePair<string, string>[0];
+                // (a build with LARP_ settings was seen on this PC: then they are a build's, not a word nobody knows)
+                var seen = Lab.R("selftest-larp-" + Guid.NewGuid().ToString("N")); try { Must(Engine.Probe(LauncherChecks.Program(seen, "larp", "LARP_GAME_DIR", "LARP_GAME_DIR"))?.Env == "LARP_", "a LARP_ build was not known"); } finally { Directory.Delete(seen, true); }
                 // VIctory: the benchmark's save and skipped intro stay over its launcher's, and a cap for the background goes
                 var v = new TestEnv(Engine.Victory, new[] { "VICTORY_DATA_DIR=mine", "VICTORY_FOO=1", "VICTORY_BAR=1", "VICTORY_UNFOCUSED_FPS=30", "PATH=x" }, new[] { "VICTORY_FOO=2", "ROUTE=a.txt", "LARP_X=1" });
                 Must(v.Own == null && v.Prefix == "VICTORY_", "VIctory's prefix"); v.Bench("save", "cache", 4, false); v.ForBuild("save", new string[0], none, null); v.Guards(true, true);
-                Is("VIctory", of(v), "LARP_GAMERTAG=Benchmark LOCALAPPDATA=cache LTL_HOOK=1 SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0001 VICTORY_AUTO_A=150 VICTORY_BAR=1 VICTORY_DATA_DIR=save VICTORY_FOO=2 VICTORY_SKIP_BINK=1" + (v.AsIs.Contains("LARP_X") ? " LARP_X=1" : ""));
+                Is("VIctory", of(v), "LARP_GAMERTAG=Benchmark LOCALAPPDATA=cache LTL_HOOK=1 SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0001 VICTORY_AUTO_A=150 VICTORY_BAR=1 VICTORY_DATA_DIR=save VICTORY_FOO=2 VICTORY_SKIP_BINK=1");
                 Must(v.Env["VICTORY_KEYS"].StartsWith("4:Enter,6:Enter,") && v.Env["VICTORY_KEYS"].EndsWith(",150:Enter"), "the presses: " + v.Env["VICTORY_KEYS"]);
                 // a fork: each VICTORY_ setting under its own name too; the no-cap lines stay over the test's own cap; its own home
                 var fork = new Engine { Name = "madeup", Shown = "madeup", Env = "LARP_", VictoryKin = true };

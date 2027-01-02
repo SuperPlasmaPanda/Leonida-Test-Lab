@@ -79,6 +79,8 @@ namespace Ltl
                 return new D { ["games"] = res };
             });
             Add("gpu_cards","Every graphics card of this PC as the Test Lab sees it: maker, name, driver, memory, the ids Windows names it by (LUID, PCI bus), and a reading now (power and what kind, temperature, clocks, how busy, memory, fan). Runs read the card the game draws on.", null, null, a => new D { ["cards"] = Os.Cards.Describe() });
+            Add("fps_limit", "Whether the fps of a recording were held at a limit (a cap or V-Sync), judged by its frames alone: held_at is the rate, or null. Give a frametimes.csv, a run's folder or a Play session's; the recording may come from any version. sure is true only where the card's work was recorded too (pc-activity.csv beside it) and shows room for more. Reads files only.", new[] { "path:string:The file or folder", "seconds:integer:How many held seconds it takes (10)" }, new[] { "path" },
+                a => Noticed.InRecording(S(a, "path"), (int)(Json.N(a, "seconds") ?? 10)));
             Add("get_pc_info", "This PC's hardware and settings as the reports record them, and the Test Lab's folders; the window's This PC.", null, null, a => new D { ["hardware"] = Os.Pc.Hardware(), ["folders"] = Folders() });
         }
     }

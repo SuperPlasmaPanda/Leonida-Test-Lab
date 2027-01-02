@@ -1,0 +1,125 @@
+{
+ "name": "Fidelity Hustler",
+ "version": "10",
+ "page": "https://git.gtahub.st/808squigg/Fidelity",
+ "source": "https://git.gtahub.st/808squigg/Fidelity",
+ "prefix": "LARP_",
+ "code": ["crates", "launcher/src"],
+ "download": {
+  "folder": "Fidelity-Hustler-10",
+  "program": "bin/hustler",
+  "library": "hustler_game.dll",
+  "parts": ["render.pack", "D3D12/D3D12Core.dll"],
+  "others": {
+   "START.cmd": ["@echo off"]
+  }
+ },
+ "facts": {
+  "start": {
+   "says": "`bin\\hustler.exe -skipToIIS`, everything else by variables. START.cmd first takes away every LARP_ variable, then gives its own.",
+   "is": {
+    "kind": "own"
+   },
+   "from": "source",
+   "proof": [
+    ["START.cmd", "\"%HERE%bin\\hustler.exe\" -skipToIIS"]
+   ]
+  },
+  "refuses": {
+   "says": "Nothing known.",
+   "is": [],
+   "from": "guess"
+  },
+  "cap": {
+   "says": "LARP_FRAME_RATE, a number from 1 to 1000; words are refused and the file counts. No limit: 1000. It wins over settings.ini. Nobody chose one: 120.",
+   "is": {
+    "default": 120,
+    "variable": "LARP_FRAME_RATE",
+    "numbers": [1, 1000],
+    "ignored": "settings: %s=%s is nothing frame_rate can be; the file counts",
+    "file": {
+     "at": "{data}/7952987A/settings.ini",
+     "key": "frame_rate"
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["crates/hustler-pc/src/settings/mod.rs", "Target::Field { .. } => text.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(f64::from),"],
+    ["crates/hustler-pc/src/settings/mod.rs", "is nothing {} can be; the file counts"],
+    ["crates/hustler-pc/src/settings/mod.rs", "const USUAL_RATE"]
+   ]
+  },
+  "vsync": {
+   "says": "LARP_VSYNC=1, off by default.",
+   "from": "source",
+   "proof": [
+    ["crates/hustler-pc/src/render/screen.rs", "*WANTS.get_or_init(|| on(\"LARP_VSYNC\"))"]
+   ]
+  },
+  "shaders": {
+   "says": "pipelines/pc in LARP_CACHE_DIR; finished-<number>.bin says what is done. LARP_PC_RENDER_COMPILE only makes them.",
+   "is": {
+    "variable": "LARP_CACHE_DIR",
+    "else": "{local}/larp/cache",
+    "in": "{cache}/pipelines/pc",
+    "file": "finished-1.bin",
+    "count": 100000
+   },
+   "from": "source",
+   "proof": [
+    ["crates/hustler-pc/src/render/prepare.rs", "const COMPILES: &str = \"LARP_PC_RENDER_COMPILE\";"],
+    ["START.cmd", "about 100,000 graphics programs"]
+   ]
+  },
+  "saves": {
+   "says": "7952987A in LARP_DATA_DIR. START.cmd uses %LOCALAPPDATA%\\Hustler\\data.",
+   "is": {
+    "variable": "LARP_DATA_DIR",
+    "else": "{local}/larp/data"
+   },
+   "from": "source",
+   "proof": [
+    ["crates/larp-core/src/config.rs", "env_path(\"LARP_DATA_DIR\").map_or_else(|| default_dir(\"data\"), Ok)?"]
+   ]
+  },
+  "data_home": {
+   "says": "%LOCALAPPDATA%/larp when no variable names a folder; START.cmd names %LOCALAPPDATA%\\Hustler.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["START.cmd", "set \"LARP_CACHE_DIR=%LOCALAPPDATA%\\Hustler\\cache\""]
+   ]
+  },
+  "launcher": {
+   "says": "START.cmd, or its launcher. Both give LARP_DSTORAGE_CACHE_GB=15 or a value of their own.",
+   "from": "source",
+   "proof": [
+    ["START.cmd", "set \"LARP_DSTORAGE_CACHE_GB=15\""]
+   ],
+   "ideas": "List of all starts: when, how long, how each ended, with its log; copies the saves before each Play."
+  },
+  "questions": {
+   "says": "None known.",
+   "is": {},
+   "from": "guess"
+  },
+  "changed": {
+   "says": "10: texture detail shaders are made before play, and cached pixel shaders are kept (its release note).",
+   "from": "guess"
+  }
+ },
+ "variables": "LARP_A LARP_ADS_SENS LARP_AIM_VIGNETTE LARP_ALONE LARP_AMD_GLASS_PREPASS LARP_ANISO LARP_ANISO_ALL LARP_ASYNC_COMPUTE LARP_AUDIO_MIXER_DEMOTE LARP_AUDIO_MMCSS LARP_AUDIO_PACER_HIRES LARP_AUDIO_PRIO LARP_AUDIO_RING_8 LARP_BCPACK_OLD_BC7 LARP_CACHE_DIR LARP_CLZERO_STATS LARP_CONSOLE LARP_CONSTANT_BUFFERS LARP_CONTROLS LARP_CONTROLS_INI LARP_CROWD_DENSITY LARP_CUBE_ARRAYS LARP_D3D12_DEBUG LARP_D3D12_DRED LARP_DARK_EDGES LARP_DARK_TITLE LARP_DATA_DIR LARP_DEFLATE_SRC LARP_DEPTH_OF_FIELD LARP_DISPLAY_MODE LARP_DLSS_PATH LARP_DLSS_PRESET LARP_DRAW_SCALE LARP_DSTORAGE_CACHE_GB LARP_DSTORAGE_WORKERS LARP_DS_BT_BUFFER LARP_DS_BT_MIN_RATE LARP_DS_HAPTICS LARP_DS_LIGHTBAR LARP_DS_SPEAKER LARP_DS_TOUCHPAD LARP_DS_TRIGGERS LARP_DS_TRIGGER_STRENGTH LARP_DUALSENSE LARP_DXIL LARP_ELSE LARP_EXPERIMENTAL_VIRTUAL_HUD LARP_EXPOSURE LARP_FAST_MULTIPLY LARP_FIDELITY_DIR LARP_FIRST_PERSON LARP_FLIGHT_MOUSE LARP_FP16_FULL LARP_FRAME_GENERATION LARP_FRAME_GENERATOR LARP_FRAME_RATE LARP_FSR_PATH LARP_GAME_DIR LARP_GAME_LANGUAGE LARP_GRAPHICS_WORDS LARP_HAIR_TILE_SHADOWS LARP_HAPTICS_GAIN_DB LARP_HAPTICS_LOG LARP_HDR LARP_HDR_MAX_NITS LARP_HDR_PAPER_WHITE LARP_HEAT_HAZE LARP_HOST_FLOAT LARP_HUD_PLACEMENT LARP_HUD_SCALE LARP_IME_DETACH LARP_INPUT_SCRIPT LARP_KEYBOARD_DRIVING LARP_LANGUAGE LARP_LEAVE_OUT LARP_LMB_MELEE LARP_LOG LARP_LOG_FILE LARP_LOOP_REPORT LARP_MAP_DRAG_INVERT LARP_MAP_DRAG_SENS LARP_MAP_MOUSE LARP_MAP_WHEEL_INVERT LARP_MESH_EDGE_FLAGS LARP_MFG_UNLOCKER LARP_MNK LARP_MNK_BINDINGS LARP_MODS_DIR LARP_MOUSE_CAMERA LARP_MOUSE_INVERT_Y LARP_MOUSE_RAW_THREAD LARP_MOUSE_SENS LARP_NAME LARP_NATIVE_OUTPUT LARP_NATIVE_SIZE LARP_NIGHT_LIGHTS LARP_NOTHING LARP_NO_ADVISOR LARP_NO_LETTERBOX LARP_NO_MODS LARP_NO_TEARING LARP_OF_THE_TEST LARP_OPUS_SRC LARP_OTHER LARP_OWNED LARP_PAD_SECONDS LARP_PANEL_COLOR LARP_PANEL_CORNER LARP_PANEL_OPACITY LARP_PANEL_SCALE LARP_PANEL_SMALL_DETAIL LARP_PARACHUTE_GUARD LARP_PATCH_CLZERO LARP_PC_CENSUS LARP_PC_FILES LARP_PC_HEAP_CHECK LARP_PC_JOB_LOOK LARP_PC_JOB_ORDER LARP_PC_RENDER_CACHED_CHECK LARP_PC_RENDER_COMPILE LARP_PC_RENDER_COMPILE_RR LARP_PC_RENDER_EVERY LARP_PC_RENDER_FIDELITY LARP_PC_RENDER_KEEP LARP_PC_RENDER_LABELS LARP_PC_RENDER_LATE_FILES LARP_PC_RENDER_LATE_FRAMES LARP_PC_RENDER_LEARN LARP_PC_RENDER_LOOK LARP_PC_RENDER_LOOKS LARP_PC_RENDER_PACK LARP_PC_RENDER_PIPELINES LARP_PC_RENDER_PREPARE LARP_PC_RENDER_RAYS LARP_PC_RENDER_SPACE LARP_PC_RENDER_SWAP LARP_PC_RENDER_TIMES LARP_PC_RENDER_TIMES_NAMED LARP_PC_RENDER_TRY LARP_PC_RENDER_TRY_FROM LARP_PC_RENDER_TRY_LIBRARY LARP_PC_RENDER_TRY_MOST LARP_PC_RENDER_TRY_PART LARP_PC_RENDER_TRY_WAITS LARP_PC_RENDER_WAIT LARP_PC_RENDER_WATCH LARP_PC_SCALE LARP_PC_SETTLE LARP_PC_SOUND_RECORD LARP_PERF_OVERLAY LARP_PRIORITY LARP_PROBE_WORDS LARP_PROMPTS LARP_QUAD_BRANCHES LARP_RAIN_FIX LARP_REFLEX LARP_RESOLUTION LARP_RR LARP_RR_GUIDE_JITTER LARP_RR_HIT LARP_RR_PREV_DEPTH LARP_RR_RAW_REFLECTIONS LARP_RR_RESPONSIVITY LARP_RR_SKIN LARP_RR_SPECULAR LARP_RR_TOKSVIG LARP_RT_PREFER_STATIC_TRACE LARP_RT_ROOM LARP_SCENE LARP_SCENE_END LARP_SCENE_SHOTS LARP_SET LARP_SHADER_LOOP_LIMIT LARP_SHADER_OPT LARP_SHARPENER LARP_SHARPENING LARP_SKIP_BINK LARP_SKIP_INTRO LARP_SPEED LARP_STACKS LARP_STALL_S LARP_STEADY_CONSTANTS LARP_STICK_DRAG_RANGE LARP_STREAMLINE_DIR LARP_STREAM_BUDGET_MB LARP_STRETCH LARP_SUBRENDER_WORKERS LARP_SUN_TILES LARP_TEST LARP_TEXTURE_BIAS LARP_TEXTURE_DETAIL LARP_TEXTURE_DETAIL_FIX LARP_TITLE_DENOISERS LARP_TITLE_WATCHDOG LARP_TRACE_FOV LARP_TRACY_FINE LARP_TRACY_WAIT LARP_TRAFFIC_DENSITY LARP_TRAINER LARP_ULTRAWIDE LARP_UPSCALER LARP_UPSCALER_SCALE LARP_USER_BUFFER LARP_VEHICLE_AUTO_CENTER LARP_VIEW_LIMIT LARP_VIGNETTE LARP_VSYNC LARP_W32_BARRIER_OPT LARP_WALK_KEY LARP_WALK_SCALE LARP_WARP LARP_WATER_DISTURBER_ORDER LARP_WAVE_SYNC LARP_WEATHER_FIX LARP_WHEEL_SCROLL_INVERT LARP_WIDE_CAMERA LARP_WIDE_MAP LARP_WINDOW_FENCE LARP_X LARP_XESS_INTERFACE LARP_XESS_PATH LARP_XSTORE_LOCAL_DURABLE_IDS",
+ "words": {
+  "unlimited": false,
+  "can be; the file counts": true,
+  "render.pack": true,
+  "created.bin": true,
+  "uw-options.ini": false,
+  "is no longer read": false,
+  "Arguments for the title, after `--`": false,
+  "WebView2": false,
+  "tauri": false,
+  "egui": true,
+  "native-later": false
+ }
+}

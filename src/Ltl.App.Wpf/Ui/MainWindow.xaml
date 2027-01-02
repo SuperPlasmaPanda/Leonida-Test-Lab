@@ -328,7 +328,7 @@
                 <MenuItem x:Name="BtnCopy" Header="Copy the report" ToolTip="Report.md: this PC, how runs are measured, every build and run, problems. Paste it into a chat or an AI"/>
                 <MenuItem x:Name="MenuReport" Header="Open the report" ToolTip="Report.md in your text editor"/>
                 <Separator/>
-                <MenuItem x:Name="BtnClean" Header="Free up space…" ToolTip="Delete what the Test Lab can make again (caches, compiler leftovers, extra pictures)"/>
+                <MenuItem x:Name="BtnClean" Header="Clean up space…" ToolTip="What each build takes on the disk, with its shaders, videos and kept download. You pick what goes"/>
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
@@ -534,6 +534,8 @@
                       <TextBlock Text="{Binding AddSub}" FontSize="12" Foreground="#8E86A0" HorizontalAlignment="Center" Margin="0,4,0,0"/></StackPanel></Grid>
                   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="r" Property="Stroke" Value="#FFA45C"/><Setter TargetName="r" Property="Fill" Value="#1C1824"/></Trigger></ControlTemplate.Triggers>
                 </ControlTemplate></Button.Template></Button>
+              <!-- where the card rests: it stays under the pointer while the card itself lifts away (Polish.cs) -->
+              <Border x:Name="CardPlace" Visibility="{Binding CardVis}" Margin="4" Background="Transparent"/>
               <Border Visibility="{Binding CardVis}" Margin="4" CornerRadius="12" BorderThickness="2" Cursor="Hand" Tag="{Binding Build}" ToolTip="{Binding Tip}" Opacity="{Binding Dim}">
                 <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="#221D2B"/><Setter Property="Background" Value="#1C1824"/>
                   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#231E2D"/><Setter Property="BorderBrush" Value="#3A3346"/></Trigger>

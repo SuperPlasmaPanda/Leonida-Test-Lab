@@ -1,0 +1,27 @@
+{
+ "builds": [
+  {"name": "EngineHook 3.2 (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\enginehook\\EngineHook-3.2", "prefix": "ENGINEHOOK_", "stand_in": true, "own_cap": 60},
+  {"name": "Vodka Continued 1.1.4 with its launcher (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\vodka-continued\\vodka-continued-win64", "prefix": "LARP_", "stand_in": true, "launcher_settings": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\vodka-continued\\launcher\\data\\7952987A\\settings.ini"},
+  {"name": "Coroq 1.6.1 (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\coroq\\Coroq-1.6.1-windows-x64", "prefix": "COROQ_", "stand_in": true},
+  {"name": "LarpSandwich 0.2.3 (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\larpsandwich\\LarpSandwich-0.2.3", "prefix": "LARP_", "stand_in": true},
+  {"name": "Tequila 1.0.0 (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\tequila\\tequila-win64", "prefix": "LARP_", "stand_in": true},
+  {"name": "Darner 2026.12.28.01 (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\darner\\Darner-2026.12.28.01", "prefix": "DARNER_", "stand_in": true},
+  {"name": "Suspect Native 3.2.0 (stand-in)", "folder": "E:\\Games\\GTA 6\\check-builds\\stand-ins\\suspect-native\\Suspect-Native-3.2.0", "prefix": "SUSPECT_NATIVE_", "stand_in": true},
+  {"name": "Tequila 0.8.1", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\tequila-0.8.1", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\tequila-0.8.1", "prefix": "LARP_"},
+  {"name": "Nerr 7.3", "folder": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Builds\\nerr-7.3", "shaders": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Cache\\nerr-7.3", "prefix": "LARP_"},
+  {"name": "Darner 2026.12.27.01", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\darner-2026.12.27.01", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\darner-2026.12.27.01", "prefix": "DARNER_"},
+  {"name": "Fidelity Hustler 10", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\fidelity-hustler-10", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\fidelity-hustler-10", "prefix": "LARP_"},
+  {"name": "Beer 0.15.6", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\beer-0.15.6", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\beer-0.15.6", "prefix": "BEER_"},
+  {"name": "LarpSandwich 0.2.0", "folder": "E:\\Games\\GTA 6\\twenty-builds\\Lab\\Data\\Builds\\larpsandwich-0.2.0", "shaders": "E:\\Games\\GTA 6\\twenty-builds\\Lab\\Data\\Cache\\larpsandwich-0.2.0", "prefix": "LARP_"},
+  {"name": "Suspect 3.0.0", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\suspect-3.0.0", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\suspect-3.0.0", "prefix": "SUSPECT_"},
+  {"name": "LMB 0.8.1", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\lmb-0.8.1", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\lmb-0.8.1", "prefix": "LARP_"},
+  {"name": "Vodka 0.9.2", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\vodka-0.9.2", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\vodka-0.9.2", "prefix": "LARP_"},
+  {"name": "Hustler Skodar 2.1", "folder": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Builds\\hustler-skodar-2.1", "shaders": "E:\\Games\\GTA 6\\Leonida Test Lab\\Data\\Cache\\hustler-skodar-2.1", "prefix": "LARP_"},
+  {"name": "Coroq 1.6.1", "folder": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Builds\\coroq-1.6.1", "shaders": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Cache\\coroq-1.6.1\\coroq", "shaders_to": "coroq-1.6.1\\Coroq\\cache", "prefix": "COROQ_"},
+  {"name": "Vodka Continued 1.1.4", "folder": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Builds\\vodka-continued-1.1.4", "shaders": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Cache\\vodka-continued-1.1.4", "prefix": "LARP_"},
+  {"name": "Warp 0.1.5", "folder": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Builds\\warp-0.1.5", "shaders": "E:\\Games\\GTA 6\\twenty-builds\\Lab-4.0.1\\Data\\Cache\\warp-0.1.5", "prefix": "LARP_"},
+  {"name": "Visix 1.0.4", "folder": "E:\\Games\\GTA 6\\twenty-builds\\Lab\\Data\\Builds\\visix-1.0.4", "shaders": "E:\\Games\\GTA 6\\twenty-builds\\Lab\\Data\\Cache\\visix-1.0.4", "prefix": "LARP_", "ceiling": 60}
+ ],
+ "same": "Nerr 7.3",
+ "not_checked": ["EngineHook itself: never runs on this PC, only a stand-in did. A tester has to try it"]
+}

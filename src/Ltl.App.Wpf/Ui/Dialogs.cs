@@ -109,8 +109,8 @@ namespace Ltl
             var k = E<ComboBox>("BuildBox").SelectedItem as KnownBuild;
             if (k == null && StillReading("Benchmark")) return;
             if (k == null) { Msg("Add a build first with Add build.", "Benchmark"); return; }
-            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv", "TestTime", "MoreOptions", "Options", "OptionsScroll", "CommunityRun", "CommunityNote" });
-            d.Get<ScrollViewer>("OptionsScroll").MaxHeight = Math.Max(160, SystemParameters.WorkArea.Height - 430);   // (a small screen: the buttons below stay in reach)
+            var d = OpenDialog("Benchmark a build", "Benchmark.xaml", new[] { "Build", "Name", "ModeX", "ModeS", "Runs", "Warm", "Settings", "How", "Cancel", "Ok", "Err", "Preset", "SavePreset", "RecordWpr", "ExportWprCsv", "TestTime", "MoreOptions", "Options", "OptionsScroll", "CommunityRun", "CommunityNote", "FilmIt" });
+            d.Get<ScrollViewer>("OptionsScroll").MaxHeight = Math.Max(160, SystemParameters.WorkArea.Height - 465);   // (a small screen: the buttons below stay in reach)
             // The build, the test and the number of runs; the rest unfolds, and stays so for the next time.
             // (no scroll bar while there is nothing to scroll: on Linux it came and went without end)
             void Unfold(bool on) { d.Get<FrameworkElement>("Options").Visibility = on ? Visibility.Visible : Visibility.Collapsed; d.Get<ScrollViewer>("OptionsScroll").VerticalScrollBarVisibility = on ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled; d.Get<Button>("MoreOptions").Content = on ? "Fewer options" : "More options"; }
@@ -133,6 +133,8 @@ namespace Ltl
             setBuild(); pickBox.SelectionChanged += (s, e) => { setBuild(); if (!ReferenceEquals(E<ComboBox>("BuildBox").SelectedItem, k)) E<ComboBox>("BuildBox").SelectedItem = k; };
             bool s0 = E<RadioButton>("PlayS").IsChecked == true; d.Get<RadioButton>("ModeS").IsChecked = s0; d.Get<RadioButton>("ModeX").IsChecked = !s0;
             SegSet(d.Get<Panel>("Runs"), Lab.GetInt("DefaultRuns", 1, 1, 5) - 1); d.Get<CheckBox>("Warm").IsChecked = Lab.Get("WarmUp", "1") != "0";
+
+            var film = d.Get<CheckBox>("FilmIt"); film.Visibility = Os.Name == "Windows" ? Visibility.Visible : Visibility.Collapsed; film.IsChecked = Os.Name == "Windows" && Lab.Get("FilmBenchmarks", "0") == "1";
 
             var presetBox = d.Get<ComboBox>("Preset");
             presetBox.Style = (Style)win.FindResource("Drop");
@@ -282,7 +284,7 @@ namespace Ltl
             // What is asked for now, as "Queue it" reads the window; Problem: why it cannot be queued.
             BenchmarkAsk Asked()
             {
-                var a = new BenchmarkAsk { Name = Data.Clean(name.Text), Build = k.Name, Tree = tree, Mode = Mode(), Runs = SegIndex(d.Get<Panel>("Runs")) + 1, Warm = d.Get<CheckBox>("Warm").IsChecked == true };
+                var a = new BenchmarkAsk { Name = Data.Clean(name.Text), Build = k.Name, Tree = tree, Mode = Mode(), Runs = SegIndex(d.Get<Panel>("Runs")) + 1, Warm = d.Get<CheckBox>("Warm").IsChecked == true, Film = film.IsChecked == true };
                 try { var typed = BenchmarkPreset.Parse(editor.Text); a.OwnLength = U.Key(typed, "TIMED") != null; a.Settings = BenchmarkPreset.WithDefaults(typed, false); }
                 catch (InvalidDataException ex) { a.Problem = ex.Message; return a; }
                 if (chosen != null && chosen.Mode == a.Mode && a.Settings.SequenceEqual(chosen.Settings)) a.Settings.Add("BENCHMARK_PRESET=" + chosen.Name);
@@ -304,11 +306,12 @@ namespace Ltl
                 if (n == "") { err.Text = "Give it a name."; return; }
                 if (Data.NameUsed(n)) { err.Text = $"The name {n} was used before: pick another (runs are kept by name)."; return; }
                 var ask = Asked(); if (ask.Problem != null) { err.Text = ask.Problem; return; }
-                var preflight = Runner.CheckBenchmark(BenchmarkFiles(ask).Last());
+                if (ask.Film && Film.NoRoom() is string full) { err.Text = "The run can't be filmed: " + full; return; }
+                var preflight = Runner.CheckBenchmark(BenchmarkFiles(ask).Last(f => !f.Contains("VIDEO=1")));
                 if (!preflight.Ready) { err.Text = preflight.Message; return; }
                 if ((preflight.Warnings.Count > 0 || preflight.Board != null) && !Box(preflight.Message, "Benchmark preflight", "Queue test", owner: d.W)) return;
                 var flown = (U.Key(ask.Settings, "ROUTE") ?? "").Trim();
-                BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(ask); if (chosenByHand) Lab.Set("CommunityTest", U.Key(ask.Settings, "COMMUNITY") == "1" ? "1" : "0"); d.W.Close(); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); });
+                AskShaders(k, () => BusyThen(() => { if (!d.W.IsVisible) return; QueueBenchmark(ask); Lab.Set("FilmBenchmarks", ask.Film ? "1" : "0"); if (chosenByHand) Lab.Set("CommunityTest", U.Key(ask.Settings, "COMMUNITY") == "1" ? "1" : "0"); d.W.Close(); ShowBoardFor(flown); SafeRefresh(); EnsureRunner(false); }), d.W);
             };
             if (check != null) { try { check(d, Asked); } finally { d.W.Close(); } return; }
             if (tutorial)
@@ -320,14 +323,14 @@ namespace Ltl
             d.W.ShowDialog();
         }
 
-        sealed class BenchmarkAsk { public string Name, Build, Tree, Mode, Problem; public int Runs; public bool Warm, OwnLength; public List<string> Settings; }
+        sealed class BenchmarkAsk { public string Name, Build, Tree, Mode, Problem; public int Runs; public bool Warm, OwnLength, Film; public List<string> Settings; }
         // The queue files of a benchmark: the warm-up when it is asked for, then each run.
         static List<List<string>> BenchmarkFiles(BenchmarkAsk a)
         {
             // (a warm-up keeps its own length, SpinLength, unless one was typed or stands in the preset)
             IEnumerable<string> Settings(string r) => r != "warm" || a.OwnLength ? a.Settings : a.Settings.Select(l => QueueCheck.Key(l) == "TIMED" ? "TIMED=" + SpinLength.OfWarmUp : l);
-            var runs = new List<string>(); if (a.Warm) runs.Add("warm"); for (int r = 1; r <= a.Runs; r++) runs.Add("r" + r);
-            return runs.Select(r => new List<string> { $"{a.Name}-{r}", $"WHY=Benchmark of {a.Build} ({(r == "warm" ? "warm-up" : $"run {r.Substring(1)} of {a.Runs}")})", "REPO=" + a.Tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + a.Mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) }.Concat(Settings(r)).Append(LockedTest.FromWindow).ToList()).ToList();
+            var runs = new List<string>(); if (a.Warm) runs.Add("warm"); for (int r = 1; r <= a.Runs; r++) runs.Add("r" + r); if (a.Film) runs.Add("video");
+            return runs.Select(r => new List<string> { $"{a.Name}-{r}", $"WHY=Benchmark of {a.Build} ({(r == "warm" ? "warm-up" : r == "video" ? "only for its video" : $"run {r.Substring(1)} of {a.Runs}")})", "REPO=" + a.Tree, "AUTO=1", "LAUNCHER=1", "ARGS=--console " + a.Mode, "MAXSECONDS=" + (r == "warm" ? 420 : 300) }.Concat(r == "video" ? Settings(r).Where(l => QueueCheck.Key(l) != "COMMUNITY").Append("VIDEO=1") : Settings(r)).Append(LockedTest.FromWindow).ToList()).ToList();
         }
         static void QueueBenchmark(BenchmarkAsk a)
         {

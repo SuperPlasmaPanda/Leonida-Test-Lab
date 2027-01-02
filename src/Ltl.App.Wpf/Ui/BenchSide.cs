@@ -185,6 +185,7 @@ namespace Ltl
                 var fair = Flat("Fair A/B test", "\uE8AB", () => AbTest(), "Run A and B again in turns (A, B, B, A), so heat and background work hit both the same"); fair.IsEnabled = CanAgain(a) && CanAgain(b); btns.Children.Add(fair);
                 btns.Children.Add(Flat("Pictures", "\uE8B9", PictureSlider, "The same moment of each part in both builds, with a line to drag"));
                 if (VideoPair() != null) btns.Children.Add(Flat("Videos", "\uE768", ShowVideoPair, "The two benchmark videos over each other, in step, with a line to drag"));
+                if (VideoPair() != null && Os.Name == "Windows") btns.Children.Add(Flat("Make a video", "\uE7F4", ShareVideo, "One finished video of both builds side by side, with their fps and a graph, to post"));
                 btns.Children.Add(Flat("Share", "\uE72D", ShareCard, "A picture of A against B to share"));
                 btns.Children.Add(Flat("Export", "\uEDE1", ExportCompare, "Compare.md and compare.png: every number"));
                 btns.Children.Add(Flat("Copy", "\uE8C8", CopyText, "The comparison as text"));
@@ -232,8 +233,8 @@ namespace Ltl
                     }
                     if (bi >= 0) pts.Add(new Point(x0 + pw * bt / Math.Max(secs, 0.1), ph - ph * Math.Min(bmax, yMax) / yMax));
                     bool faint = d.x.Item3.StartsWith("#1 "); cv.Children.Add(new Polyline { Points = pts, Stroke = Brush(d.x.Item2), StrokeThickness = faint ? 1 : 1.4, Opacity = faint ? 0.5 : 0.9, StrokeLineJoin = PenLineJoin.Round });
-                    if (!faint) { var deep = DeepView.DeepOf(d.x.Item1); var byIdx = deep?.Spikes.ToDictionary(s => s.Index) ?? new Dictionary<int, Spike>();
-                        foreach (var dp in dots.Take(300)) { var p = dp.Item1; var e = new Ellipse { Width = 7, Height = 7, Fill = Brush(d.x.Item2), Stroke = Brush(BgC), StrokeThickness = 1, Cursor = Cursors.Help, ToolTip = byIdx.TryGetValue(dp.Item2, out var sk) ? sk.Text : $"Spike {ms[dp.Item2]:0} ms" }; ToolTipService.SetInitialShowDelay(e, 80); Canvas.SetLeft(e, p.X - 3.5); Canvas.SetTop(e, p.Y - 3.5); cv.Children.Add(e); } }
+                    if (!faint) { var deep = DeepView.DeepOf(d.x.Item1); var byIdx = deep?.Spikes.ToDictionary(s => s.Index) ?? new Dictionary<int, Spike>(); var see = SeeStutter(d.x.Item1);
+                        foreach (var dp in dots.Take(300)) { var p = dp.Item1; var e = new Ellipse { Width = 7, Height = 7, Fill = Brush(d.x.Item2), Stroke = Brush(BgC), StrokeThickness = 1, Cursor = Cursors.Help, ToolTip = byIdx.TryGetValue(dp.Item2, out var sk) ? sk.Text : $"Spike {ms[dp.Item2]:0} ms" }; ToolTipService.SetInitialShowDelay(e, 80); var spot = DotToFilm(e, see, (p.X - x0) / pw * Math.Max(secs, 0.1), ms[dp.Item2]); Canvas.SetLeft(spot, p.X - spot.Width / 2); Canvas.SetTop(spot, p.Y - spot.Height / 2); cv.Children.Add(spot); } }
                 }
             };
             cv.SizeChanged += (s, e) => draw(); cv.Loaded += (s, e) => draw();

@@ -8,6 +8,9 @@ on:
     branches: [main, next, 'check/**']
   pull_request:
   workflow_dispatch:
+  workflow_call:   # (together.yml: the joined parts of the next version)
+    inputs:
+      commit: { type: string, required: false }
 
 permissions:
   contents: read
@@ -15,7 +18,7 @@ permissions:
 
 # (a newer push of the same branch stops the older run: a private copy's free minutes are limited, Windows' the most)
 concurrency:
-  group: build-${{ github.event_name }}-${{ github.ref }}
+  group: build-${{ github.event_name }}-${{ github.ref }}-${{ inputs.commit }}
   cancel-in-progress: ${{ github.event.repository.private }}
 
 jobs:
@@ -26,6 +29,7 @@ jobs:
       windows: ${{ steps.changed.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
       # (what fails most often, and needs no build, first)
       - name: Check that the parts kept built in app/linux are built from today's source
         run: |
@@ -33,10 +37,16 @@ jobs:
           . timer/linux/parts.sh; for f in $parts ffmpeg ffprobe; do fits_older_systems "app/linux/$f"; done
       - name: Check that the kept Windows frame timer is built from today's source
         run: |
-          git hash-object timer/cardtimer.cpp timer/crumbs.h timer/hook.h timer/vtable.h timer/details.rc app/ltl-cardtimer.dll | diff --strip-trailing-cr timer/built-from.txt - ||
+          git hash-object timer/cardtimer.cpp timer/crumbs.h timer/hook.h timer/picture.h timer/vtable.h timer/details.rc app/ltl-cardtimer.dll | diff --strip-trailing-cr timer/built-from.txt - ||
             { echo "BEHIND: app/ltl-cardtimer.dll was built from another version of its source. timer/build.cmd builds it again"; exit 1; }
       - name: Check that every feature has its row in docs/linux-parity.md
         run: python3 tests/parity.py
+      - name: Check that every reported bug has its test
+        run: python3 tests/reported-bugs.py test && python3 tests/reported-bugs.py list
+      - name: Test the release command, the watch after it and the joining of parts (nothing real is reached)
+        run: python3 tests/release.py && python3 tests/together.py && python3 tests/release-watch.py && python3 tools/check-builds/check.py --selftest
+      - name: Test PengVIn's start script
+        run: python3 tests/pengvin-run.py
       # (since the last commit of this branch that passed everything, not since the last push: a run that failed or was stopped has proven
       # nothing. No such commit, a pull request or a run by hand: everything is checked.)
       - name: See what has changed
@@ -49,7 +59,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             good=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" -f branch="$BRANCH" -f event=push -f status=success -f per_page=1 -q '.workflow_runs[0].head_sha // empty' || true)
             if [ -n "$good" ] && git fetch -q --depth=1 origin "$good" && files=$(git diff --name-only "$good" HEAD); then
-              echo "$files" | grep -qvE '^(docs/|site/|site-old/|screens/|tools/report-relay/|tools/pengvin/|hook/|timer/|app/linux/|build-linux\.sh$|tests/[^/]*\.(py|mjs|cpp|sh)$|tests/cross-card/|[A-Z-]+\.md$)' || windows=false
+              echo "$files" | grep -qvE '^(docs/|site/|site-old/|screens/|tools/report-relay/|tools/pengvin/|tools/release/|tools/together/|tools/check-builds/|hook/|timer/|app/linux/|build-linux\.sh$|tests/[^/]*\.(py|mjs|cpp|c|sh)$|tests/cross-card/|[A-Z-]+\.md$)' || windows=false
               echo "$files" | grep -qE '^(site/|tools/report-relay/|tests/website\.mjs$|src/Ltl\.Core/|\.github/)' || website=false
             fi
           fi
@@ -57,15 +67,38 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      # (what NuGet and cargo download, kept until a version changes. Never what was compiled from it: every program and add-on is built from
+      # today's source, and timer/linux/built-from.txt is asked as before. Kept by `main` and `next` alone, and other branches read `main`'s: a copy for
+      # each branch would fill the 10 GB a repository has.)
+      - name: See which .NET this is
+        id: net
+        shell: bash
+        run: echo "version=$(dotnet --version)" >> "$GITHUB_OUTPUT"
+      - name: Get the downloads kept from an earlier run
+        id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: downloads-${{ runner.os }}-net${{ steps.net.outputs.version }}-${{ hashFiles('src/*/*.csproj', 'tools/*/Cargo.lock') }}
       - name: Build the Linux commands (0 warnings)
         run: dotnet publish src/Ltl.Cli -c Release
       # (the camera flight is flown by its Lua twin and by bench.rs and compared; the runner has rustc. LTL_FLIGHT_CHECK: a check that is left out fails)
       - name: Get Lua for the camera flight's check
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
-      - name: Run the shared checks
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 xvfb
+      # (the shared checks, the window's own, and many builds in one Lab; each reported bug's test has to be among them. No Windows, no game)
+      - name: Run every check, and each reported bug's
         env:
           LTL_FLIGHT_CHECK: 1
-        run: ./src/bin/ltl/ltl selftest
+          LTL_FAKE_CHECK: 1   # (the stand-ins of real builds, tools/fake-builds: gcc and python are on the runner)
+        # (tools/rebuild-report runs the Lab cut off from the network, as no administrator: Ubuntu 24 forbids that until it is told otherwise)
+        run: |
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          python3 tests/reported-bugs.py
+      - name: Test the fact sheets of the builds and their stand-ins
+        run: python3 tools/build-sheets/read.py test && python3 tools/fake-builds/make.py test
       - name: Test the flight's Rust code
         run: cargo test --release --locked --manifest-path tools/ltl-route-bench/Cargo.toml
       # (the add-on as it is shipped, in a stand-in for the game: every car and person there in every second of the benchmark)
@@ -73,13 +106,25 @@ jobs:
         run: python3 tests/flight-linux.py tools/ltl-route-bench/routes/benchmark-locked.txt
       - name: Test the tools that make the routes
         run: python3 tools/ltl-route-bench/places/$([ -f tools/ltl-route-bench/places/remake.py ] && echo remake || echo make).py test
-      - name: Run the window's own check (no Windows, no game)
+      # (the kept frame timer in a small game, on Mesa's software card: needs no graphics card)
+      - name: Test the Linux frame timer
         run: |
-          dotnet publish src/Ltl.App.Avalonia -c Release
-          mkdir "$RUNNER_TEMP/window"; cp src/bin/Lab-linux/leonida-test-lab "$RUNNER_TEMP/window/"; cd "$RUNNER_TEMP/window"
-          sudo apt-get install -y xvfb > /dev/null
-          code=0; xvfb-run -a ./leonida-test-lab --selftest || code=$?
-          cat Data/Results/Internal/selftest.txt; exit $code
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan-dev libxcb1-dev > /dev/null
+          python3 tests/frame_timer_soft.py
+      # (a package is there twice, packed and unpacked: the packed one is not needed again, and is half of what would be kept)
+      - name: Leave the packed packages out of what is kept
+        if: steps.kept.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')
+        shell: bash
+        run: find ~/.nuget/packages -name '*.nupkg' -delete
+      - name: Keep the downloads for the next run
+        if: steps.kept.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -98,7 +143,9 @@ jobs:
         with:
           name: leonida-test-lab-linux
           retention-days: ${{ github.event.repository.private && 1 || 90 }}
-          path: src/bin/leonida-test-lab-*-linux-x64.tar.gz
+          path: |
+            src/bin/leonida-test-lab-*-linux-x64.tar.gz
+            src/bin/reported-bugs-passed.txt
   build:
     needs: linux
     if: needs.linux.outputs.windows == 'true'
@@ -106,9 +153,24 @@ jobs:
     timeout-minutes: 30   # (a hung check may not eat the free minutes)
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      # (as in the Linux job)
+      - name: See which .NET this is
+        id: net
+        shell: bash
+        run: echo "version=$(dotnet --version)" >> "$GITHUB_OUTPUT"
+      - name: Get the downloads kept from an earlier run
+        id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: downloads-${{ runner.os }}-net${{ steps.net.outputs.version }}-${{ hashFiles('src/*/*.csproj', 'tools/*/Cargo.lock') }}
       - name: Build Release (0 warnings)
         run: dotnet publish src/Ltl.App.Wpf -c Release /p:TreatWarningsAsErrors=true
       - name: Build the window capture tool (tools/ltl-capture)
@@ -118,12 +180,28 @@ jobs:
         shell: pwsh
         # (on the runner's work drive: the Recycle Bin of its C: takes nothing, access denied, and the check that Delete build uses it fails there)
         env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-        run: ./tests/regression.ps1 -App "$env:RUNNER_TEMP/App"   # (with the capture tool beside it: a build's start file is run in a copy through it)
+          TEMP: ${{ github.workspace }}\src\bin\checks
+          TMP: ${{ github.workspace }}\src\bin\checks
+          LTL_FAKE_CHECK: 1   # (the stand-ins are made from the source tree, which is looked for above the program: so the checks' folder is in it)
+        run: |
+          $null = New-Item -ItemType Directory -Force $env:TEMP
+          ./tests/regression.ps1 -App "$env:RUNNER_TEMP/App"   # (with the capture tool beside it: a build's start file is run in a copy through it)
       - name: Build the camera-flight benchmark (VISE pinned in tools/ltl-route-bench/third-party)
         shell: pwsh
         run: ./tools/ltl-route-bench/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+      - name: Leave the packed packages out of what is kept
+        if: steps.kept.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')
+        shell: bash
+        run: find ~/.nuget/packages -name '*.nupkg' -delete
+      - name: Keep the downloads for the next run
+        if: steps.kept.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - name: Note which source the two were built from (tools/pack-windows asks for it)
         shell: pwsh
         run: |

@@ -26,19 +26,11 @@ namespace Ltl
                 {
                     var fi = new FileInfo(exe); var key = $"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|";
                     if (U.Lines(Answers).LastOrDefault(l => l.StartsWith(key, StringComparison.OrdinalIgnoreCase)) is string known) return known.EndsWith("1");
-                    if (OperatingSystem.IsWindows() && !Starts(fi.FullName)) return true;
+                    if (OperatingSystem.IsWindows() && !U.Starts(fi.FullName)) return true;
                     if (InHelp(U.Run(fi.FullName, "run --help", fi.DirectoryName, 10000)) is not bool takes) return true;
                     Directory.CreateDirectory(Lab.AppDir); File.AppendAllText(Answers, key + (takes ? "1" : "0") + "\r\n"); return takes;
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); return true; }
-        }
-        // A program Windows can start. For a file that only begins like one it opens a box of its own ("Unsupported 16-Bit Application") and
-        // waits for a click, which held up the whole Windows self-check.
-        static bool Starts(string exe)
-        {
-            using var f = new BinaryReader(File.OpenRead(exe)); if (f.BaseStream.Length < 64 || f.ReadUInt16() != 0x5A4D) return false;
-            f.BaseStream.Position = 60; var at = f.ReadUInt32(); if (at + 4 > f.BaseStream.Length) return false;
-            f.BaseStream.Position = at; return f.ReadUInt32() == 0x4550;   // "PE"
         }
         // null: this is not the help of a `run` that starts the game, so it says nothing.
         internal static bool? InHelp(string help) =>
@@ -82,6 +74,14 @@ namespace Ltl
         static bool ReadsFile(Engine eng, Func<string, bool> has) => has(FileOf(eng)) && has("fps_cap") && has("uncapped");
         // Whether a test can offer this setting though the program has no such name.
         internal static bool Offers(Engine eng, string exe, string name) => Offered.Any(o => name == eng.Env + o) && NoDataDir(eng, exe) && ReadsFile(eng, w => ExeWords.Has(exe, w, true));
+        // <PREFIX>ROWS in a test: more rows of that file, "a = b; c = d", written as they are, first and in place of the Lab's own of the same name
+        // (a name twice voids the file). Only for the Lab: the program doesn't get it.
+        internal static List<string> With(string more, List<string> rows)
+        {
+            string name(string row) => row.Split('=')[0].Trim();
+            var own = (more ?? "").Split(';').Select(x => x.Trim()).Where(x => x.IndexOf('=') > 0).ToList();
+            return own.Concat(rows.Where(x => !own.Any(o => name(o) == name(x)))).ToList();
+        }
         // asked: the value of a setting by its name after the prefix, "" or null when the test names none. blur: "on" where the test wants it.
         internal static List<string> Rows(Func<string, bool> has, Func<string, string> asked, string blur)
         {
@@ -100,7 +100,7 @@ namespace Ltl
         {
             if (!NoDataDir(eng, exe)) return;
             Folders(eng, exe, env, cache); var home = env[eng.Env + "HOME"] = HomeOf(save); bool has(string w) => ExeWords.Has(exe, w, true);
-            if (ReadsFile(eng, has)) File.WriteAllText(Path.Combine(home, FileOf(eng)), string.Join("\n", Rows(has, n => env.TryGetValue(eng.Env + n, out var v) ? v : null, blur)) + "\n");
+            if (ReadsFile(eng, has)) { env.Remove(eng.Env + "ROWS", out var more); File.WriteAllText(Path.Combine(home, FileOf(eng)), string.Join("\n", With(more, Rows(has, n => env.TryGetValue(eng.Env + n, out var v) ? v : null, blur))) + "\n"); }
             // (it opens in a window, and has no saved choice in a new folder)
             if (!env.ContainsKey(eng.Env + "FULLSCREEN") && has(eng.Env + "FULLSCREEN")) env[eng.Env + "FULLSCREEN"] = "1";
         }

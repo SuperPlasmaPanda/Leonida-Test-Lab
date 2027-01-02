@@ -49,7 +49,7 @@ namespace Ltl
             return string.IsNullOrWhiteSpace(U.Key(lines, "ROUTE")) ? Report.TimedSeconds(U.Key(lines, "TIMED")) : 0;
         }
 
-        internal static SpinKind KindOf(object report, string label) => new SpinKind(Of(report, label), LockedTest.Was(report), TestBlur.Of(report) != "off");
+        internal static SpinKind KindOf(object report, string label) => new SpinKind(Of(report, label), LockedTest.Was(report), TestBlur.Of(report) != "off", RulesHere.PrintOf(report));
 
         // Of runs in the order they were made: those as long as the newest, and locked as it is. What a build shows is made of these;
         // its other runs are listed with it, never averaged or ranked with them.

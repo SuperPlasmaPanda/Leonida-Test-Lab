@@ -77,12 +77,14 @@ namespace Ltl
 
         // ---------------- a bug or a request, in the person's words ----------------
         Window bugForm;
-        void BugForm()
+        void BugForm() => BugForm(null);
+        // about: the failed test it is of, already written in; the person can add to it, and nothing goes before Send is pressed.
+        void BugForm(FailedTest about)
         {
             if (bugForm != null) { bugForm.Activate(); return; }
             var w = LabFrame("Report a bug or request", 560, 0, false); bugForm = w; w.Closed += (s, e) => bugForm = null;
             CardReport.Prepare();   // (asks the card's driver while the person writes)
-            var (build, exe, _) = BugReport.LastUsed(); var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
+            var (build, exe, _) = about != null ? (about.Build, about.Exe, false) : BugReport.LastUsed(); var pretty = string.IsNullOrEmpty(build) ? null : U.Pretty(build);
             var sp = new StackPanel { Margin = new Thickness(24) };
 
             // Bug | Request
@@ -91,7 +93,7 @@ namespace Ltl
             var isBug = segBtn("Bug", "\uEBE8"); var isReq = segBtn("Request", "\uE82F"); isBug.IsChecked = true;
             var segBox = new Border { Background = Brush("#211B2B"), CornerRadius = new CornerRadius(8), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, Child = seg };
             var top = new DockPanel(); top.Children.Add(segBox);
-            if (pretty != null) { var about = Meta($"About {pretty[0]} {pretty[1]}".Trim()); about.VerticalAlignment = VerticalAlignment.Center; about.HorizontalAlignment = HorizontalAlignment.Right; about.ToolTip = "The build last played or tested"; top.Children.Add(about); }
+            if (pretty != null) { var of = Meta($"About {pretty[0]} {pretty[1]}".Trim()); of.VerticalAlignment = VerticalAlignment.Center; of.HorizontalAlignment = HorizontalAlignment.Right; of.ToolTip = about != null ? "The test " + about.Label : "The build last played or tested"; top.Children.Add(of); }
             sp.Children.Add(top);
 
             var titleLbl = Gap(Caps("Title"), 24); var (titleBox, title) = Field("", BugReport.TitleMax);
@@ -127,16 +129,21 @@ namespace Ltl
             bool sending = false;
             void ready() { send.IsEnabled = !sending && title.Text.Trim() != "" && msg.Text.Trim() != ""; count.Text = $"{msg.Text.Length} / {BugReport.MessageMax}"; }
             isBug.Checked += (s, e) => kind(); isReq.Checked += (s, e) => kind(); title.TextChanged += (s, e) => ready(); msg.TextChanged += (s, e) => ready();
+            if (about != null)
+            {
+                title.Text = $"{about.Code.Code}: {about.Code.Means}"; msg.Text = $"{about.Head}. {about.Why}\n\n";
+                if (BugReport.WentByItself(about.Build, about.Since)) sp.Children.Insert(1, Gap(Meta("The Lab already sent a short report of this by itself. This one adds the logs, and what you saw."), 12));
+            }
             kind(); ready();
 
             bool withLogs() => isBug.IsChecked == true || logsOn.IsChecked == true;
             // (what was shown is what is sent: the same report while nothing in the window is changed, the same logs after that)
             List<KeyValuePair<string, string>> shownLogs = null; Dictionary<string, object> shownReport = null; string shownFor = null;
-            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? shownLogs ?? BugReport.RecentLogs(build, Trail()) : null);
+            Dictionary<string, object> make() => BugReport.MakeUser(isBug.IsChecked == true, title.Text, msg.Text, build, exe, withLogs() ? shownLogs ?? BugReport.RecentLogs(build, Trail(), about?.Label) : null);
             string words() => $"{isBug.IsChecked}|{withLogs()}|{title.Text.Length}|{title.Text}|{msg.Text}";
             peek.Click += (s, e) =>
             {
-                shownLogs = withLogs() ? BugReport.RecentLogs(build, Trail()) : null; shownReport = make(); shownFor = words();
+                shownLogs = withLogs() ? BugReport.RecentLogs(build, Trail(), about?.Label) : null; shownReport = make(); shownFor = words();
                 ReportView("What gets sent", "Exactly this goes to the Test Lab's GitHub page when you press Send.", new[] { shownReport });
             };
             cancel.Click += (s, e) => w.Close();
@@ -152,7 +159,7 @@ namespace Ltl
                         sending = false; send.Content = "Send"; cancel.IsEnabled = true; ready();
                     })));
             };
-            SetFrame(w, sp); w.Show(); title.Focus();
+            SetFrame(w, sp); w.Show(); if (about == null) title.Focus(); else { msg.Focus(); msg.CaretIndex = msg.Text.Length; }
         }
         static void SetFrameContent(Window w, UIElement content) { var d = (DockPanel)w.Content; d.Children.RemoveAt(d.Children.Count - 1); d.Children.Add(content); }
         UIElement BugSent(Window w, int issue, string why, string copy)

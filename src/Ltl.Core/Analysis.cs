@@ -42,7 +42,7 @@ namespace Ltl
                 {
                     var col = k.Value.Select(a => a[i]).ToArray(); int third = Math.Max(1, col.Length / 3); double mdv = Med(col), a1 = Med(col.Take(third)), a3 = Med(col.Skip(col.Length - third));
                     var name = BuildMap.NumberName(k.Key, i + 1);
-                    if (name != null) logTimes[name] = Math.Round(mdv, 3, MidpointRounding.AwayFromZero);
+                    if (name != null && BuildMap.OfOneFrame(k.Key, i + 1)) logTimes[name] = Math.Round(mdv, 3, MidpointRounding.AwayFromZero);
                     meds.Add(mdv.ToString("0.##", U.Inv)); lm.Add($"\"{k.Key.Replace("\"", "'")}\",{k.Value.Count},{i + 1},{mdv.ToString("0.###", U.Inv)},{a1.ToString("0.###", U.Inv)},{a3.ToString("0.###", U.Inv)}");
                 }
                 if (lt.Count < 62) lt.Add($"| {k.Key.Replace("|", "/")} | {k.Value.Count} | {string.Join(", ", meds)} |");

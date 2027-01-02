@@ -21,13 +21,13 @@ namespace Ltl
     static class HeldSettings
     {
         // Places from the start of the game's image (Holder, the class addresses, the sizes), and inside the manager (Block).
-        sealed class Version { public string Name; public int Holder, ManagerClass, Block, BlockClass, OutputSize, RenderSize; public (int At, char Kind, string Name)[] Fields; }
+        sealed class Version { public string Name; public int Holder, ManagerClass, Block, BlockClass, OutputSize, RenderSize, ViewDistance; public (int At, char Kind, string Name)[] Fields; }
         // Kinds: q a quality step, b on or off, n a whole number, f a number, s the scaling mode.
         static readonly Version[] Versions =
         {
             new Version
             {
-                Name = "1.0.2.1", Holder = 0xAAD3CE0, ManagerClass = 0x6194CC0, Block = 0x848, BlockClass = 0x655B9A0, OutputSize = 0xA9438CC, RenderSize = 0x99FECF8,
+                Name = "1.0.2.1", Holder = 0xAAD3CE0, ManagerClass = 0x6194CC0, Block = 0x848, BlockClass = 0x655B9A0, OutputSize = 0xA9438CC, RenderSize = 0x99FECF8, ViewDistance = 0xA15E200,
                 Fields = new[]
                 {
                     (0x470, 'b', "HDR"), (0x494, 'q', "ambient lighting"), (0x498, 'n', "anisotropic filtering"), (0x49C, 'n', "wanted fps"), (0x4A0, 'q', "sun shadows"), (0x4A8, 'q', "global illumination"),
@@ -37,6 +37,21 @@ namespace Ltl
                     (0x564, 'q', "texture streaming"), (0x56C, 'b', "motion blur"), (0x588, 'q', "ray-traced sun shadows"), (0x58C, 'q', "ray-traced local shadows"), (0x594, 's', "scaling"),
                     (0x5A8, 'b', "long shadows"), (0x5AC, 'q', "soft shadows"), (0x5B8, 'n', "reflection samples"), (0x5BC, 'q', "terrain"), (0x5C8, 'q', "trees"), (0x5E0, 'q', "volumetric lighting"),
                     (0x5E4, 'q', "volumetric ray marching"), (0x5FC, 'q', "water reflections"), (0x604, 'q', "water simulation"), (0x619, 'b', "variable rate shading"), (0x660, 'n', "frame limit"), (0x664, 'n', "vsync"),
+                    // (the rest of the game's own list, 31 Dec 2026, so that builds without public code can be compared too)
+                    (0x490, 'n', "gamma"), (0x4AC, 'f', "graphics preset"), (0x4F4, 'q', "light through thin surfaces"), (0x4FC, 'b', "damage models"), (0x504, 'n', "decoration texture shift"),
+                    (0x508, 'q', "deep surfaces"), (0x50C, 'f', "contact shadows of the sun"), (0x514, 'q', "fur"), (0x51C, 'q', "hair memory"), (0x520, 'q', "hair simulation"),
+                    (0x528, 'f', "texture distance"), (0x52C, 'f', "texture distance, fine materials"), (0x530, 'f', "texture distance, medium materials"), (0x534, 'f', "texture distance, coarse materials"),
+                    (0x538, 'f', "texture distance, buildings"), (0x53C, 'f', "texture distance, objects"), (0x540, 'f', "texture distance, fine models"), (0x544, 'f', "texture distance, lone fine models"),
+                    (0x548, 'f', "texture distance, distant models"), (0x54C, 'f', "texture distance, far models 1"), (0x550, 'f', "texture distance, far models 2"),
+                    (0x554, 'f', "texture distance, far models 3"), (0x558, 'f', "texture distance, far models 4"), (0x560, 'n', "texture upgrades a frame"), (0x568, 'n', "lens flare size steps"),
+                    (0x570, 'f', "motion blur limit"), (0x574, 'f', "motion blur strength"), (0x578, 'q', "light on particles"), (0x57C, 'q', "textures of people"), (0x580, 'q', "textures of people's things"),
+                    (0x584, 'q', "depth in flat surfaces (POM)"), (0x590, 'b', "ray-traced shadows of far lights"), (0x591, 'b', "ray-traced shadows of what moves"), (0x598, 'q', "scattering volume"),
+                    (0x59C, 'q', "shadows of see-through things"), (0x5A0, 'b', "tinted shadows"), (0x5A4, 'q', "grass shadows"), (0x5A9, 'b', "particle shadows"), (0x5B0, 'b', "the game's sharpening"),
+                    (0x5B4, 'f', "the game's sharpening strength"), (0x5C0, 'q', "terrain shadows"), (0x5C4, 'b', "transfer queues"), (0x5CC, 'b', "tree tessellation"), (0x5D0, 'q', "far tree pictures"),
+                    (0x5D4, 'f', "vehicle detail distance"), (0x5D8, 'q', "textures of vehicles"), (0x5DC, 'n', "fine vehicles at once"), (0x5E8, 'b', "fog at half the picture's size"),
+                    (0x5EC, 'q', "light in water"), (0x5F0, 'n', "water reflection width"), (0x5F4, 'n', "water reflection height"), (0x5F8, 'b', "screen reflections on water"), (0x600, 'q', "water refraction"),
+                    (0x608, 'q', "water waves"), (0x60C, 'q', "water tessellation"), (0x610, 'q', "textures of weapons"), (0x614, 'f', "far terrain shadows"), (0x618, 'b', "map smoothing (MSAA)"),
+                    (0x61C, 'q', "time of day"), (0x620, 'f', "texture level bias"),
                 },
             },
         };
@@ -70,11 +85,13 @@ namespace Ltl
         }
         static List<KeyValuePair<string, string>> Once(IGameMemory m, Version v, long image)
         {
-            long manager = Manager(m, v, image); var b = new byte[v.Fields.Max(f => f.At) + 4]; var o = new byte[8]; var r = new byte[8];
+            long manager = Manager(m, v, image); var b = new byte[v.Fields.Max(f => f.At) + 4]; var o = new byte[8]; var r = new byte[8]; var far = new byte[4];
             if (manager == 0 || !m.Read(manager + v.Block, b) || !m.Read(image + v.OutputSize, o) || !m.Read(image + v.RenderSize, r)) return null;
             var l = new List<KeyValuePair<string, string>>(); void Say(string name, string value) => l.Add(new KeyValuePair<string, string>(name, value));
             void Size(string name, byte[] s) { int w = BitConverter.ToInt32(s, 0), h = BitConverter.ToInt32(s, 4); if (w > 0 && h > 0 && w <= 16384 && h <= 16384) Say(name, w + "x" + h); }
             Say("game version", v.Name); Size("picture size", o); Size("drawn at", r);
+            // (the number the game draws by, set from "level of detail": a build can change it and leave the setting as it was)
+            if (m.Read(image + v.ViewDistance, far)) Say("view distance in use", U.F(BitConverter.ToSingle(far, 0), "0.###"));
             foreach (var (at, kind, name) in v.Fields)
             {
                 int n = BitConverter.ToInt32(b, at);

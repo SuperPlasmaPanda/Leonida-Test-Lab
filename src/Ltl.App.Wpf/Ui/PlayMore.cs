@@ -56,14 +56,22 @@ namespace Ltl
         }
 
         // Called on the UI thread when a game started with Play closes.
-        internal void PlayClosed(string build, DateTime start, int secs, int code, string end, string logFile)
+        internal void PlayClosed(string build, DateTime start, int secs, int code, string end, string logFile, string refused = null, Action again = null)
         {
             OverlayStop();
             SaveSession(build, start, secs, code, end); sessions = null;
             if (Lab.Get("RestorePlay", "1") == "1" && win.WindowState == WindowState.Minimized) { win.WindowState = WindowState.Normal; win.Activate(); }
+            if (refused != null)
+            {
+                Toast(U.Pretty(build)[0] + (again != null ? " starts once more" : " closed at its start"), RefusedAtStart.Said(refused, again != null), again != null ? WarnC : BadC, () => ShowSession(build, logFile), 12);
+                playMoreSig = null;
+                if (again != null) try { again(); SafeRefresh(); } catch (Exception ex) { Msg($"Could not start {build}: {ex.Message}", "Play"); }
+                return;
+            }
             bool ok = PlayRecord.NormalEnd(code);
             Toast($"Played {U.Pretty(build)[0]} for {Dur(secs)}", ok ? "Closed normally" : Regex.Replace(end ?? "", @"^Ended after [0-9:]+ with ", "Ended with "), ok ? GoodC : BadC,
                 () => ShowSession(build, logFile));
+            if (logFile != null && Noticed.ToTell(PlayRecord.DirOf(logFile), build) is { } saw) Toast("The Lab noticed something", saw.Words, WarnC, () => ShowSession(build, logFile), 12);
             playMoreSig = null;
         }
 
@@ -148,10 +156,11 @@ namespace Ltl
                     var sh = Tool(shaderSize.TryGetValue(k.Name, out var sz) && sz > 0 ? $"Shaders {Bytes(sz)}" : "Shaders", "\uE9F5", null, ShaderTip(k));
                     sh.MinWidth = ShadersWidth;   // (its size comes a moment later: room for it from the start, or the buttons after it jump to another line)
                     sh.Click += (s, e) => ShaderMenu(k, (Button)s); playTools.Children.Add(sh);
-                    if (taking == k.Name) playTools.Children.Add(Tool($"Copying shaders {takingPct}%", "\uE8C8", null, "Shaders that are on this PC already. It starts by itself when they are there"));
+                    if (VersionTool(k) is { } other) playTools.Children.Add(other);
                     if (File.Exists(k.Exe)) BuildHelpers(k);
                     var log = Changelog(k); if (log != null) playTools.Children.Add(Tool("What's new", "\uE7BC", () => ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)), "This build's release notes"));
                 }
+                if (k != null) playTools.Children.Add(Tool("Saves", "\uE823", () => SavesWindow(k), "The last versions of your save. Go back to one if something went wrong"));
                 playTools.Children.Add(Tool("Notes", "\uE70B", () => { playNote.Visibility = Visibility.Visible; playNote.Focus(); playNote.CaretIndex = playNote.Text.Length; }, note.Trim() != "" ? "Your notes for this build" : "Write your own notes for this build"));
                 var more = Tool(pinned ? "\u2605" : "More", pinned ? "\uE712" : "\uE712", null, "Pin, desktop shortcut, its folder");
                 ((StackPanel)more.Content).Children.RemoveAt(1);   // (just the … icon)
@@ -310,6 +319,7 @@ namespace Ltl
                 var heavy = Process.GetProcesses().Where(p => { try { return p.Id != Process.GetCurrentProcess().Id && p.WorkingSet64 > 1.5 * (1L << 30) && !Engine.ProcNames.Contains(p.ProcessName); } catch { return false; } }).Select(p => p.ProcessName).Distinct().Take(3).ToList();
                 if (heavy.Count > 0) w.Add(Tuple.Create("heavy programs open", "Using more than 1.5 GB of RAM each: " + string.Join(", ", heavy)));
                 if (k != null && Runtimes.LacksDirectX(k.Exe)) w.Add(Tuple.Create("its DirectX file is missing", $"{Runtimes.DirectXFile} is not beside this build's program. Some builds run without it, others close at the start. The build's own launcher or its whole download brings it"));
+                if (k != null && File.Exists(k.Exe) && DlssFile.Note(k.Exe, Engine.OfExe(k.Exe)?.Env) is string noDlss) w.Add(Tuple.Create(DlssFile.None, noDlss));
                 var heap = k != null ? Os.Cards.ShaderHeap(k.Exe) : null;
                 if (heap?.StartsWith("missing") == true) w.Add(Tuple.Create("NVIDIA shader memory not raised", "This build asks NVIDIA's driver for more shader memory than it has now, and may crash without it. To set it: Helpers, \"Fix NVIDIA crash (shader heap)\". A driver update can take it back"));
                 var nvf = k != null && heap == null ? (Lab.Get("NvFix:" + k.Name, "") ?? "").Split('|')[0] : ""; if (nvf != "" && CurrentDriver() != null && nvf != CurrentDriver()) w.Add(Tuple.Create("re-apply NVIDIA fix", $"The NVIDIA crash fix was applied on driver {nvf}; the driver is {CurrentDriver()} now and may have reset it (Helpers menu)"));

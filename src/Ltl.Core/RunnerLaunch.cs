@@ -143,9 +143,10 @@ namespace Ltl
         }
         // The game settings one line of a shell script sets: export NAME=value, NAME="value" in front of the game, and a value that
         // may be given from outside (${NAME:-value}, : "${NAME:=value}"): what a plain start gives.
-        internal static IEnumerable<(string, string)> ShellSettings(string line)
+        internal static IEnumerable<(string, string)> ShellSettings(string line, string prefixes = null)
         {
-            foreach (Match m in Regex.Matches(line, @"(?:^|[\s;:""])(?:\$\{(" + Pfx + @"[A-Z0-9_]+):?=([^}]*)\}|(" + Pfx + @"[A-Z0-9_]+)=(?:""([^""]*)""|'([^']*)'|(\$\{[^}]*\}|[^\s;""'|&]*)))"))
+            prefixes ??= Pfx;
+            foreach (Match m in Regex.Matches(line, @"(?:^|[\s;:""])(?:\$\{(" + prefixes + @"[A-Z0-9_]+):?=([^}]*)\}|(" + prefixes + @"[A-Z0-9_]+)=(?:""([^""]*)""|'([^']*)'|(\$\{[^}]*\}|[^\s;""'|&]*)))"))
             {
                 var g = m.Groups; var value = g[2].Success ? g[2].Value : g[4].Success ? g[4].Value : g[5].Success ? g[5].Value : g[6].Value;
                 yield return (g[1].Success ? g[1].Value : g[3].Value, Regex.Replace(value, @"\$\{\w+:?-([^}]*)\}", "$1").Trim('"', '\''));

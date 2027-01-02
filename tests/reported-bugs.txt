@@ -1,0 +1,300 @@
+# Every bug somebody reported, and the test that keeps it from coming back.
+#
+# A release can't be packed until all of them pass: python3 tests/reported-bugs.py
+# A new report gets its lines here together with its fix:
+#
+#   <who or where>: <what the person saw, in plain words>
+#     test: <the whole name of a self-check>
+#     saved: <a file in tests/reports>              the reported log lines, read again by the check "saved bug reports"
+#     mix: <a round of tools/build-mix>             many builds in one Lab: "new Lab" or "update from 4.0.1"
+#     rebuilt: <a file in tests/rebuilt>            the tester's builds and tests, done again in a made-up Lab: tools/rebuild-report/rebuild.py <report> --save <name>
+#     windows: <the whole name of a self-check>     one that only runs on Windows: GitHub's Windows job makes it
+#     none: <why there can't be one>                not the Lab's bug, or its cause is not known yet
+#
+# "#12" is an issue on the public GitHub page. No names of people, no folders and no ids of a PC, here or in a test.
+
+# ---- GitHub ----
+
+#1: Runs were thrown away as "the player moved" though nobody touched anything
+  test: whole test: a deck spin is timed 5 s after the deck and counts
+  test: whole test: a person's hand on the game: run again twice, then no more; not when the game was behind
+
+#4: A crash report arrived with no reason in it
+  test: report #4: a crash report is never blank
+  test: report #4: crash cause from the exit code
+
+#5: The same two runs, named twice, were called a proven difference
+  test: report #5: a run given twice is counted once
+  test: report #5: a test and a reference at once is left out
+  test: report #5: different work gets no verdict
+  test: report #5: saved eligibility wins over the status
+
+#6: Pages did not agree on generated frames, latency and which build is faster
+  test: report #6: frame types read the same in any order
+  test: report #6: frame-start timing still finds a generator PresentMon does not name
+  test: report #6: latency without input timing is present to screen, not a sum
+  test: report #6: runs are summarised by the same middle everywhere
+  test: report #6: a shared picture names a winner only with a real verdict
+
+#7: Frames without a time moved the frames around them
+  test: report #7: missing PresentMon times filled in order
+  test: report #7: seconds with no frame keep their place
+  test: report #7: card times count only whole reports
+
+#12: A graphics card error was sent as "its own exit code"
+  test: report #12: a DirectX exit code is read as that error
+
+#13, #14, #15: A game closed normally was sent as a crash, with "-1 MB of video memory"
+  test: report #12: a normal exit is not sent as a crash
+  test: report #13: video memory nobody could read is said to be not known, never -1 MB
+
+#17: The export of a comparison named the slower build as the faster one
+  test: report #17: the export takes the same middle as the leaderboard
+  test: report #17: the winner is told by the averages the Lab shows
+  test: report #17: tests that are not like for like get no 'better'
+
+#18: Runs of different length were compared, and a missing number counted as 0
+  test: report #18: the guard sets only like-for-like runs side by side
+  test: report #18: a number a run did not record is not 0
+  test: report #18: ab_summary gives no verdict across consoles, timers or unrecorded work
+
+#19: Frames per second changed with the moment the recording began, and a whole second without a frame was hidden
+  test: report #19: frames per second do not depend on the capture's start
+  test: report #19: a second with no frame is the worst second
+  test: report #19: no times, no timeline
+
+#20: A stutter was blamed on what the card did in another second
+  test: report #20: a reading that could not be read keeps its second
+  test: report #20: log events near a spike, by time
+  test: report #20: real fps only when every frame's type is known
+
+#27: A frame at the very edge of a second counted in the wrong one
+  test: report #27: fractional ms starts keep the one-second frame in second 1
+  test: report #27: missing times still filled in, never moved
+
+#28: A card reading without a time was put 25 seconds off
+  test: report #28: a blank timestamp never becomes the row's number
+  test: report #28: no steady beat, no time
+  test: report #28: rows grouped by second once
+
+#36: The test of a build waited for a click on its launcher, over and over
+  test: a launcher that is a window is known, and not opened (issue #36)
+  test: a finished game is never played again
+
+#38: "Frame cap" was reported as not working though no cap was asked for
+  test: report #38: frames held at 30 fps are no failed cap where only a memory setting with CAP in its name was asked
+
+#39, #43, #64: The same false alarm, from what the game's log says
+  test: settings check: only a cap on the frames is checked against the log's cap (Nerr's other settings with CAP or PACING in the name)
+  saved: nerr-boost-cap-is-no-frame-cap.json
+
+#40: DLSS was reported as missing though another upscaler was
+  saved: lmb-other-upscaler-missing.json
+
+#41: LMB 0.8.1 crashed 11 seconds after its start
+  none: LMB's own crash, known to its makers
+
+#42: "Community test" filled in lines that "Queue it" refused
+  test: community: Queue it and Save preset take every line the Benchmark window writes
+
+#45: VODKA crashed once, 9 seconds after its start
+  none: one crash of the game itself, never seen again. The report held nothing that shows its cause
+
+#46: Nerr was added as "runtime", not under the name typed for it
+  test: report #46: an added build has the name given to it
+  rebuilt: typed-name-lost.json
+
+#47: "Warm up shaders" stopped with "unexpected argument"
+  test: report #47: a build's shader command is called as its own help says
+
+#49, #50: Tequila asked for a NVIDIA setting that the Lab wrote wrongly
+  test: report #49: Tequila's NVIDIA shader heap is written as the size it asks for
+  test: reports #49, #71, #72: NVIDIA's shader heap, there or not
+  saved: tequila-nvidia-profile.json
+
+#62: The Lab's own checks sent a made-up crash
+  test: what the checks make up is never sent: no relay is set while they run
+
+#66: "Upscaler" was reported for Darner. The warning was right, and has to stay
+  saved: darner-engines-own-upscaler.json
+
+#67, #76: No result for Tequila: the Lab watched its small starter, not the game
+  test: whole test: a full disk ends it, a broken picture and generated frames do not count, a second program is followed
+  test: whole test: no frames seen: the queue waits, unless the game's card crashed
+
+#68: A build added from the same folder took the name of the one before
+  test: report #68: builds side by side in one folder each have their own name
+  mix: new Lab
+
+#69: Beer closed itself because a file was missing, and the Lab called it a crash
+  test: report #69: a build that calls off its own start did not crash
+
+#70: LMB crashed without a word that its own DirectX file was missing
+  test: report #70: a build without its own DirectX file
+  rebuilt: own-directx-file-missing.json
+
+#71, #72: A NVIDIA setting that only tests have was reported after Play
+  test: reports #49, #71, #72: NVIDIA's shader heap, there or not
+
+#75: Adding Vodka Continued gave its name to other builds, and builds were gone from the list
+  test: two builds with their program in a folder "native" stay two builds, each with its own name and cache
+  test: a Lab whose builds were mixed up puts itself right once, and touches neither builds nor results
+  test: builds in folders written alike each keep their own record, name and results, and one that was written over comes back
+  mix: new Lab
+  mix: update from 4.0.1
+  rebuilt: build-named-native.json
+
+#75: Windows noted the Lab as leaking memory
+  test: report #75: a program read in pieces gives what the whole one gives
+  test: report #75: looking into a big program takes little memory
+
+#80: A test that asked for no fps cap was held at 30 fps, the build refused the word for it (NEAT 0.18.3)
+  test: Play and the shader warm-up: every setting, argument and folder
+
+#81: The same in Cobalt 1.0.0
+  test: Play and the shader warm-up: every setting, argument and folder
+
+# ---- Testers, by message ----
+
+tester, 4.0.1: Only the deck was timed in a build that had done the whole Benchmark before
+  test: one start that failed never takes the Benchmark from a build it worked in, nor does the Lab's own add-on beside it
+
+tester, 4.0.1: Vodka Continued did not start with its Native renderer
+  test: a build whose own tool gets it ready: the finished program is found, kept and started without its first window
+
+tester, 4.0.1: EngineHook's shader preparation ended with code 2
+  test: the shader commands of more builds are known, called as their help says
+
+tester, 4.0.0: Deleting a build put the person's own folder into the recycle bin
+  test: window: a build's runs at 4K and at 1440p are never averaged, Compare takes the ticked ones, and a build in the person's own folder can't be deleted
+
+tester, 4.0.0: A test ignored the picture size set on the build's Play page
+  test: tester: a test takes the picture set on the build's own Play page, and nothing else of it
+
+tester, 4.0.0: Runs at 4K and at 1440p were averaged, and Compare could not be told which runs to take
+  test: window: a build's runs at 4K and at 1440p are never averaged, Compare takes the ticked ones, and a build in the person's own folder can't be deleted
+
+tester, 4.0.0: The results website refused a build that had been renamed
+  test: tester: a build that was renamed keeps its version for the results website
+
+tester, 4.0.0: Two builds could not be added, and the Lab did not say why
+  test: tester: a build that can't be added says why
+  test: window: a build that could not be added is told at once, with why; one that was added is no failed test
+
+tester, 4.0.0: One key or click threw a whole benchmark away
+  test: whole test: a camera flight that failed, never ended, was touched, compiled or could not be cut does not count
+
+tester, 4.0.0: Shaders were made with half of the processor's threads
+  test: tester: a shader warm-up of a program measured before takes the threads that really fit
+
+tester, 3.0.0: The same test ran again and again and never gave a result
+  test: a finished game is never played again
+  test: whole test: whatever happens it ends, is judged once and is queued again at most once
+
+tester, 3.0.0: A result had its fps but no stutters, memory or graph
+  test: flight: one a person's mouse or keyboard reached is run again and never counted too
+
+tester, 3.0.0: Results of an AMD card stood on the website as DLSS
+  test: community: a run on an AMD or Intel card is never called DLSS
+
+tester, 4.0.2: EngineHook closed at once: "unexpected argument '--console'"
+  test: reported bug: a fork is only given the start options and the save folder setting it knows (EngineHook)
+  test: stand-in builds: enginehook: known for what it is, and Play starts it
+
+found with our stand-in, 4.0.3: EngineHook's benchmark is held at 60 fps
+  test: reported bug: a fork is only given the start options and the save folder setting it knows (EngineHook)
+
+tester, 4.0.3: Coroq is held at 60 fps too
+  test: reported bug: a build with its frame cap in its own settings file is not held at 60 fps (Coroq)
+  test: stand-in builds: coroq: a benchmark starts it, uncapped
+
+tester, 4.0.3: Vodka Continued stood at 60 fps, the cap couldn't be changed, and it made a second set of shaders
+  test: reported bug: Play takes the cap and the finished shaders of the build's own launcher (Vodka Continued)
+  test: stand-in builds: vodka-continued: known for what it is, and Play starts it
+
+# ---- Max ----
+
+Max, 3.0.0: "Community test" needed four clicks
+  windows: Benchmark window: every tick, choice and list, in every combination of the ticks, queues what it shows
+
+Max, 3.0.0: "Queue it" refused the name the Lab itself had filled in
+  test: a name the Test Lab makes itself is always free, also for a second test in the same minute
+
+Max, 3.0.0: The leaderboard was empty after an update
+  test: leaderboard: opened where the deck spins are, not on an empty set of tools
+
+Max, 3.1.0: The Lab took long to open with many results
+  test: the runs' small files are opened once: kept for the next start, and read again when they change
+
+Max, 4.1 (1 Jan 2027): The overlay moved up and down when "card spike" came under its graph
+  test: reported bug: the overlay stays where it is when a cause of stutters joins the key under its graph
+
+Max, before 4.0: The overlay flickered
+  windows: overlay: stays over the game while the Lab's other windows are kept behind the person's
+
+Max, before 4.0: People stood stiff with their arms out, and the run still counted
+  test: a locked test that started late, had to begin again or flew without its city loaded is told from a clean one
+
+Max, 3.0.1: The overlay stood on "Waiting for frames" for over half a minute
+  none: seen once, its cause is not known. The Lab writes it down since then
+
+Found by reading the code, 30 Dec: Tequila 1.0.0 with "Off" for the fps cap in Play stays at 30, it refuses the word the Lab gave
+  test: the same settings for every build: each in its own names and words, and what it has not is told
+
+Found by reading the code, 30 Dec: LarpSandwich 0.2.3 is held just below the screen's rate in a benchmark, by a second limit of its own
+  test: community: a community test asks for no cap
+
+Found by reading the code, 30 Dec: a fresh download of Darner 28.01 or Suspect Native can't be added and the Lab doesn't say that it has to be opened once
+  test: tester: a build that can't be added says why
+
+Tester, 30 Dec, 4.0.4: Vodka Continued still at 60 fps with 120 picked in its launcher: a 60 in the Lab's save hid it
+  test: reported bug: Play takes the cap and the finished shaders of the build's own launcher (Vodka Continued)
+
+Tester, 30 Dec, 4.0.4: EngineHook makes its shaders again although it has them
+  test: reported bug: a fork is only given the start options and the save folder setting it knows (EngineHook)
+
+Found on our PC, 30 Dec: a benchmark of Warp 0.1.6 is refused for "drawn at another size than it was set to"
+  test: settings check: the size the world is drawn at before the upscaler is not the picture's (Warp 0.1.6)
+
+Found on our PC, 30 Dec, 4.0.5: Tequila 1.0.0 can't get its files, its script refuses the Lab's list of parts
+  test: frame gen log, runtimes
+
+Tester, 30 Dec: Vodka Continued at 60 fps in the Lab's benchmark: the warm-up before the timed run kept the build's own cap
+  test: reported bug: a warm-up runs without the build's own cap, as the timed run after it, and its overlay says what it is (Vodka Continued)
+
+Tester, 30 Dec: EngineHook's test in a window, with its own counter beside the Lab's and its own picture settings, and it did not go on by itself
+  test: reported bug: a fork is only given the start options and the save folder setting it knows (EngineHook)
+  test: whole test: a build that makes its shaders in its own small window first is waited for, and then timed on the deck
+
+Our own test, 30 Dec: the record of a played session ended 27 s after Play, when Suspect 3.0.0 started itself anew
+  test: a session's timeline goes on in the new program of a build that started itself anew
+
+#85: Water 3.1.0 with DLSS Quality is told as DLAA
+  test: settings check: DLSS at the size the world is drawn at, enlarged by the game afterwards, is the mode asked for and no DLAA (Water 3.1.0)
+
+#86: The same run is told as showing 1706x960, though 2560x1440 was picked and is shown
+  test: settings check: DLSS at the size the world is drawn at, enlarged by the game afterwards, is the mode asked for and no DLAA (Water 3.1.0)
+
+#87: Sauce 3.0 asked for DLSS runs without it
+  none: not the Lab's bug: Sauce is made for AMD cards and its download has no DLSS file, the Lab says so
+
+#88: Mandy's benchmark is held at 30 fps, the build refuses the word for no fps cap
+  test: reported bug: no build is asked for no cap with a word, LarpCity and Mandy refuse it and stay at 30 fps (report 88)
+
+#90: Malfoid v1.3.6 crashes as the game begins
+  none: not the Lab's bug: a self-made Darner variant crashed in its own code
+
+#91: Sauce 3.0 held at 30 fps in the benchmark
+  test: reported bug: no build is asked for no cap with a word, LarpCity and Mandy refuse it and stay at 30 fps (report 88)
+
+#92: VODKA Refactor's shader preparation ends with code 1, nobody says that its DirectX file is missing
+  test: reported bug: a shader preparation whose DirectX file is missing says so and isn't sent as a fault of the Lab (report 92)
+
+#93: Rum held at 30 fps in the benchmark
+  test: reported bug: no build is asked for no cap with a word, LarpCity and Mandy refuse it and stay at 30 fps (report 88)
+
+#94: Mandy 2.2.5 held at 30 fps in the benchmark
+  test: reported bug: no build is asked for no cap with a word, LarpCity and Mandy refuse it and stay at 30 fps (report 88)
+
+#95: Mandy 2.2.5 runs without DLSS, NVIDIA's file isn't in its folder and nobody tells it where one is
+  test: a build without NVIDIA's DLSS file is told where its own or another build's lies, and the person is told when there is none

@@ -44,7 +44,7 @@ namespace Ltl
                 var mode = S(a, "console") == "series-s" ? "series-s" : "series-x"; int n = Math.Max(1, Math.Min(10, I(a, "runs", 1)));
                 if (TestLine(a, out var route) is string noTest) return noTest;
                 var set = new List<string>();
-                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(kv.Key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + kv.Key; set.Add($"{kv.Key}={OneLine(Convert.ToString(kv.Value, U.Inv))}"); }
+                if (Json.At(a, "settings") is D sd) foreach (var kv in sd) { if (!Regex.IsMatch(kv.Key, "^[A-Z][A-Z0-9_]*$") || !(QueueCheck.GameSetting(kv.Key) || QueueCheck.PassedAsIs(kv.Key))) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + kv.Key; set.Add($"{kv.Key}={OneLine(Convert.ToString(kv.Value, U.Inv))}"); }
                 var runs = new List<string>(); if (B(a, "warmup", true)) runs.Add("warm"); for (int k = 1; k <= n; k++) runs.Add("r" + k);
                 var stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff"); int i = 0; var files = new List<List<string>>();
                 foreach (var r in runs)
@@ -124,7 +124,7 @@ namespace Ltl
             {
                 var vals = Json.L(a, "values").Select(x => Convert.ToString(x, U.Inv)).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToList(); string key = S(a, "setting");
                 if (vals.Count < 2 || vals.Count > 6) return "Give 2 to 6 different values.";
-                if (!Regex.IsMatch(key, "^[A-Z][A-Z0-9_]*$") || !QueueCheck.GameSetting(key)) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + key;
+                if (!Regex.IsMatch(key, "^[A-Z][A-Z0-9_]*$") || !(QueueCheck.GameSetting(key) || QueueCheck.PassedAsIs(key))) return "Not a game setting (VICTORY_NAME, or the build's own prefix such as LARP_NAME): " + key;
                 string bas = S(a, "name") != null ? Safe(S(a, "name")) : Data.FreeName(Safe($"{S(a, "build")}-{key.ToLowerInvariant()}-{DateTime.Now:MMddHHmm}")); var queued = new List<object>(); var qb = Tools.First(t => t.Name == "queue_benchmark");
                 Func<string, string> named = v => $"{bas}-{Safe(v.StartsWith("-") ? "minus" + v.Substring(1) : v)}";
                 // (looked at before the first is queued: a value refused later left half an exploration in the queue)

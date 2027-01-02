@@ -162,6 +162,12 @@ namespace Ltl
             try { var f = Lab.R("display-names.txt"); if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i > 0 && l.Substring(i + 1).Trim() != "") d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch { }
             return names = d;
         }
+        // The builds have other names now (BuildCarry.cs): what the person called them stays.
+        internal static void RenameNames(Func<string, string> now)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var x in Names()) d[now(x.Key)] = x.Value; if (d.Keys.All(Names().ContainsKey) && d.All(x => Names()[x.Key] == x.Value)) return;
+            names = d; Write(Lab.R("display-names.txt"), string.Concat(d.Select(x => x.Key + "=" + x.Value + Environment.NewLine)));
+        }
         internal static void ForgetNames() => names = null;   // (the self-check's)
         public static void SetName(string build, string name)
         {
@@ -239,29 +245,54 @@ namespace Ltl
 
         // A program started with no window; its output (stdout + stderr) returned.
         public static string Run(string exe, string args, string dir = null, int timeoutMs = 60000) => Run(exe, args, dir, timeoutMs, out _);
+        // A program Windows can start. For a file that only begins like one (a download cut short) it opens a box of its own ("Unsupported
+        // 16-Bit Application") and waits for a click: the Lab stood at "Making the build's program from your game" without end.
+        internal static bool Starts(string exe)
+        {
+            using var f = new BinaryReader(File.OpenRead(exe)); if (f.BaseStream.Length < 64 || f.ReadUInt16() != 0x5A4D) return false;
+            f.BaseStream.Position = 60; var at = f.ReadUInt32(); if (at + 4 > f.BaseStream.Length) return false;
+            f.BaseStream.Position = at; return f.ReadUInt32() == 0x4550;   // "PE"
+        }
         // code: what it ended with; null: it did not start or did not end in time.
         public static string Run(string exe, string args, string dir, int timeoutMs, out int? code, Encoding says = null)
         {
             code = null;
             try
             {
+                if (OperatingSystem.IsWindows() && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(exe) && !Starts(exe)) return $"error: {Path.GetFileName(exe)} is not a whole program, Windows can't start it";
                 var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = says, StandardErrorEncoding = says };   // (says: how it writes. Else Windows' own way, which garbles a name with accents that comes as UTF-8)
                 if (dir != null) psi.WorkingDirectory = dir;
                 using (var p = Process.Start(psi))
                 {
-                    StringBuilder so = new StringBuilder(), se = new StringBuilder(); var read = new[] { Drain(p.StandardOutput, so), Drain(p.StandardError, se) };
+                    var heard = new Heard(p); var t = Stopwatch.StartNew();
                     // (with every program it started: one of those still running keeps the output open, and this waited for it without end)
-                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } } else code = p.ExitCode;
-                    System.Threading.Tasks.Task.WaitAll(read, 5000);
-                    lock (so) lock (se) return so.ToString() + se;   // (what was said until then, also when one left running still holds the output)
+                    bool ended = p.WaitForExit(timeoutMs); if (ended) code = p.ExitCode; else try { p.Kill(true); } catch { }
+                    // (one left running may still have something to say: as long as the program itself was given)
+                    return heard.End(ended ? Math.Max(5000, timeoutMs - t.ElapsedMilliseconds) : 5000);
                 }
             }
             catch (Exception e) { return "error: " + e.Message; }
         }
-        static async System.Threading.Tasks.Task Drain(StreamReader from, StringBuilder to)
+        // What a program says (stdout, then stderr), read while it runs.
+        internal sealed class Heard
         {
-            var b = new char[4096]; int n;
-            while ((n = await from.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0) lock (to) to.Append(b, 0, n);
+            readonly StringBuilder so = new StringBuilder(), se = new StringBuilder(); readonly System.Threading.Tasks.Task[] read; long came;
+            public Heard(Process p) { read = new[] { Read(p.StandardOutput, so), Read(p.StandardError, se) }; }
+            // (a thread of its own for each: a busy PC may be slow to lend one, and what was said would look like silence)
+            System.Threading.Tasks.Task Read(StreamReader from, StringBuilder to) => System.Threading.Tasks.Task.Factory.StartNew(() =>
+            {
+                var b = new char[4096]; int n;
+                while ((n = from.Read(b, 0, b.Length)) > 0) { lock (to) to.Append(b, 0, n); System.Threading.Interlocked.Increment(ref came); }
+            }, System.Threading.CancellationToken.None, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default);
+            // All of it, once the program has ended. One it left running may hold the output open for as long as it runs: then it is over
+            // when nothing came for a second (50 looks, not the clock: on a PC that stands still for a moment the reading does too).
+            public string End(long mostMs)
+            {
+                var t = Stopwatch.StartNew(); long seen = -1;
+                for (int quiet = 0; quiet < 50 && t.ElapsedMilliseconds < mostMs && !System.Threading.Tasks.Task.WaitAll(read, 20); quiet++)
+                    if (System.Threading.Interlocked.Read(ref came) is long now && now != seen) { seen = now; quiet = 0; }
+                lock (so) lock (se) return so.ToString() + se;
+            }
         }
         public static void Open(string target, string args = null)
         {
@@ -289,7 +320,7 @@ namespace Ltl
         // null when there is none. The runner starts no test while there is one: the PC runs one game at a time.
         public static string ForeignGame()
         {
-            foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n)) using (p)
+            foreach (var (n, p) in Os.Processes.NamedAny(Engine.ProcNames)) using (p)
             {
                 if (n != "victory" && !GameProc(p)) continue;
                 if (!Os.OwnGames.Is(p.Id)) return $"{p.ProcessName}.exe, process {p.Id}";
@@ -299,7 +330,7 @@ namespace Ltl
         public static bool GameRunning() => AnyGame(p => true);
         static bool AnyGame(Func<Process, bool> such)
         {
-            foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n)) using (p) if ((n == "victory" || GameProc(p)) && such(p)) return true;
+            foreach (var (n, p) in Os.Processes.NamedAny(Engine.ProcNames)) using (p) if ((n == "victory" || GameProc(p)) && such(p)) return true;
             return false;
         }
         // A game being played, not a shader warm-up (prepare-shaders / preload): a warm-up goes on by itself through a Lab restart

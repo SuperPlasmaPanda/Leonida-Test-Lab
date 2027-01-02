@@ -103,6 +103,8 @@ namespace Ltl
             if (line.HasSubMenu) { line.IsSubMenuOpen = true; return; }
             Avalonia.LogicalTree.LogicalExtensions.FindLogicalAncestorOfType<ContextMenu>(line)?.Close(); if (line.ToggleType != Avalonia.Controls.MenuItemToggleType.None) line.IsChecked = !line.IsChecked; line.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         }
+        // What the pointer would be on at this place of a thing.
+        public static DependencyObject Under(FrameworkElement of, Point at, UIElement within) => of.TranslatePoint(at, within) is { } there ? within.InputHitTest(there) as DependencyObject : null;
         public static string Click(FrameworkElement root, Point at)
         {
             if (root.InputHitTest(at) is not Visual hit) return null;

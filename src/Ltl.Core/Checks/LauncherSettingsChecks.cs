@@ -10,7 +10,14 @@ namespace Ltl
 {
     static class LauncherSettingsChecks
     {
-        internal static void Run(Action<string, Action> step) { Cap(step); Launcher(step); }
+        internal static void Run(Action<string, Action> step) { Cap(step); Launcher(step); Asked(step); }
+        static void Asked(Action<string, Action> step) => step("a download refused for a warm-up is not asked for again by the test behind it", () =>
+        {
+            int asked = 0; bool May(DateTime queued, bool answer, string tool = "refused-by-the-check") => SetUp.MayFetch(tool, queued, () => { asked++; return answer; });
+            var together = DateTime.UtcNow; bool first = May(together, false), behind = May(together, true); int once = asked;
+            bool other = May(together, true, "another-of-the-check"), later = May(DateTime.UtcNow.AddSeconds(1), true);
+            if (first || behind || once != 1) throw new Exception($"asked {once} times for two tests put in line together"); if (!other || !later || asked != 3) throw new Exception("another build, or one started after the no, is not asked for");
+        });
         static void Launcher(Action<string, Action> step) => step("reported bug: Play takes the cap and the finished shaders of the build's own launcher (Vodka Continued)", () =>
         {
             void Must(bool ok, string what) { if (!ok) throw new Exception(what); }

@@ -69,10 +69,17 @@ namespace Ltl
         // Hustler and what is made from it, Tequila), Phantom's Native reads "unlimited" as 240, and those that take the word make it 1000. What a
         // program says of a refused value doesn't tell which one it is: LarpCity 1.4.2 says it in words of its own.
         public const string Uncapped = "1000";
+        // "Off" picked in Play also turns off a second limit the build sets by itself (LarpSandwich 0.2.3: just below the screen's refresh rate). One the player named stays.
+        internal static void OffIsOff(string env, Func<string, bool> has, IDictionary<string, string> set)
+        {
+            if (set.TryGetValue(env + "FRAME_RATE", out var rate) && !string.IsNullOrEmpty(rate) && NoCap(rate) && !set.ContainsKey(env + "FRAME_CAP_AUTO") && has(env + "FRAME_CAP_AUTO")) set[env + "FRAME_CAP_AUTO"] = "off";
+        }
         public static List<string> NoCapLines(string env, Func<string, bool> has)
         {
             var pack = Engine.All.FirstOrDefault(e => e.Env == env && e.NoCap.Length > 0); if (pack != null) return pack.NoCap.ToList();   // (a pack that says how its build is uncapped)
-            var l = new List<string>(); if (!CapFile.Is(env, has)) l.Add(env + "FRAME_RATE=" + Uncapped);   // (its cap is in a file: CapFile.cs)
+            var l = new List<string>(); if (Engine.All.Any(e => e.Env == env && OwnHome.CapsItself(e))) return l;   // (its cap is a line of its settings file, at its highest: the pack's ini)
+            if (!CapFile.Is(env, has)) l.Add(env + "FRAME_RATE=" + Uncapped);   // (its cap is in a file: CapFile.cs)
+            if (has(env + "FRAME_CAP_AUTO")) l.Add(env + "FRAME_CAP_AUTO=off");   // (LarpSandwich 0.2.3: a second limit just below the screen's refresh rate, on by itself)
             if (has(env + "VSYNC")) l.Add(env + "VSYNC=0");
             if (has(env + "FRAME_PACING")) l.Add(env + "FRAME_PACING=off");
             return l;
@@ -543,8 +550,8 @@ namespace Ltl
         }
         public class Row { public Dictionary<string, object> Key = new Dictionary<string, object>(); public int Pcs, Runs; public double Fps, Low1, Low01, FpsMin, FpsMax, Ram; public string LimitedBy, LabVersions; public List<object> PcRows = new List<object>(); public List<Run> RunList = new List<Run>(); }
         public class Run { public string Pc, At, LabVersion; public double Fps; public double? Low1, Low01; public int Of = 1; }
-        // what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
-        public static string LimitedBy(double? cpuMs, double? gpuMs) => cpuMs == null || gpuMs == null || double.IsNaN(cpuMs.Value) || double.IsNaN(gpuMs.Value) ? null : cpuMs > gpuMs * 1.15 ? "CPU" : gpuMs > cpuMs * 1.15 ? "GPU" : "both";
+        // what held it back (Frames.Limit, as on the Lab's own pages; the frame time is 1000 / fps here)
+        public static string LimitedBy(double? fps, double? cpuMs, double? gpuMs) => fps > 0 ? Frames.Limit(1000 / fps, cpuMs, gpuMs) : null;
         public static double Median(IEnumerable<double> xs) { var v = xs.OrderBy(x => x).ToArray(); if (v.Length == 0) return double.NaN; int m = v.Length / 2; return v.Length % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
         // Every run behind a PC's row, newest first: the relay's "all" list (22 Dec 2026). A feed without it gives the PC's own
         // number once, standing for its runs (Of), as the website does.
@@ -592,7 +599,7 @@ namespace Ltl
             var g = x.PcRows; var f = x.RunList.Select(r => r.Fps).ToList();
             x.Pcs = g.Count; x.Runs = g.Sum(r => (int)(Json.N(r, "runs") ?? 1)); x.FpsMin = f.Min(); x.FpsMax = f.Max();
             x.Fps = Tenth(RunAverage(g, "fps_median") ?? 0); x.Low1 = Tenth(RunAverage(g, "low_1") ?? 0); x.Low01 = Tenth(RunAverage(g, "low_01") ?? double.NaN);
-            x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value)); x.LimitedBy = LimitedBy(RunAverage(g, "cpu_busy_ms"), RunAverage(g, "gpu_busy_ms"));
+            x.Ram = Median(g.Select(r => Json.N(r, "ram_gb")).Where(v => v != null).Select(v => v.Value)); x.LimitedBy = LimitedBy(RunAverage(g, "fps_median"), RunAverage(g, "cpu_busy_ms"), RunAverage(g, "gpu_busy_ms"));
             // (the Lab versions the PCs measured with, newest first)
             x.LabVersions = string.Join(", ", g.Select(r => Json.S(r, "lab_version")).Where(v => !string.IsNullOrEmpty(v)).Distinct().OrderByDescending(v => Version.TryParse(Regex.Replace(v, @"[^\d.].*$", ""), out var pv) ? pv : new Version(0, 0)));
         }

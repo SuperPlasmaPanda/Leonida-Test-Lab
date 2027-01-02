@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Documents;
 
 namespace Ltl
@@ -61,6 +62,42 @@ namespace Ltl
                 finally { ui.win.Width = wide; ui.picked = null; }
                 Lab.Set("NewStart", "0"); ui.benchSig = null; ui.Settle(); Has("FPS ↓", "1% LOW", "FAIR"); Not("Turn on advanced mode");
             }));
+            // (with Windows at 125% or 175% the search box went from one width to the next and back for good: the window looked right, kept two
+            // processor cores busy and never got to what waits for a quiet moment)
+            step("title bar: fitting it comes to an end, however much is in it", () => Bench(() =>
+            {
+                ui.win.Show(); var search = (FrameworkElement)ui.win.FindName("HeadSearchBox"); var left = (Panel)ui.win.FindName("HeadLeft"); var filler = new Border { Height = 4 }; var bad = new List<string>(); int narrowed = 0;
+                left.Children.Add(filler);
+                try
+                {
+                    for (double w = 0; w <= 1500 && !(narrowed > 60 && search.Width == 110); w += 0.7)
+                    {
+                        filler.Width = w; int from = ui.headFits; ui.FitHeader(); for (int i = 0; i < 20; i++) { ui.win.UpdateLayout(); ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Loaded); }
+                        if (search.Width > 110 && search.Width < 170) narrowed++;
+                        if (ui.headFits - from > 8) bad.Add($"{U.F(w, "0.0")} more, box {search.Width}, fitted {ui.headFits - from} times");
+                    }
+                }
+                finally { left.Children.Remove(filler); ui.FitHeader(); ui.Settle(); }
+                if (narrowed == 0) throw new Exception("the search box never had to give way"); if (bad.Count > 0) throw new Exception($"{bad.Count} times without an end: " + string.Join("; ", bad.Take(5)));
+            }));
+            step("cards: the pointer on a card's edge stays on that card while it lifts", () =>
+            {
+                // (what the pointer is on is read from what was drawn last)
+                void Drawn() { for (int i = 0; i < 15; i++) { ui.win.UpdateLayout(); ui.win.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Background); System.Threading.Thread.Sleep(20); } }
+                using var lab = new MadeUpLab(ui); Lab.Set("NewStart", "0"); bool play = ui.playMode;
+                try
+                {
+                    lab.Build("ft-a-1.0"); lab.Build("ft-b-1.0"); ui.buildsStamp = null; ui.win.Show(); ui.SetMode(true); ui.Settle(); ui.Settle(); Drawn();
+                    var ic = ui.E<ItemsControl>("BuildCards"); var card = Down<Border>(ic, b => b.Tag as string == "ft-a-1.0" && b.ActualHeight > 0) ?? throw new Exception("no card");
+                    string At(double fromTop) => (CardOver(Shell.Under(card, new Point(card.ActualWidth / 2, fromTop), ic))?.Tag as string) ?? "none";
+                    double h = card.ActualHeight; string Edges() => string.Join(" ", new[] { -1.5, 1, h / 2, h - 2.5, h - 1, h + 1.5 }.Select(At));
+                    Is(Edges(), "none ft-a-1.0 ft-a-1.0 ft-a-1.0 ft-a-1.0 none", "at rest");
+                    // (the same places on the page, with the card 3 px higher)
+                    card.RenderTransform = new TranslateTransform(0, -3); Drawn(); string Raised(double y) => At(y + 3);
+                    Is(string.Join(" ", new[] { h / 2, h - 2.5, h - 1, h + 1.5 }.Select(Raised)), "ft-a-1.0 ft-a-1.0 ft-a-1.0 none", "lifted"); card.RenderTransform = new TranslateTransform();
+                }
+                finally { ui.SetMode(play); }
+            });
             step("leaderboard: the graph gives each part of the benchmark the same width, whatever its length", () =>
             {
                 var run = new RunGlance { Seconds = 90 }; run.Parts.Add(("City", 0, 60, 50)); run.Parts.Add(("Night", 60, 90, 45)); var parts = new[] { "City", "Night" }; string At(double s, params string[] of) => AlongGraph(run, s, of) is double x ? U.F(x, "0.00") : "none";
@@ -71,6 +108,7 @@ namespace Ltl
             {
                 using var lab = new MadeUpLab(ui); Lab.Set("NewStart", "1"); lab.Build("ft-a-1.0"); lab.Build("ft-b-1.0"); ui.Settle();
                 var a = ui.FirstAsk(ui.FindBuild("ft-a-1.0"), "ft-a-1.0-x", "series-x", new List<string> { "COMMUNITY=1", "VICTORY_VSYNC=0" }); var files = BenchmarkFiles(a);
+                a.Film = true; var film = BenchmarkFiles(a); a.Film = false; Is(string.Join(" ", film.Select(f => f[0] + (f.Contains("VIDEO=1") ? "+film" : "") + (f.Contains("COMMUNITY=1") ? "+shared" : ""))), "ft-a-1.0-x-warm+shared ft-a-1.0-x-r1+shared ft-a-1.0-x-video+film", "one more run, for its video");
                 Is(string.Join(" ", files.Select(f => f[0])), "ft-a-1.0-x-warm ft-a-1.0-x-r1", "what is queued"); if (!files[1].Contains("COMMUNITY=1") || !files.TrueForAll(f => f.Contains("ROUTE=" + LockedTest.Benchmark))) throw new Exception(string.Join(" ", files[1]));
                 Directory.CreateDirectory(Lab.Queue); var waits = Path.Combine(Lab.Queue, "tselftest-01.txt");
                 try
@@ -87,7 +125,7 @@ namespace Ltl
                     Runner.Current = a.Name + "-r1"; ui.Settle(); Has("Testing Ft A", "Loading its shaders: 4,928 of 26k"); Not("Compiling Ft A");
                 }
                 finally { Runner.Current = null; }
-                File.WriteAllText(Lab.R(a.Name + "-r1-status.txt"), "not run: the game folder is gone"); ui.Settle(); Not("could not start"); ui.start.GoneAt -= 6000; ui.Settle(); Has("could not start", "The game folder is gone.", "Try again", "Send a bug report"); Not("Find out why");
+                File.WriteAllText(Lab.R(a.Name + "-r1-status.txt"), "not run: the game folder is gone"); ui.Settle(); Not("could not start"); ui.start.GoneAt -= 6000; ui.Settle(); Has("could not start", "The game folder is gone.", "Try again", "Send this report"); Not("Find out why");
                 // (a Community test that crashed left no crash trail: once more with it, not shared)
                 var r1Of = a.Name + "-r1"; File.WriteAllText(Lab.R(r1Of + "-crash.txt"), "likely cause: the graphics card stopped\n"); File.WriteAllLines(Lab.R(r1Of + "-switches.txt"), files[1].Skip(1).Append("TIMER=0")); ui.start.Key = ui.benchSig = null; ui.Settle(); Has("closed before the test was done", "Find out why", "not shared");
                 var again = Setups.TrailLines(r1Of, a.Build, out var no); if (again == null || again[0] != a.Name + "-trail-r1" || again.Any(l => l.StartsWith("TIMER=") || l.StartsWith("COMMUNITY=")) || !again.Contains("VICTORY_VSYNC=0")) throw new Exception(no ?? string.Join(" ", again)); File.Delete(Lab.R(r1Of + "-crash.txt"));
@@ -99,20 +137,20 @@ namespace Ltl
                 Directory.CreateDirectory(Community.Sent); File.WriteAllText(Path.Combine(Community.Sent, r1 + ".json"), "{}"); ui.glanceFor = null; ui.Settle(); ui.Settle(); Has("Shared on the results website."); Not("Share my result");
                 ui.Follow(null, null); ui.Settle(); Has("Leaderboard");
             }));
-            step("the key in the game stops the test, and the tests that wait don't start", () => Bench(() =>
+            step("the key held in the game stops the test, a tap doesn't, and the tests that wait don't start", () => Bench(() =>
             {
+                int looks = 0; if (Overlay.Held(() => looks++ < 3, 300) || !Overlay.Held(() => true, 100)) throw new Exception("a tap or a held key");
                 using var lab = new MadeUpLab(ui); Directory.CreateDirectory(Lab.Queue); string waits = Path.Combine(Lab.Queue, "tselftest-02.txt"), paused = Path.Combine(Lab.Paused, "tselftest-02.txt");
                 try
                 {
-                    File.WriteAllLines(waits, new[] { "ft-b-1.0-x-r1", "ft-b-1.0" }); Runner.Current = "ft-a-1.0-x-r1"; ui.StopTest("ft-a-1.0-x-r9"); if (!File.Exists(waits)) throw new Exception("a key of a run that is over stops the one after it");
-                    ui.StopTest("ft-a-1.0-x-r1"); if (File.Exists(waits) || !File.Exists(paused)) throw new Exception("the waiting test is not paused");
+                    File.WriteAllLines(waits, new[] { "ft-b-1.0-x-r1", "ft-b-1.0" }); Runner.Current = "ft-a-1.0-x-r1"; ui.StopTest("ft-a-1.0-x-r1"); if (File.Exists(waits) || !File.Exists(paused)) throw new Exception("the waiting test is not paused");
                     ui.Follow("ft-b-1.0-x", "ft-b-1.0"); Runner.Current = "ft-b-1.0-x-warm"; ui.StopTest(Runner.Current); if (File.Exists(paused) || ui.Following.Name != null) throw new Exception("the first test's own runs still wait");
                 }
                 finally { Runner.Current = null; QueuePause.Off(); File.Delete(waits); File.Delete(paused); ui.Follow(null, null); }
             }));
             step("first test: what went wrong, in plain words", () =>
             {
-                string W(string crash, string status, string issue = null) { var w = WentWrong("VODKA", crash, status, issue); return w.Head + " | " + w.Why; }
+                string W(string crash, string status, string issue = null) { var w = FailedTest.WentWrong("VODKA", crash, status, issue); return w.Head + " | " + w.Why; }
                 Is(W("", "not run: the disk is full (3%, 00:12)"), "The test of VODKA could not start | The disk is full.", "not started"); Is(W("", "build failed: no compiler"), "VODKA could not be compiled | Build failed: no compiler.", "not built");
                 Is(W("", "done (x)", "not counted: the window lost the focus"), "The test of VODKA didn't count | The window lost the focus.", "not counted"); Is(W("", ""), "The test of VODKA didn't count | It ended without a result.", "nothing known");
                 if (!W("a record with nothing in it", "").StartsWith("VODKA closed before the test was done | ")) throw new Exception(W("a record with nothing in it", ""));

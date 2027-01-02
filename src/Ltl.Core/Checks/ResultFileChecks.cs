@@ -192,6 +192,8 @@ namespace Ltl
                 }
                 finally { Runner.Cleaning = false; }
             });
+            SavePlacesChecks.Run(step);
+            BuildSpaceChecks.Run(step);
             Report7Checks.Run(step);   // (GitHub issue #7: time alignment)
             Report19Checks.Run(step);   // (GitHub issue #19: seconds, freezes and files without times)
             Report27Checks.Run(step);   // (GitHub issue #27: exact seconds from microsecond times)
@@ -226,6 +228,22 @@ namespace Ltl
                 if (said.Presses != "4@8,1@12.5" || said.Sticks != "R0.6:0@5+10,L0:-1@20+36000") throw new Exception("Said as: " + said);
                 try { KeyScripts.Masks(new[] { "5s dance" }); } catch (InvalidDataException) { return; }
                 throw new Exception("An unknown line was dropped without a word");
+            });
+            step("presses in a file, for a build that takes keys only in front", () =>
+            {
+                var d = Path.Combine(Path.GetTempPath(), "ltl-keys-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d);
+                try
+                {
+                    string knows = Path.Combine(d, "knows.exe"), not = Path.Combine(d, "not.exe"), file = Path.Combine(d, "x-keys.txt");
+                    File.WriteAllText(knows, "MZ\0ENGINEHOOK_KEYS_FILE\0" + new string('x', 4096)); File.WriteAllText(not, "MZ\0ENGINEHOOK_KEYS\0" + new string('y', 4096));
+                    var env = new Dictionary<string, string>();
+                    if (KeyScripts.GiveFile(not, "ENGINEHOOK_", file, env) || env.Count != 0 || File.Exists(file)) throw new Exception("given to a build that doesn't read it");
+                    if (!KeyScripts.GiveFile(knows, "ENGINEHOOK_", file, env) || env["ENGINEHOOK_KEYS_FILE"] != file) throw new Exception("not given");
+                    KeyScripts.Press(file); KeyScripts.Press(file);
+                    if (File.ReadAllText(file) != "Enter 0.12 0\nEnter 0.12 0\n") throw new Exception("written as: " + File.ReadAllText(file));
+                    env["ENGINEHOOK_KEYS_FILE"] = "mine"; if (KeyScripts.GiveFile(knows, "ENGINEHOOK_", file, env) || env["ENGINEHOOK_KEYS_FILE"] != "mine") throw new Exception("a test's own file was replaced");
+                }
+                finally { Directory.Delete(d, true); }
             });
             step("camera flight by a Lua script", () =>
             {
@@ -309,6 +327,8 @@ namespace Ltl
                 Is(@"larp-gpu\src\nvprofile.rs", NvHeapSetting.Kind.Bit, "larp"); Is("the driver's heap (shader heap)", NvHeapSetting.Kind.None, null); Is("shader heap: 512 MiB", NvHeapSetting.Kind.None, null);
                 Is("VIctory Suspect (shader heap)", NvHeapSetting.Kind.Size, "Suspect (shader heap)");
                 const string room = "PC renderer: the driver should keep more room for this program's programs, and only an administrator may say so (NvAPI_DRS_SetSetting: -137): start it as administrator once";
+                const string only = "PC renderer: the driver keeps only 512 MiB for this program's programs, with which it has been seen to end the game";
+                Is(only, NvHeapSetting.Kind.Size, "Hustler (shader heap)"); if (!HeapNote.LogSaysMissing(only)) throw new Exception("Xiaohu's log line");
                 Is(room, NvHeapSetting.Kind.Size, "Hustler (shader heap)"); Is("the shader heap / DXCache settings are not set", NvHeapSetting.Kind.Size, "Hustler (shader heap)");
                 foreach (var odd in new[] { "darner", "my-build_2", "6build", "" }) if (NvHeapSetting.ProfileName(System.Text.Encoding.ASCII.GetBytes(room), odd) is var named && (!NvHeapSetting.BuildsOwn(named) || named == NvHeapSetting.LarpProfile)) throw new Exception(odd + ": " + named);
                 if (!HeapNote.LogSaysMissing(room) || HeapNote.LogSaysMissing("PC renderer: the driver keeps 2048 MiB for this program's programs")) throw new Exception("Hustler's log line");

@@ -1,0 +1,53 @@
+{
+ "about": "Public issue 75, Lab 4.0.1: a build added by its program in a folder \"native\" (Tequila) got the name and the shader folder of Vodka Continued, which has its program in such a folder too and was added after it",
+ "lab": "4.0.1",
+ "added_with": null,
+ "builds": [
+  {
+   "folder": "1/some-build",
+   "programs": [
+    "larp"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "Some build 1"
+  },
+  {
+   "folder": "LarpSandwich-Native-v0.2.0-experimental-2-win64_2",
+   "programs": [
+    "bin/larp"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "LarpSandwich-Native-v0.2.0-experimental-2-win64_2"
+  },
+  {
+   "folder": "tequila-0.8.1",
+   "programs": [
+    "tequila",
+    "native/tequila"
+   ],
+   "pick": "native/tequila",
+   "prefix": "TEQUILA",
+   "how": "program",
+   "shown": "tequila-0.8.1"
+  },
+  {
+   "folder": "vodka-continued-win64",
+   "programs": [
+    "native/larp"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "vodka-continued-win64"
+  }
+ ],
+ "tests": [],
+ "was": {
+  "names": true,
+  "tests": []
+ }
+}

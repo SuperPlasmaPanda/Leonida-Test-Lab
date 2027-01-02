@@ -17,11 +17,12 @@ namespace Ltl
     static class SettingsRows
     {
         // Raised when a rule or a row changes, so that pages kept by an older version are worked out again.
-        public const int Version = 2;
+        public const int Version = 3;
         // State: ok, bad (the log shows something else), warn (worth knowing), info (not asked, or the log does not tell).
         public class Row { public string Name, Asked, Got, State, Tip; }
+        // Left: what was left out, with its proof (null on a page read from its file: the file has it as left_out).
         // Hitches, Shaders: the log's own lines of them in the timed seconds; -1: no log, or none with the time on its lines.
-        public class Page { public List<Row> Rows = new List<Row>(); public int Hitches = -1, Shaders = -1; }
+        public class Page { public List<Row> Rows = new List<Row>(); public int Hitches = -1, Shaders = -1; public LeftOut.Seen Left; }
 
         internal const string Silent = "Not in the log";
         static string State(params bool?[] verdicts) => verdicts.Contains(false) ? "bad" : verdicts.Contains(true) ? "ok" : "info";
@@ -41,7 +42,7 @@ namespace Ltl
             SettingsCheck.Item item(string name) => r.Items.FirstOrDefault(i => i.Name == name) ?? new SettingsCheck.Item { Name = name };
             void add(string name, string ask, string got, string state, string tip = null) => p.Rows.Add(new Row { Name = name, Asked = ask, Got = got, State = state, Tip = tip });
 
-            var size = item("Picture size"); var aSize = Asked(size, "RESOLUTION"); var gotSize = SizeIn(size, aSize) ?? (u.OutW > 0 && !u.Counted ? u.OutW + "x" + u.OutH : null) ?? game?.GetValueOrDefault("picture size");
+            var size = item("Picture size"); var aSize = InShape(Asked(size, "RESOLUTION"), Asked(size, "ASPECT")); var gotSize = SizeIn(size, aSize) ?? (u.OutW > 0 && !u.Counted ? u.OutW + "x" + u.OutH : null) ?? game?.GetValueOrDefault("picture size");
             add("Resolution", aSize == null ? null : Times(aSize), gotSize == null ? Silent : Times(gotSize), Regex.IsMatch(aSize ?? "", @"^\d+x\d+$") ? State(size.Ok) : "info", "The picture the game outputs (its back buffer)");
 
             var up = item("Upscaler / RR"); var mode = item("Upscaler mode"); var aUp = Asked(up, "UPSCALER"); var aMode = Asked(mode, "UPSCALER_SCALE") ?? mode.Asked.Select(l => l.Substring(l.IndexOf('=') + 1).Trim()).LastOrDefault();
@@ -66,6 +67,9 @@ namespace Ltl
             foreach (var i in r.Items.Where(i => !Regex.IsMatch(i.Name, "^(Picture size|Upscaler / RR|Upscaler mode|Frame cap|Frame generation|Motion blur)$") && (i.Asked.Count > 0 || i.Ok == false)))
                 add(i.Name.Split('(')[0].Trim(), string.Join(", ", i.Asked.Select(l => l.Substring(l.IndexOf('=') + 1).Trim())), i.Said == "" ? Silent : Regex.Replace(i.Said.Length > 300 ? i.Said.Substring(0, 300) + "…" : i.Said, @"^\S+Z\s+[A-Z]+\s+[\w:]+:\s*", ""), State(i.Ok));
 
+            // what the run did not draw, and how much it did (LeftOut.cs)
+            p.Rows.AddRange(LeftOut.Rows(p.Left = LeftOut.Read(asked, log, timed), kept));
+
             // a benchmark runs with no controller
             var on = Regex.Match(pad ?? "", @"host pads: connected: (.+?) slot="); var given = SettingsCheck.Asked(asked).Select(l => l.Split(new[] { '=' }, 2)).ToList();
             add("Controller", given.Any(l => Regex.IsMatch(l[0], @"^[A-Z0-9]+_(VKX_)?DUALSENSE$") && l[1].Trim() == "0") ? "DualSense off" : null, on.Success ? on.Groups[1].Value.Replace(" Wireless Controller", "") + " connected" : kept ? "None" : Silent, on.Success ? "warn" : kept ? "ok" : "info", "A controller reaching the game can move the view during the timing");
@@ -78,6 +82,12 @@ namespace Ltl
             return p;
         }
 
+        // The size asked, when a shape is asked beside it: as many lines, in that shape (PictureShape.cs).
+        static string InShape(string size, string shape)
+        {
+            var m = Regex.Match(size ?? "", @"^\d+x(\d+)$"); if (!m.Success) return size;
+            int h = int.Parse(m.Groups[1].Value); return shape switch { "4:3" => $"{h * 4 / 3}x{h}", "21:9" => $"{h * 43 / 18}x{h}", "32:9" => $"{h * 32 / 9}x{h}", _ => size };
+        }
         // The size in the line that decided: the one the upscaler makes; else the one asked when it is there, else the first.
         static string SizeIn(SettingsCheck.Item i, string asked)
         {

@@ -1,5 +1,5 @@
-// The video of a run, where something outside the Lab filmed it. The Lab makes no videos: it shows one when a small file, video.txt, lies in the
-// run's folder beside run.json:
+// The video of a run, filmed by the Lab (Film.cs, VIDEO=1) or by something outside it. A small file, video.txt, in the run's folder beside
+// run.json says which it is:
 //   FILE=<an .mp4: a full path, or one from the Lab's own folder>
 //   START=<the second of the video at which the timed part begins>
 //   SECONDS=<how much of the timed part is in it>
@@ -27,6 +27,12 @@ namespace Ltl
             var run = Json.Parse(U.Read(Path.Combine(runDir, "run.json"))); v.Label = Json.S(run, "label"); v.Build = BugReport.UsedBuild(run); v.Test = Json.S(run, "route") is { Length: > 0 } route ? route : "deck-spin";
             v.When = System.IO.File.GetLastWriteTimeUtc(v.File); return v;
         }
+        // What such a file says, as Read reads it. (A video in the Lab's own folder by its place in there: the Lab may be moved)
+        internal static List<string> Lines(string file, string root, double start, double seconds, List<(double From, double To)> zones)
+        {
+            var l = new List<string> { "FILE=" + (Paths.In(file, root) ? Path.GetRelativePath(root, file) : file), FormattableString.Invariant($"START={start:0.000}"), FormattableString.Invariant($"SECONDS={seconds:0.000}") };
+            if (zones.Count > 0) l.Add("ZONES=" + string.Join(" ", zones.Select(z => FormattableString.Invariant($"{z.From:0.000}-{z.To:0.000}")))); return l;
+        }
         // Null: it names no video the Lab would open.
         internal static RunVideo Read(string[] note, string root)
         {
@@ -40,6 +46,16 @@ namespace Ltl
             // (a game that crashed: the video ends before the test's last part does)
             foreach (var (from, to) in zones) if (Math.Min(to, seconds) - from > 0.1) v.Parts.Add((start + from, start + Math.Min(to, seconds)));
             return v.Parts.Count == 0 ? null : v;
+        }
+
+        // How long each part of a run's test was, by its -timed.txt; none in there: one part.
+        internal static List<double> PartsOf(string label, double whole) => FlightTrim.Zones(U.Lines(Lab.R(label + "-timed.txt")).ToArray(), "zones") is { Count: > 0 } z ? z.Select(p => p.To - p.From).ToList() : new List<double> { whole };
+        // A second of one run's test in another run of the same test: the same second of the same part (its parts can be a few pictures longer or
+        // shorter). From: where that part begins there. null: the two don't have the same parts.
+        internal static (double From, double At)? Same(IList<double> parts, IList<double> there, double at)
+        {
+            if (parts.Count != there.Count || parts.Count == 0) return null; double before = 0; int i = 0; while (i < parts.Count - 1 && at >= parts[i]) { at -= parts[i]; before += there[i++]; }
+            return (before, before + Math.Clamp(at, 0, there[i]));
         }
 
         // Two videos that can be compared: the first of each that show the same test. Null: there are none.

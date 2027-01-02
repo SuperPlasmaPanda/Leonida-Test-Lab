@@ -82,22 +82,29 @@ namespace Ltl
                 // (--wait: started by a window that is restarting itself; it is closing.)
                 if (!mine && args.Contains("--wait")) { try { mine = m.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
                 using var here = new System.Threading.Mutex(true, MainUi.FolderName, new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out bool free);
+                if (MainUi.Kept) { if (!mine) { here.Dispose(); m.Dispose(); } /* (its box may stay up: it must not keep the Lab, or a second try, from opening) */ MainUi.AskBack(mine, args.Contains("--not-opened"), Ask, Tell); return 0; }
                 if (!mine && free) { BringToFront(); Tell(MainUi.OtherOpen); return 0; }
                 if (!mine) { if (MainUi.PlayArg != null) MainUi.RequestPlay(MainUi.PlayArg); BringToFront(); return 0; }
                 CosmicShortcut.LeftOver();   // (only the one window: an agent's process took the open window's key out of a game being played)
-                Lab.MoveIntoData(); Engine.WriteList(); MixedUp.Once(); MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
+                if (MainUi.GoBackFirst(Ask, Tell)) return 0;   // (before anything changes a list)
+                Lab.MoveIntoData(); Engine.WriteList(); MixedUp.AtStart(); MainUi.ForgetOld(); MainUi.FinishUpdate(); System.Threading.Tasks.Task.Run(() => NativeParts.ForgetOld(OwnTemp.Before));
                 new MainUi().Run();
             }
+            MainUi.WatchUpdate();
             return 0;
         }
         // A message in a window of its own, before the Lab's own window can be made (Windows' message box); on the error stream too.
-        static void Tell(string words)
+        static void Tell(string words) => Shown(words, "OK", null);
+        static bool Ask(string words) => Shown(words, "Yes", "No");
+        static bool Shown(string words, string yes, string no)
         {
-            Console.Error.WriteLine(words); var frame = new Avalonia.Threading.DispatcherFrame();
-            var ok = new Avalonia.Controls.Button { Content = "OK", MinWidth = 88, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center, IsDefault = true, IsCancel = true };
-            var all = new Avalonia.Controls.StackPanel { Margin = new Thickness(20), Spacing = 18 }; all.Children.Add(new Avalonia.Controls.TextBlock { Text = words, TextWrapping = TextWrapping.Wrap }); all.Children.Add(ok);
+            Console.Error.WriteLine(words); var frame = new Avalonia.Threading.DispatcherFrame(); bool said = false;
+            Avalonia.Controls.Button Button(string text, bool sure) => new() { Content = text, MinWidth = 88, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center, IsDefault = sure, IsCancel = !sure || no == null };
+            var row = new Avalonia.Controls.StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right }; var ok = Button(yes, true); row.Children.Add(ok);
+            var all = new Avalonia.Controls.StackPanel { Margin = new Thickness(20), Spacing = 18 }; all.Children.Add(new Avalonia.Controls.TextBlock { Text = words, TextWrapping = TextWrapping.Wrap }); all.Children.Add(row);
             var w = new Avalonia.Controls.Window { Title = "Leonida Test Lab", Width = 460, SizeToContent = Avalonia.Controls.SizeToContent.Height, CanResize = false, WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen, Content = all };
-            ok.Click += (s, e) => w.Close(); w.Closed += (s, e) => frame.Continue = false; w.Show(); Avalonia.Threading.Dispatcher.UIThread.PushFrame(frame);
+            if (no != null) { var refuse = Button(no, false); refuse.Click += (s, e) => w.Close(); row.Children.Add(refuse); }
+            ok.Click += (s, e) => { said = true; w.Close(); }; w.Closed += (s, e) => frame.Continue = false; w.Show(); Avalonia.Threading.Dispatcher.UIThread.PushFrame(frame); return said;
         }
         // The window that is open already.
         static void BringToFront()

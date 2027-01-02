@@ -1,0 +1,135 @@
+{
+ "name": "EngineHook",
+ "version": "3.2.0",
+ "page": "https://git.gtahub.st/system/EngineHook-archive",
+ "source": "https://git.gtahub.st/system/EngineHook-archive",
+ "prefix": "ENGINEHOOK_",
+ "code": ["apps", "crates"],
+ "download": {
+  "folder": "EngineHook-3.2",
+  "program": "enginehook"
+ },
+ "facts": {
+  "start": {
+   "says": "`enginehook.exe run <game program> --execute`. It knows no --console and ends with code 2 when it gets one. Without any argument its launcher opens.",
+   "is": {
+    "kind": "run",
+    "options": {
+     "--strict": {
+      "value": false
+     },
+     "--execute": {
+      "value": false
+     }
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["apps/enginehook/src/main.rs", "    Run {\n        exe: PathBuf,\n        #[arg(long)]\n        strict: bool,\n        #[arg(long)]\n        execute: bool,"],
+    ["apps/enginehook/src/main.rs", "fn opens_launcher(args: usize) -> bool {"]
+   ],
+   "seen": "a tester's log of 30 Dec 2026, with Lab 4.0.2"
+  },
+  "refuses": {
+   "says": "It ends at once when ENGINEHOOK_DATA_DIR is set.",
+   "is": [
+    {
+     "variable": "ENGINEHOOK_DATA_DIR",
+     "code": 1,
+     "says": "ENGINEHOOK_DATA_DIR is no longer read: ENGINEHOOK_HOME names the whole data folder"
+    }
+   ],
+   "from": "source",
+   "proof": [
+    ["crates/enginehook-host/src/config.rs", "ENGINEHOOK_DATA_DIR is no longer read: ENGINEHOOK_HOME names the whole data folder"]
+   ]
+  },
+  "cap": {
+   "says": "60 fps unless enginehook-settings.ini in its data folder says otherwise. No variable changes it. No limit: fps_cap = uncapped.",
+   "is": {
+    "default": 60,
+    "numbers": [20, 1000],
+    "file": {
+     "at": "{home}/enginehook-settings.ini",
+     "key": "fps_cap",
+     "words": {
+      "uncapped": 1000,
+      "auto": 60
+     },
+     "also": ["first_start"]
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["crates/enginehook-settings/src/model.rs", "fps_cap: FpsCap::whole(60)"],
+    ["crates/enginehook-settings/src/cap.rs", "\"uncapped\" => Some(FpsCap::Uncapped)"],
+    ["crates/enginehook-settings/src/file.rs", "pub const FILE_NAME: &str = \"enginehook-settings.ini\";"]
+   ]
+  },
+  "shaders": {
+   "says": "In ENGINEHOOK_CACHE_DIR, else `cache` in its data folder. LOCALAPPDATA doesn't count. Made with `precompile`.",
+   "is": {
+    "variable": "ENGINEHOOK_CACHE_DIR",
+    "else": "{home}/cache",
+    "in": "{cache}/fake",
+    "count": 40000
+   },
+   "from": "source",
+   "proof": [
+    ["crates/enginehook-host/src/config.rs", "choose(\"ENGINEHOOK_CACHE_DIR\", \"cache_dir\", file.cache_dir)"]
+   ]
+  },
+  "saves": {
+   "says": "saves/7952987A in its data folder.",
+   "is": {
+    "else": "{home}/saves"
+   },
+   "from": "source",
+   "proof": [
+    ["crates/enginehook-host/src/layout.rs", "pub const SAVES: &str = \"saves\";"]
+   ]
+  },
+  "data_home": {
+   "says": "ENGINEHOOK_HOME, else `data` beside the program. enginehook.toml can name another. It may not lie inside the cache folder.",
+   "is": {
+    "variable": "ENGINEHOOK_HOME",
+    "else": "{beside}/data"
+   },
+   "from": "source",
+   "proof": [
+    ["crates/enginehook-host/src/config.rs", "choose(\"ENGINEHOOK_HOME\", \"data_dir\", file.data_dir)"]
+   ]
+  },
+  "launcher": {
+   "says": "The program is its own launcher. It keeps everything in the data folder beside it.",
+   "from": "source",
+   "proof": [
+    ["apps/enginehook/src/main.rs", "fn opens_launcher(args: usize) -> bool {"]
+   ],
+   "ideas": "Names a damaged game file before the start; says how much room the preparation needs; clears what older versions left."
+  },
+  "questions": {
+   "says": "None known when started with `run`.",
+   "is": {},
+   "from": "guess"
+  },
+  "leave_out": {
+   "says": "Never on Max's PC. The first maker's page is gone; SavageCore/EngineHook carries it on (3.3, 30 Dec 2026).",
+   "from": "run"
+  }
+ },
+ "words": {
+  "unlimited": true,
+  "can be; the file counts": false,
+  "render.pack": false,
+  "created.bin": false,
+  "uw-options.ini": false,
+  "is no longer read": true,
+  "Arguments for the title, after `--`": false,
+  "WebView2": false,
+  "tauri": false,
+  "egui": false,
+  "native-later": false
+ },
+ "variables": "ENGINEHOOK_ARCHIVE_CHECK ENGINEHOOK_ASYNC_LOG ENGINEHOOK_ASYNC_LOG_MS ENGINEHOOK_AUDIO_CAPTURE ENGINEHOOK_AUDIO_CAPTURE_OF ENGINEHOOK_AUDIO_TONE ENGINEHOOK_BUILD ENGINEHOOK_CACHE_DIR ENGINEHOOK_CAPTURE ENGINEHOOK_CARD_TEST ENGINEHOOK_CLZERO_ASK ENGINEHOOK_COMMIT ENGINEHOOK_CONFIG ENGINEHOOK_CONTROLS ENGINEHOOK_CRASH_SAVE ENGINEHOOK_DARK_TITLE ENGINEHOOK_DATA_DIR ENGINEHOOK_DERIVE_SOURCE_HASH ENGINEHOOK_DPI_AWARE ENGINEHOOK_DUALSENSE ENGINEHOOK_EXIT_CHILD ENGINEHOOK_FILE_BUFFERED ENGINEHOOK_FULLSCREEN ENGINEHOOK_GAMEPAD_LOG ENGINEHOOK_GAMEPAD_SHIM ENGINEHOOK_GAME_DIR ENGINEHOOK_GENERIC_PADS ENGINEHOOK_HID_PADS ENGINEHOOK_HOME ENGINEHOOK_HOST_LOCK_CHILD ENGINEHOOK_ICON ENGINEHOOK_IMAGE_HOLD ENGINEHOOK_IMAGE_WATCH ENGINEHOOK_IME_ENGLISH ENGINEHOOK_INPUT_RECORD ENGINEHOOK_INPUT_REPLAY ENGINEHOOK_KEEP_AWAKE ENGINEHOOK_KEEP_RAM_GB ENGINEHOOK_KEYS ENGINEHOOK_KEYS_FILE ENGINEHOOK_LOD_SCALE ENGINEHOOK_LOG ENGINEHOOK_LOG_FILE ENGINEHOOK_LOG_SYNC ENGINEHOOK_MAP_DRAG_INVERT ENGINEHOOK_MAP_DRAG_SENS ENGINEHOOK_MAX_STEP ENGINEHOOK_MENU_MOUSE ENGINEHOOK_MENU_PLAY ENGINEHOOK_MNK ENGINEHOOK_MOUSE_CAPTURE ENGINEHOOK_MOUSE_FLOOR ENGINEHOOK_MOUSE_INVERT_Y ENGINEHOOK_MOUSE_SENS ENGINEHOOK_MOUSE_STICK ENGINEHOOK_MOUSE_WARP ENGINEHOOK_NATIVE_MOUSE ENGINEHOOK_ONE_PAD ENGINEHOOK_OPTIONS ENGINEHOOK_PAD_BUTTONS ENGINEHOOK_PAD_LIGHT ENGINEHOOK_PAD_LOG ENGINEHOOK_PAD_SECONDS ENGINEHOOK_PAD_TITLE_LIGHT ENGINEHOOK_PAD_TOUCHPAD ENGINEHOOK_PAD_TRIGGER_EFFECTS ENGINEHOOK_PAD_TRIGGER_MOTORS ENGINEHOOK_PANIC_CHILD ENGINEHOOK_PHASE_CHILD ENGINEHOOK_POKE ENGINEHOOK_PROMPTS ENGINEHOOK_RAM_TRIM ENGINEHOOK_RELAUNCHED_FROM ENGINEHOOK_ROOT_SOURCE_HASH ENGINEHOOK_SAMPLER ENGINEHOOK_SAMPLER_FOCUS ENGINEHOOK_SAMPLER_HZ ENGINEHOOK_SAMPLER_THREADS ENGINEHOOK_SAVE_CAPTURE ENGINEHOOK_SAVE_PROBE ENGINEHOOK_SAVE_PROBE_EXIT ENGINEHOOK_SHADER_ONLY ENGINEHOOK_SHADER_SAVE ENGINEHOOK_SHOW_CONSOLE ENGINEHOOK_SKIP_FILE_CHECK ENGINEHOOK_SKIP_TITLE_ASSERTS ENGINEHOOK_SKIP_TO_IIS ENGINEHOOK_SMALL_CULL ENGINEHOOK_STACKS ENGINEHOOK_STACKS_AT_KILL ENGINEHOOK_STAGES_SOURCE_HASH ENGINEHOOK_TEST_TITLES ENGINEHOOK_TIMER_LOG ENGINEHOOK_TITLE_AFFINITY ENGINEHOOK_TITLE_PATCH ENGINEHOOK_TITLE_WATCHDOG ENGINEHOOK_TRAINER ENGINEHOOK_TRANSLATOR_SOURCE_HASH ENGINEHOOK_TRAP_LOG ENGINEHOOK_VEHICLE_AUTO_CENTER ENGINEHOOK_VOICE_LOG ENGINEHOOK_WARP ENGINEHOOK_WATCH ENGINEHOOK_WHEEL_SCROLL_INVERT ENGINEHOOK_WHEEL_SENS ENGINEHOOK_WINDOW_MAX ENGINEHOOK_WINDOW_OFFSCREEN ENGINEHOOK_WORKSPACE ENGINEHOOK_X ENGINEHOOK_XMA_DUMP ENGINEHOOK_XMA_PRIORITY"
+}

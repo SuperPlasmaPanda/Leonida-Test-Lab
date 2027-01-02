@@ -96,6 +96,7 @@ namespace Ltl
             //  hung 0x887a0006, reset 0x887a0007 are read the same as when Windows reports them)
             var exit = Regex.Match(head, @"exit code: (0x[0-9a-f]{8}) \((-?\d+)\)"); string exitHex = exit.Success ? exit.Groups[1].Value : "";
             if (code == "" && Regex.IsMatch(exitHex, "^0x887a000[5-7]$")) code = exitHex;
+            if (Regex.Match(head, "(?m)^" + RefusedAtStart.Line + @"(\S+)") is { Success: true } no) return $"the build doesn't know {no.Groups[1].Value}, which the Lab gave it, and ended itself";
             var lost = Regex.Match(head, @"(?m)^graphics card lost: .+$");
             if (lost.Success)
             {
@@ -116,8 +117,7 @@ namespace Ltl
             if (head.Contains("hang:")) return "the game stopped answering (a hang), with no crash";
             // (Windows refused the DirectX version the program asks for; the program returns that as its exit code, or says it before it closes)
             if (Regex.IsMatch(exitHex + "\n" + record, "(?i)0x887e0003"))
-                return head.Contains(LacksDirectXLine) ? NoDirectX + ": " + Runtimes.DirectXFile + " is not beside its program. Open the build's own launcher once and let it finish its setup, or unpack the build's whole download again"
-                    : "Windows refused the DirectX version this build asks for (0x887E0003): its " + Runtimes.DirectXFile + " is of another version than its program, or damaged. Unpack the build's whole download again";
+                return DirectXRefused(head.Contains(LacksDirectXLine));
             var own = Regex.Match(head, @"(?m)^the game's own crash report: .+$");
             if (own.Success && !exc.Success)
             {
@@ -152,6 +152,10 @@ namespace Ltl
 
         // A build without the DirectX 12 file it was made to run with: a download not fully unpacked or not set up, no crash of its code.
         internal const string NoDirectX = "the build's own DirectX 12 file is missing";
+        // What 0x887E0003 means for a game or a build's own tool (lacks: Runtimes.LacksDirectX of its program).
+        internal static string DirectXRefused(bool lacks) =>
+            lacks ? NoDirectX + ": " + Runtimes.DirectXFile + " is not beside its program. Open the build's own launcher once and let it finish its setup, or unpack the build's whole download again"
+                : "Windows refused the DirectX version this build asks for (0x887E0003): its " + Runtimes.DirectXFile + " is of another version than its program, or damaged. Unpack the build's whole download again";
         internal const string LacksDirectXLine = "not beside the program: " + Runtimes.DirectXFile;
 
         // A build that asks the person for something before it starts (a file it needs, say) and gets a no ends itself with a code of its

@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
 #[allow(dead_code)]
 mod bench;
 #[allow(dead_code)]
+mod chain;
+#[allow(dead_code)]
 mod scene;
 #[allow(dead_code)]
 mod memory;
@@ -37,6 +39,20 @@ extern "C" fn ltl_same(_: i32, _: u32) -> i32 { 0 }
 #[unsafe(no_mangle)]
 extern "C" fn ltl_same_tick(_: i32, _: i32) {}
 #[unsafe(no_mangle)]
+extern "C" fn ltl_same_leaves(_: i32) {}
+#[unsafe(no_mangle)]
+extern "C" fn ltl_waves(_: *mut f32) -> i32 { 0 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_noise(_: i32) -> i32 { 1 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_poses(_: i32) -> i32 { 1 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_places_guarded(_: i32) -> i32 { 1 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_poses_told(_: *mut i32) -> i32 { 0 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_person_pose(_: *const [u64; 2], _: *mut u32) -> i32 { -1 }
+#[unsafe(no_mangle)]
 extern "C" fn ltl_display(_: i32) -> i32 { 1 }
 #[unsafe(no_mangle)]
 extern "C" fn ltl_message_sounds(_: i32) -> i32 { 1 }
@@ -48,6 +64,8 @@ extern "C" fn ltl_time_of_day() -> i32 { 0 }
 extern "C" fn ltl_frame(seconds: f32) -> i32 { i32::from(seconds <= 0.0) }
 #[unsafe(no_mangle)]
 extern "C" fn ltl_frame_number() -> i64 { -1 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_waited(_: *mut [i64; 8]) -> i32 { 0 }
 #[unsafe(no_mangle)]
 extern "C" fn ltl_clocks_together(_: u32) -> i32 { -1 }
 #[unsafe(no_mangle)]
@@ -94,6 +112,8 @@ extern "C" fn ltl_draws(_: *mut f32) {}
 extern "C" fn ltl_thing_place(_: i32, _: *const [u64; 2], _: *const f32, _: *mut usize, _: i32) -> i32 { -1 }
 #[unsafe(no_mangle)]
 extern "C" fn ltl_own_numbers(_: i32, _: *const [u64; 2], _: *const u16, _: i32) -> i32 { -1 }
+#[unsafe(no_mangle)]
+extern "C" fn ltl_things(_: *const f32, _: f32, _: *mut u8, _: i32) -> i32 { -1 }
 
 /// The clock std::time::Instant and bench.rs read: the game's, in nanoseconds, not this PC's.
 static CLOCK: AtomicI64 = AtomicI64::new(START);

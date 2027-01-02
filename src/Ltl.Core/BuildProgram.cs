@@ -21,8 +21,11 @@ namespace Ltl
         public static string NameOf(object run)
         {
             var b = Json.S(run, "benchmark_build"); if (string.IsNullOrEmpty(b)) return Json.S(run, "build");
+            // (the build has another name since, or its folder another place: its ID says which one it is, for older runs the program's path)
+            if (BuildIds.NameNow(Json.S(run, "build_id"), Regex.Replace(Bare(b), @" \([^()]*\)$", ""), Path.GetDirectoryName(Paths.Local(Json.S(run, "exe") ?? ""))) is string now)
+            { var m = Regex.Match(Bare(b), @" \([^()]*\)$"); b = now + m.Value; }
             // (a run made while its build had a name others had too, "native": the program's path says which build it was, MixedUp.cs)
-            if (Json.S(run, "exe") is { Length: > 0 } of && Path.GetDirectoryName(Paths.Local(of)) is { Length: > 0 } at && !Paths.In(at, Lab.Builds)
+            else if (Json.S(run, "exe") is { Length: > 0 } of && Path.GetDirectoryName(Paths.Local(of)) is { Length: > 0 } at && !Paths.In(at, Lab.Builds)
                 && Regex.Replace(Bare(b), @" \([^()]*\)$", "") is var had && U.BuildName(at) is { Length: > 0 } its && !its.Equals(had, StringComparison.OrdinalIgnoreCase) && U.NamesBefore(at).Contains(had, StringComparer.OrdinalIgnoreCase)) b = its;
             b = Full(Bare(b), Json.S(run, "exe"));
             return Asked(run) is not string t ? b : NameWith(b, Json.S(run, "path_tracing") == LeftOut ? "path tracing " + LeftOut : t);

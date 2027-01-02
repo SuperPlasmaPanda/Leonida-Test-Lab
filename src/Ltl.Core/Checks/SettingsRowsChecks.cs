@@ -20,7 +20,7 @@ namespace Ltl
             "2026-12-22T17:07:56.920701Z  INFO beer_hle::sdl: host pads: connected: DualSense Wireless Controller slot=0 is_playstation=true",
         };
         internal static readonly string[] BeerAsked = { "BEER_RESOLUTION=2560x1440", "BEER_FRAME_RATE=60", "BEER_MOTION_BLUR=off", "BEER_UPSCALER=dlss-rr", "BEER_UPSCALER_SCALE=0.6667" };
-        const string BeerRows = "Resolution|2560×1440|2560×1440|ok Upscaler|dlss-rr, 0.67|DLSS, 0.67 (1712×960)|ok Ray Reconstruction|On|On|ok Frame cap|60 fps|60 fps|ok Frame generation||Not in the log|info Motion blur|off|Off|ok Controller||DualSense connected|warn";
+        const string BeerRows = "Resolution|2560×1440|2560×1440|ok Upscaler|dlss-rr, 0.67|DLSS, 0.67 (1712×960)|ok Ray Reconstruction|On|On|ok Frame cap|60 fps|60 fps|ok Frame generation||Not in the log|info Motion blur|off|Off|ok Left out||Nothing found|info Controller||DualSense connected|warn";
         static string Said(SettingsRows.Page p) => string.Join(" ", p.Rows.Select(r => r.Name + "|" + r.Asked + "|" + r.Got + "|" + r.State));
 
         internal static void Run(Action<string, Action> step)

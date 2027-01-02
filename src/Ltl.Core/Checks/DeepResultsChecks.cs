@@ -51,6 +51,29 @@ namespace Ltl
                     var cause = Json.S(Json.L(json, "stutter_causes")[0], "cause"); if (cause != "CPU spike") throw new Exception("cause: " + cause);
                 });
             });
+            step("results: total CPU time is the game's whole use over the frames made, also in an older run, and left out without enough readings", () =>
+            {
+                // 50 frames a second and 600% of one core: 6000 ms a second, so 120 ms a frame.
+                double? of(IEnumerable<string> use, Dictionary<string, object> st) { Frames.CpuTotal(st, use.Select(u => new Dictionary<string, string> { ["game_cpu_pct_of_one_core"] = u })); return Json.N(st, "cpu_total_ms"); }
+                Dictionary<string, object> run() => new Dictionary<string, object> { ["seconds"] = 10.0, ["frames"] = 500 };
+                if (of(Enumerable.Repeat("600", 10), run()) != 120 || of(Enumerable.Repeat("600", 9).Append(""), run()) != 120) throw new Exception("600% at 50 fps is 120 ms a frame");
+                if (of(Enumerable.Repeat("600", 5).Concat(Enumerable.Repeat("", 5)), run()) != null || of(Enumerable.Repeat("600", 30), run()) != null || of(new string[0], run()) != null || of(Enumerable.Repeat("600", 10), new Dictionary<string, object>()) != null) throw new Exception("a number from readings that are not those of the timed seconds");
+                var label = "deep-results-" + Guid.NewGuid().ToString("N"); var file = Lab.R(label + "-telemetry.csv");
+                try { File.WriteAllLines(file, new[] { "time_s,game_cpu_pct_of_one_core" }.Concat(Enumerable.Range(1, 10).Select(s => $"{s},600"))); if (Json.N(SavedResult.StatsFor(label, run), "cpu_total_ms") != 120) throw new Exception("an older run has none"); }
+                finally { File.Delete(file); }
+            });
+            step("results: the game's update time comes from the flight's log, and is left out where it doesn't fit the frames timed", () =>
+            {
+                string line(int zone, string update, string between, int frames) => $"x bench route: zone {zone} p{zone}: update {update} ms average, 9.00 ms median; waits 1.00 ms average, 0.00 ms median for the drawing; {between} ms average between two updates; {frames} frames, 0 left out, 0 known up to the wait only";
+                object part(double seconds) => new Dictionary<string, object> { ["frames"] = 500, ["seconds"] = seconds };
+                // (two parts of 500 frames, 20 and 10 ms each)
+                string of(params string[] log) { var all = new Dictionary<string, object> { ["frames"] = 1000, ["seconds"] = 15.0 }; var p = new List<object> { part(10), part(5) }; FlightPlaces.UpdateTime(all, p, log); return string.Join(" ", new[] { all, p[0], p[1] }.Select(d => Json.S(d, "update_ms") ?? "-")); }
+                string good = line(1, "17.00", "2.00", 499), two = line(2, "7.00", "2.00", 499);
+                if (of(line(1, "3.00", "2.00", 90), good, two) != "12 17 7") throw new Exception("right log: " + of(good, two));
+                foreach (var log in new[] { new string[0], new[] { good }, new[] { good, line(2, "7.00", "2.00", 250) }, new[] { good, line(2, "17.00", "2.00", 499) }, new[] { good, "bench route: zone 2 p2: how long the game's update takes is not known: its places were not found in this build" } })
+                    if (of(log) != "- - -") throw new Exception("a number it can't be sure of: " + of(log));
+                var spin = new Dictionary<string, object> { ["frames"] = 500, ["seconds"] = 10.0 }; FlightPlaces.UpdateTime(spin, null, new[] { good }); if (Json.N(spin, "update_ms") != 17) throw new Exception("a flight of one part");
+            });
             step("results: a CPU that is 80% busy is not called mostly idle", () =>
             {
                 string said(int each) { string o = null; Analysed(new Dictionary<string, string[]> { ["pc-activity.csv"] = new[] { "time_s,cpu_each_logical_pct,game_cpu_pct_of_one_core" }.Concat(Enumerable.Range(1, 5).Select(s => $"{s},{each};{each};{each};{each},{each * 3}")).ToArray() }, (parts, json) => o = Text(parts, "CPU, every logical CPU")); return o; }

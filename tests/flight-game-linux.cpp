@@ -77,6 +77,7 @@ uint32_t g_serial = 1; int32_t frame = 0; double g_clock = 0; bool world_shown =
 int hour = 7; uint32_t weather = 1; bool camera = false; Vec cam{}, cam_turn{}; float cam_fov = 0; int locks = 0;
 uint32_t task_token = 0; std::set<uint64_t> models;
 int g_too_many = 0, g_holds = 0, g_waiting = 0;
+uint8_t* g_waits = nullptr;   // (ticks of 100 ns: when the last wait for the drawing began and ended, the frame's number, five updates' times)
 uint8_t *g_person_kind = nullptr, *g_car_kind = nullptr;   // (which kind an order is for, in the program: 1 and 6 full, 5 and 9 simple)
 
 void* g_table_of_functions[0x320 / 8];
@@ -264,6 +265,9 @@ void build(const string& profiles)
     // the four places where the game uses a part without looking for it (the add-on leads their calls by its own code, near the program)
     for (const char* gap : {"8B 88 9C 00 00 00 E8 ?? ?? ?? ?? 84 DB 74 0E F0 81 48 10 00 01 00 00", "8A 80 E8 07 00 00 F6 D0 A8 03 0F 84 ?? ?? ?? ?? 89 D9 E8 ?? ?? ?? ?? F6 40 28 04",
              "83 FF 18 74 ?? 41 8B 8E 9C 00 00 00 E8 ?? ?? ?? ?? 48 8B 48 28 48 85 C9", "4C 89 7C 24 78 E8 ?? ?? ?? ?? 4C 89 F9 89 C5 E8 ?? ?? ?? ?? 40 84 ED 75"}) Code(room(64)).hex(gap);
+    // the game's times of its update and its wait for the drawing, and where it writes and reads them
+    { const uint32_t r = room(64), b = room(32), w = room(64); Code(r).hex("48 8D 05 ?? ?? ?? ?? 8B 00 B9 CD CC CC CC 4C 8B 05 ?? ?? ?? ?? 4C 2B 05 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 0F AF C8 48 C1 E9 22"); rel(r + 3, w + 16); rel(r + 17, w + 8); rel(r + 24, w); rel(r + 31, w);
+      Code(b).hex("48 8B 06 48 8D 0D ?? ?? ?? ?? 48 89 04 F9 48 83 C4 28 5F 5E C3"); rel(b + 6, w + 24); g_waits = g + w; }
     // an outfit's value: the outfit itself in the first number
     Code(room(64)).hex("56 48 83 EC 20 48 89 CE 48 B8 00 00 00 00 00 00 03 FF 44 89 01 48 89 41 04 48 83 C4 20 5E C3");
     const uint32_t program_at = leads(reinterpret_cast<void*>(&program_of));
@@ -276,9 +280,9 @@ void build(const string& profiles)
     set(g_program, 0x144, 1u); set(g_program, 0x148, g_table); set(g_table, 0, g_module); set(g_table, 16, 5000u); set(g_table, 20, 5300u); set(g_module, 0x30, g_tasks.data());
     set(g_tasks.data(), 200 * 136 + 0x10, 0x50C400F33D4A0D55ull); task_token = 5200;
 
-    // last of all its header: the add-on finds it by that. One section, all of it code.
+    // last of all its header: the add-on finds it by that. One section, all of it code that can be written to.
     set(g, 0x3C, 0x80u); set(g, 0x80, 0x4550u); set<uint16_t>(g, 0x86, 1); set(g, 0x88, STAMP); set<uint16_t>(g, 0x94, 240); set(g, 0x80 + 24 + 56, SIZE);
-    uint8_t* section = g + 0x80 + 24 + 240; set(section, 8, SIZE - 0x1000); set(section, 12, 0x1000u); set(section, 36, 0x60000020u);
+    uint8_t* section = g + 0x80 + 24 + 240; set(section, 8, SIZE - 0x1000); set(section, 12, 0x1000u); set(section, 36, 0xE0000020u);
     __atomic_store_n(reinterpret_cast<uint16_t*>(g), uint16_t(0x5A4D), __ATOMIC_SEQ_CST);
 }
 // The game moves people who are held, now and then: a bird that waited under the ground after its flight came up and flew through the picture.
@@ -339,7 +343,11 @@ int main(int, char** argv)
     while (true) {
         if (faster > 1 && !g_ns && frame % 10 == 0 && results && access(results, F_OK) == 0) { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g_ns = t.tv_sec * 1000000000ll + t.tv_nsec; }   // (the add-on finds its way into the game in real time)
         if (g_ns) { usleep(8000 / faster); g_ns += 8000000; } else usleep(8000);
-        ++frame; const double t = now(), dt = t - last; last = t; g_clock += dt * (camera_moved ? 1 : speed); const bool camera_flies = camera_moved; camera_moved = false;
+        ++frame; const double t = now(), dt = t - last; last = t; g_clock += dt * (camera_moved ? 1 : speed);
+        // (of 8 ms: 4 update, 2 wait, 1 update, 1 asleep before the next one)
+        set(g_waits, 0, int64_t((t - dt / 2) * 1e7)); set(g_waits, 8, int64_t((t - dt / 4) * 1e7)); set(g_waits, 16, frame);
+        set(g_waits, 24 + (frame - 1) % 5 * 8, int64_t(dt * 7 / 8 * 1e7)); set(g_waits, 24 + frame % 5 * 8, int64_t(t * 1e7));
+        const bool camera_flies = camera_moved; camera_moved = false;
         if (camera_flies) stray(); else for (auto& t : people.all) t.strayed = 0;   // (between two places nobody is seen)
         world_shown = t - from > 4;
         if (t - from > next_own) { next_own += 20; add(people, 300, {cam.x + 20, cam.y, cam.z}, 0); }   // (it makes one of its own people now and then)

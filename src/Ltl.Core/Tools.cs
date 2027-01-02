@@ -24,7 +24,9 @@ namespace Ltl
         public string LinkPage, LinkPattern, Signer, Winget;
         // A .zip instead of an installer: unpacked into Data\Tools\<Unzip>; SignedExe (a program inside it) must be signed by Signer.
         public string Unzip, SignedExe;
-        public bool Installable => LinkPage != null || Winget != null;
+        // Or one certain .zip, for a maker who signs nothing: only the very file with this checksum is taken, and only these files of it.
+        public string Zip, Sha256; public string[] Only;
+        public bool Installable => LinkPage != null || Winget != null || Zip != null;
         public Func<string> Find;         // its path on this PC, or null
         public string Path => Safe(Find);
         public bool Here => Path != null;
@@ -81,6 +83,12 @@ namespace Ltl
                 What = "video reader: shows the videos of runs", HowGot = "a small build of it comes with the Test Lab, with its licence in Data/App/linux; what that can't read is left to the system's own",
                 Page = "https://ffmpeg.org",
                 Find = () => Os.Helper.PresentMon() },
+            // (this one and no newer: it is the one that was tried, and it knows Windows' window capture, which came with FFmpeg 8.1)
+            new ToolInfo { Id = "ffmpeg", System = "Windows", Name = "FFmpeg", Maker = "the FFmpeg project (built for Windows by gyan.dev)", License = "free, open source (GPL 3)",
+                What = "films the game for the video of a run", HowGot = "the .zip of gyan.dev, which FFmpeg's own site links to, from its GitHub page (its own site deletes a version as soon as the next one is out), its checksum checked, unpacked into Data\\Tools the first time a run is filmed (nothing installed)",
+                Page = "https://www.gyan.dev/ffmpeg/builds/", Zip = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+                Sha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd", Only = new[] { "ffmpeg.exe", "ffprobe.exe", "LICENSE" }, Unzip = "FFmpeg",
+                Find = () => FirstFile(System.IO.Path.Combine(Lab.Tools, "FFmpeg"), "ffmpeg.exe") },
             new ToolInfo { Id = "hotspot", System = "Linux", Name = "Hotspot", Maker = "KDAB", License = "free, open source (GPL)",
                 What = "viewer: opens the recorder's files as graphs and lists (optional)", HowGot = "from your distribution's own app store or package list, as \"hotspot\"",
                 Page = "https://github.com/KDAB/hotspot",
@@ -130,6 +138,7 @@ namespace Ltl
                     page = true; return "The Microsoft Store did not install it (details in tools-install.txt): its page opens instead.";
                 }
             }
+            if (t.Zip != null) { var zip = System.IO.Path.Combine(Lab.Tools, "Installers", t.Id + ".zip"); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(zip)); say("Downloading\u2026"); return Unzip(t, t.Zip, zip, say); }
             if (t.LinkPage == null) { page = true; return "No direct download for this one: its page opens."; }
             say("Finding the newest download on " + new Uri(t.LinkPage).Host + "…");
             var html = Net.Get(t.LinkPage);
@@ -146,22 +155,30 @@ namespace Ltl
         static string Unzip(ToolInfo t, string url, string zip, Action<string> say)
         {
             var tmp = zip + ".part";
-            if (!DownloadFile(url, tmp, say)) { try { File.Delete(tmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "The maker's server answered with a page instead of the file: not installed."; }
+            if (t.Sha256 != null) Net.Download(url, tmp = zip, t.Sha256);
+            else if (!DownloadFile(url, tmp, say)) { try { File.Delete(tmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "The maker's server answered with a page instead of the file: not installed."; }
             var dest = System.IO.Path.Combine(Lab.Tools, t.Unzip); var unpack = dest + ".new";
             try
             {
                 say("Unpacking…");
                 if (Directory.Exists(unpack)) Directory.Delete(unpack, true);
-                System.IO.Compression.ZipFile.ExtractToDirectory(tmp, unpack);
-                var exe = Directory.EnumerateFiles(unpack, t.SignedExe, SearchOption.AllDirectories).FirstOrDefault();
-                if (exe == null) { Directory.Delete(unpack, true); return $"Not installed: {t.SignedExe} is not in the download."; }
-                if (!Signed(exe, t.Signer)) { Directory.Delete(unpack, true); return $"Not installed: {t.SignedExe} is not signed by {t.Signer}, so the download was deleted."; }
+                if (t.Only != null) TakeOnly(tmp, unpack, t.Only); else System.IO.Compression.ZipFile.ExtractToDirectory(tmp, unpack);
+                var exe = t.Sha256 != null ? null : Directory.EnumerateFiles(unpack, t.SignedExe, SearchOption.AllDirectories).FirstOrDefault();
+                if (t.Sha256 == null && exe == null) { Directory.Delete(unpack, true); return $"Not installed: {t.SignedExe} is not in the download."; }
+                if (t.Sha256 == null && !Signed(exe, t.Signer)) { Directory.Delete(unpack, true); return $"Not installed: {t.SignedExe} is not signed by {t.Signer}, so the download was deleted."; }
                 if (Directory.Exists(dest)) Directory.Delete(dest, true);
                 Directory.Move(unpack, dest);
                 return t.Here ? "Installed." : "Unpacked, but the tool was not found in it.";
             }
             catch (Exception e) { try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } return "Not installed: " + e.Message; }
             finally { try { File.Delete(tmp); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
+        }
+
+        // The files of these names, whatever folder of the .zip they are in, side by side.
+        internal static void TakeOnly(string zip, string folder, string[] names)
+        {
+            Directory.CreateDirectory(folder); using var z = System.IO.Compression.ZipFile.OpenRead(zip);
+            foreach (var n in names) System.IO.Compression.ZipFileExtensions.ExtractToFile(z.Entries.FirstOrDefault(e => e.Name == n) ?? throw new InvalidDataException(n + " is not in the download"), System.IO.Path.Combine(folder, n));
         }
 
         // Downloads with progress; false when the server answers with a web page (a sign-in) instead of the file.

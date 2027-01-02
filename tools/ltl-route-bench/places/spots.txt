@@ -1,0 +1,21 @@
+# The picture test: a list for spots.py, which writes routes/picture-spots-locked.txt out of it.
+#   spot <name>            words joined by _, as people read them
+#   hold <seconds>         how long the world gets to load (45; less where the spot before is next door)
+#   clock <hour>, weather <hash>, fov <degrees>
+#   cars <place> <second>  the cars and people of this place (downtown, night, road, coast, deck) as they are at this second of it; without the line
+#                          those of the spot before stay where they are
+#   player                 Jason is in the picture, where the save left them
+#   at <x> <y> <z> <pitch> <yaw>
+# SHORTCUT: two of the eight, until the other six are found in the game (24 Dec 2026: sunset over the city, a room with daylight, trees
+# and grass, Jason close up, a parked car, street lamps at night)
+spot neon_street_in_the_rain
+clock 22
+weather 1420204096
+cars night 5
+at -730.31 -555.29 7.6 0.0 -10.6
+
+spot beach_at_midday
+clock 12
+weather 1632247697
+cars coast 5
+at 2198.25 1083.30 14.4 0.0 172.0

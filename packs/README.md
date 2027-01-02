@@ -21,12 +21,21 @@ Lines of `key=value`:
 | `name`, `shown` | the pack's short name and the name shown to people |
 | `platform` | `xbox` (Xbox Series files) or `ps5` (an unpacked PS5 copy: the folder with eboot.bin) |
 | `exe` | the program's file name(s), comma separated (`.exe` files, except in a pack for Linux) |
+| `exe_4_1` | `exe` for a pack that an older Test Lab would start wrongly (one with a `home`: it would test on the person's own saves). Test Labs before 4.1 don't know the word and leave the whole pack out |
 | `package` | the Rust package the Test Lab compiles; empty: a ready exe has to be added |
 | `env` | the prefix of its settings (`XCL_`, `VILOCITY_`, ...) |
 | `console` | `1`: it takes `--console series-x` |
 | `victory_kin` | `1`: a VIctory fork with renamed settings; the Test Lab's `VICTORY_` settings are passed under its prefix too |
 | `cache_outside_game` | `1`: it treats the game's folder as read-only, so its own files are kept beside that folder when the Test Lab sits inside it |
 | `press_enter` | `1`: it has no scripted key presses, so Enter is sent to its own window (only that window) through the start screens |
+| `press_pad` | `1`: its start screens take a controller alone. In a test a pad that nobody holds presses A for each of the Enters of `press_enter`, also while another window is in front; your own controller stays out. Needs Test Lab 4.1, as do all the keys down to `ini` |
+| `home` | a folder under the person's own (`AppData/Local/<name>`) where the build keeps everything, when no setting of its own moves it. A test then gets a home of its own in the Test Lab's folder; Play keeps the person's |
+| `home_copy` | names in that folder, comma separated: copied once from the person's (finished shaders and sound, the accepted terms). Never the saves, and nothing is written back |
+| `home_needs` | the names a start can't do without. Missing ones: the test asks for one start with Play first |
+| `home_fresh` | the names put back as they first were before each start; one that was not there is removed |
+| `home_saves` | the folder of its saves in there. Before each start it holds the benchmark save alone |
+| `saves_layout` | the name of that folder's layout, for a build without a command like `saves_convert`, where the Test Lab can write it itself |
+| `ini_file`, `ini` | its settings file in that folder, and what a test writes into it: `[section] key = value`, any number, the section left out for one before the first heading. The file is made anew for each start; a test's own `INI=` goes over these |
 | `set` | a setting of its own it is always started with, `NAME=value` (any number; a test's own line wins) |
 | `run` | its arguments. `{gamefile}` `{game}` `{eboot}` `{ps5}` `{args}` |
 | `detect` | how a folder is recognised: `package:<name>`, `exe:<file>` |
@@ -41,7 +50,7 @@ Lines of `key=value`:
 | `saves_convert` | for a build whose saves lie in another layout: the arguments with which its own program turns the Lab's saves (`{saves}`) into its layout, in the new folder `{into}` |
 | `saves_into`, `storage_into` | where in its save folder the turned saves, and the game's own files (its settings), belong |
 | `keys` | `masks`: its `INPUT_SCRIPT` setting is the presses themselves (`4@8,4@12`), not a file of them |
-| `locked_tests` | `1` when the deck spin and the camera flights were seen to be the same in every run in this kind of build (a test with `LOCKED=1` tries it). Without it the older version of the deck spin and Virage downtown runs, and on Linux Four places is not offered. On Windows only a kind of build that is not made with VIctory needs it |
+| `locked_tests` | `1` when the tests with fixed cars and people were seen to work in this kind of build. Since Test Lab 4.1 they run in every build, with or without it: a run counts when its own log proves that all of them were there. Without it, two tries that never reach the world end that until the build's program changes. Test Lab 4.0 runs the older version of the tests without it (on Windows only in a kind of build not made with VIctory) |
 | `flight` | the name of its setting for a control folder that takes Lua scripts, then `NAME=value` settings it needs for that; the camera flight is then a script |
 | `test` | `NAME=value`, any number: like `set`, but only in a test, not in Play (no intro film, no controller). The switch for the intro film (`..._SKIP_INTRO=1` or `..._SKIP_BINK=1`) is used in Play too while "Go straight into the city" is on. `NAME={OTHER}` takes the value the run has for its setting `OTHER` (a window as large as the picture) |
 | `play` | `NAME=value`, any number: for Play only, where neither the build nor the person sets it (`{main_screen}`: the main screen's name; `{main_screen_sdl}`: as SDL names it). For a build that opens in a small window by itself |

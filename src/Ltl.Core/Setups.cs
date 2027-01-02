@@ -37,8 +37,11 @@ namespace Ltl
             var workloads = labels.Select(Measurement.ForRun).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (workloads.Contains(null)) return "Incomplete run settings prevent a fair comparison";
             if (workloads.Count != 1) return "The route, timing or input settings differ";
-            return new[] { a, b }.Select(s => GameChanged(s) is string runs ? $"{s.Key}'s game file was changed between its runs ({runs} ran another one than the newest)" : null).FirstOrDefault(x => x != null);
+            return new[] { a, b }.Select(s => GameChanged(s) is string runs ? $"{s.Key}'s game file was changed between its runs ({runs} ran another one than the newest)" : null).FirstOrDefault(x => x != null) ?? RulesChanged(a, b);
         }
+        // One build whose runs had different rules (BuildRules.cs): what is between them can be the rules. null: none.
+        static string RulesChanged(Setup a, Setup b) => (a.Build == b.Build ? new[] { a.Labels + "|" + b.Labels } : new[] { a.Labels, b.Labels })
+            .Any(l => l.Split('|').Where(x => x != "").Select(x => RulesHere.PrintOf(SavedResult.ReadReport(x))).Distinct().Count() > 1) ? "The Lab's rules for this build changed between these runs" : null;
         // The runs of a setup that ran another game file than its newest one, under the same name; null: none known.
         internal static string GameChanged(Setup s)
         {

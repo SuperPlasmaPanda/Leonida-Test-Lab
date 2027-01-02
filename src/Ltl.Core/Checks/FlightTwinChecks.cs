@@ -58,8 +58,8 @@ namespace Ltl
                 return;
             }
             var dir = Path.Combine(Lab.Data, "flight-twins"); Directory.CreateDirectory(dir);
-            var twin = Path.Combine(dir, "twin"); bool built = false;
-            step("camera flight: the stand-in game round bench.rs is built", () =>
+            var twin = Path.Combine(dir, "twin");
+            void Build()
             {
                 // (twin.rs beside a copy of the flight's source: so bench.rs and scene.rs find the files they are split into)
                 string source = Path.Combine(at, "tools", "ltl-route-bench", "src"), here = Path.Combine(dir, "src"); if (Directory.Exists(here)) Directory.Delete(here, true);
@@ -67,14 +67,15 @@ namespace Ltl
                 var main = Path.Combine(here, "twin.rs"); File.Copy(Path.Combine(at, "tests", "flight", "twin.rs"), main);
                 // (making it takes most of this check's time: the one made last, from the very same files by the same rustc, is used again. It lies in the build folder git ignores)
                 string kept = Path.Combine(at, "tools", "ltl-route-bench", "target", "flight-twin"), own = Path.Combine(kept, Mark(here, Ask(rust, "-vV")));
-                if (File.Exists(own)) { File.Copy(own, twin, true); built = true; return; }
-                var said = Ask(rust, "--edition", "2024", "-C", "opt-level=1", "-C", "relro-level=partial", "-C", "link-arg=-Wl,--unresolved-symbols=ignore-all", "-o", twin, main); built = File.Exists(twin);
-                if (!built) throw new Exception(said);
+                if (File.Exists(own)) { File.Copy(own, twin, true); return; }
+                var said = Ask(rust, "--edition", "2024", "-C", "opt-level=1", "-C", "relro-level=partial", "-C", "link-arg=-Wl,--unresolved-symbols=ignore-all", "-o", twin, main);
+                if (!File.Exists(twin)) throw new Exception(said);
                 try { if (Directory.Exists(kept)) Directory.Delete(kept, true); Directory.CreateDirectory(kept); File.Copy(twin, own + ".part"); File.Move(own + ".part", own); } catch (Exception skipped) when (skipped is IOException || skipped is UnauthorizedAccessException) { Diagnostics.Skipped(skipped); }
-            });
-            if (!built) return;
+            }
+            step("camera flight: the stand-in game round bench.rs is built", Build);
             step(Step, () =>
             {
+                if (!File.Exists(twin)) Build();   // (asked for by itself)
                 var bad = new List<string>(); int n = 0;
                 foreach (var (name, route, happens) in Cases(at))
                 {

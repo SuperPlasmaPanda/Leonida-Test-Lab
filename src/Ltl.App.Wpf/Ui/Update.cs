@@ -36,7 +36,7 @@ namespace Ltl
                 {
                     var v = Updates.NewerVersion(out _); string notes = null;
                     if (v != null && first) try { notes = NotesSince(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (no notes: the box shows without them)
-                    win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); if (v != null && first) OfferUpdate(v, notes); });
+                    win.Dispatcher.Invoke(() => { newerLab = v; UpdateDot(); if (v != null && first && v != Lab.Get("WentBackFrom", "")) OfferUpdate(v, notes);   /* (one the person went back from: the button alone) */ });
                 }
                 catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             });
@@ -73,8 +73,9 @@ namespace Ltl
         // button; no Windows title bar). Resizable ones keep a border to drag. The content goes in with SetFrame.
         internal Window LabFrame(string title, double width, double height, bool resize = true)
         {
-            var w = new Window { Title = title, Width = width, Owner = win, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush("#1A1623"), Foreground = Brush(TxtC),
+            var w = new Window { Title = title, Width = width, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brush("#1A1623"), Foreground = Brush(TxtC),
                 FontFamily = LabFont.Family, WindowStyle = WindowStyle.None, ResizeMode = resize ? ResizeMode.CanResize : ResizeMode.NoResize, BorderBrush = Brush("#3A3048"), BorderThickness = new Thickness(1), UseLayoutRounding = true };
+            if (win.IsVisible) w.Owner = win; else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;   // (Windows refuses an owner that was never shown)
             try { w.Icon = win.Icon; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (the Lab's own icon, as its other dialogs have)
             if (resize) Shell.FitWhenMaximized(w);
             if (height > 0) w.Height = height; else w.SizeToContent = SizeToContent.Height;
@@ -133,14 +134,15 @@ namespace Ltl
         }
 
         Window updating;   // (one update at a time: a second press brings its window forward)
-        void UpdateLab()
+        // back: the older version to go back to, where none was kept (GoBack.cs).
+        void UpdateLab(string back = null)
         {
             if (updating != null) { updating.Activate(); return; }
             // the window that shows each step
-            var w = LabFrame("Update the Test Lab", 460, 0, false); updating = w; w.Closed += (s, e) => updating = null;
+            var w = LabFrame(back == null ? "Update the Test Lab" : "Go back to " + back, 460, 0, false); updating = w; w.Closed += (s, e) => updating = null;
             var sp = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
             var steps = new StackPanel();
-            var names = new[] { "Checking for a newer version", "Downloading", "Verifying the download", "Installing", "Restarting" };
+            var names = new[] { back == null ? "Checking for a newer version" : "Looking for version " + back, "Downloading", "Verifying the download", "Installing", "Restarting" };
             var marks = names.Select(n =>
             {
                 var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
@@ -187,10 +189,10 @@ namespace Ltl
                     step(0, null);
                     if (Report.TestCopy && !Report.Preview) { end("This is a test copy: it is not updated.", true); return; }
                     if (Runner.Current != null) { end("A benchmark is running. Update when it is over.", false); return; }
-                    var newest = Updates.Releases().FirstOrDefault();
-                    if (newest == null) { end("There is no release to install on the Test Lab's GitHub page.", false); return; }
+                    var newest = back == null ? Updates.Releases().FirstOrDefault() : Updates.Release(back); string ready = back == null ? "The new version is ready." : $"Version {back} is ready.", again = back == null ? "press Update again" : "go back again";
+                    if (newest == null) { end(back == null ? "There is no release to install on the Test Lab's GitHub page." : $"Version {back} is not on the Test Lab's GitHub page.", false); return; }
                     var theirs = newest.Version;
-                    if (!Updates.IsNewer(theirs)) { step(0, null); w.Dispatcher.Invoke(() => { foreach (var x in marks) { x.Item2.Foreground = Brush(Txt3C); x.Item2.FontWeight = FontWeights.Normal; }   // (nothing after the check is done: its steps stay plain)
+                    if (back == null && !Updates.IsNewer(theirs)) { step(0, null); w.Dispatcher.Invoke(() => { foreach (var x in marks) { x.Item2.Foreground = Brush(Txt3C); x.Item2.FontWeight = FontWeights.Normal; }   // (nothing after the check is done: its steps stay plain)
                      marks[0].Item1.Text = ""; marks[0].Item1.Foreground = Brush(GoodC); marks[0].Item3.Text = "none"; }); end($"This is the newest version ({Updates.Mine}).", true); w.Dispatcher.Invoke(() => { newerLab = null; UpdateDot(); }); return; }
                     var url = newest.Url; var digest = newest.Sha256;
                     step(0, newest.Number);
@@ -235,7 +237,7 @@ namespace Ltl
                     var inside = Shell.VersionOf(newExe);   // (null: not a Test Lab program)
                     if (inside == null) { end("The download does not hold a Test Lab program. Nothing was changed.", false); return; }
                     // (the program itself must be the newer version, not only the release's name: else it would be offered again after every restart)
-                    if (inside < theirs || !Updates.IsNewer(inside)) { end($"The program in version {newest.Number}'s download says it is {inside.ToString(3)}. Nothing was changed.", false); return; }
+                    if (back != null ? inside != newest.Version3 : inside < theirs || !Updates.IsNewer(inside)) { end($"The program in version {newest.Number}'s download says it is {inside.ToString(3)}. Nothing was changed.", false); return; }
                     step(2, "ok");
                     if (cancel) { end("Stopped. Nothing was changed.", false); return; }
 
@@ -244,15 +246,15 @@ namespace Ltl
                     bool go = w.Dispatcher.Invoke(() =>
                     {
                         if (cancel) { end("Stopped. Nothing was changed.", false); return false; }
-                        if ((playProc != null && !playProc.HasExited) || U.PlayingNow()) { end("The new version is ready. A game is running: close it, then press Update again.", false); return false; }
-                        if (Runner.Current != null) { end("The new version is ready. A benchmark is running: press Update again when it is over.", false); return false; }
-                        if (Runner.Warming != null) { end("The new version is ready. Shaders are being warmed up: press Update again when that is done (or Stop it).", false); return false; }
+                        if ((playProc != null && !playProc.HasExited) || U.PlayingNow()) { end($"{ready} A game is running: close it, then {again}.", false); return false; }
+                        if (Runner.Current != null) { end($"{ready} A benchmark is running: {again} when it is over.", false); return false; }
+                        if (Runner.Warming != null) { end($"{ready} Shaders are being warmed up: {again} when that is done (or Stop it).", false); return false; }
                         // (from here no test, warm-up or game starts until the files are in place: held right after the checks, so none can in between)
-                        if (!Runner.BeginCleanup("the update")) { end("The new version is ready. The Test Lab is busy: press Update again in a moment.", false); return false; }
+                        if (!Runner.BeginCleanup("the update")) { end($"{ready} The Test Lab is busy: {again} in a moment.", false); return false; }
                         installing = true; Runner.Stop(); close.IsEnabled = false; step(3, null); return true;
                     });
                     if (!go) return;
-                    string wrong; try { wrong = Install(newExe, Path.Combine(dir, "before")); } catch (Exception ex) { Diagnostics.Log("install an update", ex); wrong = "Could not install it: " + ex.Message; }
+                    string wrong; try { wrong = Install(newExe, back != null); } catch (Exception ex) { Diagnostics.Log("install an update", ex); wrong = "Could not install it: " + ex.Message; }
                     w.Dispatcher.Invoke(() =>
                     {
                         installing = false; if (wrong != null) { Runner.Cleaning = false; EnsureRunner(false); end(wrong, false); return; }
@@ -268,39 +270,36 @@ namespace Ltl
         static string Sha256Of(string file) { if (!File.Exists(file)) return ""; using (var f = File.OpenRead(file)) using (var sha = SHA256.Create()) return Convert.ToHexString(sha.ComputeHash(f)); }
         // The new program and its files in the place of the ones in use (not on the window's thread: over 100 MB). Null: done; else what
         // to say. What is replaced is kept first: an install that fails half-way puts all of it back.
-        static string Install(string newExe, string before)
+        static string Install(string newExe, bool back)
         {
-            var from = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory;
+            var from = Path.GetDirectoryName(newExe); var here = AppDomain.CurrentDomain.BaseDirectory; var before = WayBack.Folder + ".new";
             try { KeepParts(from, here, before); } catch (Exception ex) { return "Could not keep a copy of the files in use (" + ex.Message + "). Nothing was changed."; }
             // (the program first, then its files: one that fails puts the program back)
-            var swapErr = SwapProgram(newExe, out var kept); if (swapErr != null) return "Could not put the new program in place (" + swapErr + "). Nothing was changed.";
+            WayBack.LoadParts(); var swapErr = SwapProgram(newExe, out var kept); if (swapErr != null) return "Could not put the new program in place (" + swapErr + "). Nothing was changed.";
             try { CopyParts(from); }
             catch (Exception ex)
             {
                 // (the new program stays when the old one's name cannot be given back: it puts its own files in at its first start, FinishUpdate)
                 Exception stays = null; try { UnswapProgram(kept); } catch (Exception e) { stays = e; }
-                PutBack(before, here);
+                if (WayBack.PutBack(before, here) == null) try { Directory.Delete(before, true); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 return "Could not install its files (" + ex.Message + "). " + (stays == null ? "The program in use was kept." : "The new program is in place already (" + stays.Message + "): close the Test Lab and open it again, and it finishes the update.");
             }
-            try { Directory.Delete(before, true); if (Report.Preview) File.Delete(Path.Combine(here, "PREVIEW, READ THIS FIRST.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (its note no longer holds)
+            // (kept to go back to; not a preview, whose number is that of the version it comes before)
+            try { if (back) WayBack.End(); else if (!Report.Preview) { WayBack.Keep(kept, ProgramPath, before, Shell.VersionOf(newExe).ToString(3)); updated = true; } }
+            catch (Exception ex) { Diagnostics.Log(back ? "forget the version gone back to" : "keep the version before this update", ex); }   // (the update itself is in place)
+            try { if (Directory.Exists(before)) Directory.Delete(before, true); if (Report.Preview) File.Delete(Path.Combine(here, "PREVIEW, READ THIS FIRST.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }   // (its note no longer holds)
             return null;
         }
         // The files beside the program that an update replaces (as CopyParts), copied to "kept" and, when it fails, back again, and
         // those it brought new taken away (Brought): else the version in use went on with some of the new version's parts.
-        const string Brought = "new-files.txt";
         internal static void KeepParts(string from, string here, string kept)
         {
             if (Directory.Exists(kept)) Directory.Delete(kept, true); Directory.CreateDirectory(kept);
             foreach (var name in PartsOf(from))
             {
-                var old = Path.Combine(here, name); if (!File.Exists(old)) { U.Append(Path.Combine(kept, Brought), name); continue; }
+                var old = Path.Combine(here, name); if (!File.Exists(old)) { U.Append(Path.Combine(kept, WayBack.Brought), name); continue; }
                 var to = Path.Combine(kept, name); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(old, to, true);
             }
-        }
-        internal static void PutBack(string kept, string here)
-        {
-            foreach (var name in U.Lines(Path.Combine(kept, Brought)).Where(l => l != "")) try { File.Delete(Path.Combine(here, name)); } catch (DirectoryNotFoundException) { } catch (Exception e) { Diagnostics.Log("take a new file away after an update that failed", e); }
-            foreach (var f in Directory.GetFiles(kept, "*", SearchOption.AllDirectories).Where(f => Path.GetRelativePath(kept, f) != Brought)) try { File.Copy(f, Path.Combine(here, Path.GetRelativePath(kept, f)), true); } catch (Exception e) { Diagnostics.Log("put a file back after an update that failed", e); }
         }
     }
 }

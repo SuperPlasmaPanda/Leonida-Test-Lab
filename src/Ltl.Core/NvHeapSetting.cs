@@ -22,13 +22,13 @@ namespace Ltl
         public static Kind KindOf(byte[] exe) => KindOf(new ProgramText(exe));
         static Kind KindOf(ProgramText program)
         {
-            const string both = "shader heap / DXCache settings", bit = @"larp-gpu\src\nvprofile.rs", bitToo = "larp-gpu/src/nvprofile.rs", hustlers = "the driver should keep more room for this program";
-            var t = program.Which(both, bit, bitToo, hustlers);
+            const string both = "shader heap / DXCache settings", bit = @"larp-gpu\src\nvprofile.rs", bitToo = "larp-gpu/src/nvprofile.rs", hustlers = "the driver should keep more room for this program", newer = "MiB for this program's programs"; // (newer: Xiaohu 4.3.0 only reads the size and says how much there is)
+            var t = program.Which(both, bit, bitToo, hustlers, newer);
             // (Tequila's newer code: VODKA's file, but it asks for the size, "the shader heap / DXCache settings are not set ... value=0x80000000",
             //  and does not take the bit for it; issues #49 and #50)
             if (t.Contains(both)) return Kind.Size;
             if (t.Contains(bit) || t.Contains(bitToo)) return Kind.Bit;
-            return t.Contains(hustlers) || SizeProfile(program) != null ? Kind.Size : Kind.None;
+            return t.Contains(hustlers) || t.Contains(newer) || SizeProfile(program) != null ? Kind.Size : Kind.None;
         }
         // The same for a build's program: its own file, or the library beside it that is all of its code (Hustler.cs). Profile: null for None.
         public static (Kind Kind, string Profile) Of(string exe)

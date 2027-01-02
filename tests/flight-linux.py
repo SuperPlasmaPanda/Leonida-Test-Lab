@@ -48,6 +48,10 @@ def wrong(route, folder, code):
     timed = re.findall(r"zone \d+ (\S+) end: ", log)
     if timed != zones:
         bad.append(f"timed {timed}, not {zones}")
+    # (of a frame of 8 ms its update works 5, waits 2 and the game sleeps 1, by a clock with other ticks than ours)
+    updates = [tuple(map(float, ms)) for ms in re.findall(r"zone \d+ \S+: update ([\d.]+) ms average.*?waits ([\d.]+) ms average.*?; ([\d.]+) ms average between", log)]
+    if not REAL and "same" in {w[0] for w in words if w} and (len(updates) != len(zones) or any(abs(ms - want) > 0.1 for three in updates for ms, want in zip(three, (5, 2, 1)))):
+        bad.append(f"the game's update, wait and sleep are 5, 2 and 1 ms in each of {len(zones)} zones, not {updates}")
     # (its frames take 8 ms. When the game script that carries the flight stops, another one has to take over within some of them)
     slow = [ms for ms in re.findall(r"zone \d+ \S+ end: .*?worst frame (\d+) ms", log) if int(ms) > 100]
     if slow and not REAL:

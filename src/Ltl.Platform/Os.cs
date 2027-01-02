@@ -92,9 +92,12 @@ namespace Ltl
         bool Alive(int pid);
         int Drawing(int pid) => pid;         // the program of the same start whose frames the Lab's frame timer gets (a build that starts its game as a second program); pid itself when it draws, or nobody does yet
         long StartTicks(int pid);            // when it started (this system's own unit; 0: gone, or not told). With the id, one process for good
-        string Lacks(string program);        // what this system does not have that the program cannot start without, in words; null: nothing (always so on Windows, where the Lab puts the runtime beside it)
+        string Lacks(string program);        // what this system does not have that the program cannot start without, in words; null: nothing (on Windows the Lab puts Microsoft's C++ runtime beside it: that one is never named)
         bool IsProgram(string file);         // a program this system starts itself: an .exe on Windows, a runnable ELF file (an AppImage too) on Linux
         Process[] Named(string name);        // the running programs of this name (without .exe)
+        // Those of any of these names, each with the name it was found by. The list of running programs is read once for all names: it is
+        // looked at every few seconds, with dozens of names.
+        IEnumerable<(string Name, Process Program)> NamedAny(IEnumerable<string> names);
         string ProgramOf(Process p);         // the program file it runs; throws when it cannot be read
         string[] EnvironmentOf(int pid);     // [0] its current folder, then NAME=value lines; null when it cannot be read
         string CommandLine(int pid);         // its command line, a line break, its program file
@@ -130,7 +133,7 @@ namespace Ltl
         string ShownOn(IntPtr window) => null;             // the screen it is on, in words; null: not told
         void PressEnter(IntPtr window);
         void PressKey(IntPtr window, int key, int scan);
-        void Type(IntPtr window, int key, int scan) => PressKey(window, key, scan);   // as a person does: only while this window has the keyboard
+        string Type(IntPtr window, int key, int scan) { PressKey(window, key, scan); return null; }   // as a person does: only while this window has the keyboard. null: pressed; else why it was not
         uint LastInputTick();                // when a person last used the keyboard or mouse
         bool TellsTouch() => false;          // whether LastTouch goes by all of the PC's input, also while something keeps the screen on
         uint LastTouch() => LastInputTick(); // when a person last touched this PC, whichever window had it
@@ -139,6 +142,7 @@ namespace Ltl
         void LetSleep();                    // (the game closed)
         bool Locked();                       // the PC's lock screen is up, and keeps the keyboard from every window
         int PrimaryHz();                     // the main screen's refresh rate; 0: not told
+        int[] AllHz() => new[] { PrimaryHz() };   // every screen's
         void BackTo(IntPtr window, int x, int y) { }   // the Lab's own window, on the screen that has this place, where the desktop opened it on another
         void FillScreen(uint pid, string screen);   // a full-screen game that the desktop opened on another screen fills this one (waits for its window)
         // The game's picture alone, as a JPEG. withoutOverlay runs what it is given with the Lab's overlay hidden.
@@ -146,6 +150,7 @@ namespace Ltl
         // The game's picture now, in the size it draws it in (drawn; empty: not known), whatever its window makes of it: what is given back makes the PNG later, for that takes a while. null: there is none (why).
         // moment: called when all is ready, comes back when the picture is due, with the most it may take then, in ms (0: no more wanted).
         Action KeepPicture(int pid, string png, Size drawn, Func<int> moment, out string why);
+        // What of the game's window is not its picture (its frame, black bars): so much from the left, the top, the right and the bottom (the last two in Width and Height). null: can't be told now, such as while all is black.
         double PictureDelay { get; }         // about how long after it is asked for that picture is drawn, s
     }
 

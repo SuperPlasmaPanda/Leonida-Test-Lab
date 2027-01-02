@@ -111,14 +111,15 @@ namespace Ltl
         }
         // The timer lost frames of a flight that the add-on saw, one a frame: two frames then read as one long one, a stutter that never
         // was. Up to 1% is usual (0 to 7 of some 1,900). The other way round says nothing: an add-on may not get every frame.
+        // Its repeat doesn't count with it either: a quarter gone made a 1% low of 15.6 fps of 38 (CNF, 1 Jan 2027).
         public string FramesLost()
         {
             if (Route == null || !FlightFrames) return null;
             int lost = Route.Frames - Ms.Length; if (lost <= Route.Frames * 0.01) return null;
             string what = $"{FrameTimer.Name} lost {lost} of the flight's {Route.Frames} frames, which look like stutters";
-            if (Repeated) { Why += $" ({what}, on its repeat: kept)"; return null; }
-            Again = RunAgain.Of(label, lines, "REDO", Redone + 1); Route = null;
-            return Refuse($"not counted: {what}; run once more ({Why})");
+            if (timing.WarmUp) { Why += $" ({what})"; return null; }
+            bool again = !Repeated; if (again) Again = RunAgain.Of(label, lines, "REDO", Redone + 1); Route = null;
+            return Refuse($"not counted: {what}" + (again ? $"; run once more ({Why})" : $", on its repeat too. Another open program may get in its way: close chats, browsers and recorders, then test again ({Why})"));
         }
         // The camera stood still in a timed part while the game drew on: the add-on, asked once a frame, was not asked for that long, and the
         // timer saw no such frame. (2026-12-26, nativ64: another game script took over after 2 s, 1.4 fps lower.) The other pictures are
@@ -179,7 +180,9 @@ namespace Ltl
         public bool HasResult => Route != null || HasFrames;
         public string Refused(RunFacts facts)
         {
+            if (facts.Pictures) Rejection = Rejection ?? PictureTest.NotTimed;
             if (!HasResult) Rejection = Rejection ?? Why;
+            Rejection = Rejection ?? RefusedAtStart.Matters(facts.LeftOut, lines.Skip(1));
             if (facts.Measurement?.Trigger == "deck-timeout") Rejection = Rejection ?? "the deck was not recognised";
             if (HasResult) Rejection = Rejection ?? (facts.CoveredS > 1.5 ? $"another window was over the game for {U.F(facts.CoveredS.Value, "0")} s while timed: run it again with the game left in view" : null) ?? Ltl.Frames.Unseen(facts.FrameStats) ?? FlightPlaces.Missing(facts.FrameStats)
                 ?? (FromTitle ? null : RunQuality.Froze(began, Ms, timing.Flown ?? timing.Seconds))

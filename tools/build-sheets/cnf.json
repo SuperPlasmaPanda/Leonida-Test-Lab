@@ -1,0 +1,124 @@
+{
+ "name": "CNF",
+ "version": "ee424ca0e9",
+ "page": "",
+ "source": "",
+ "prefix": "CNF_",
+ "code": [],
+ "download": {
+  "folder": "cnf-ee424ca0e9",
+  "program": "bin/cnf"
+ },
+ "facts": {
+  "start": {
+   "says": "`bin\\cnf.exe <game program> [the game's arguments]`, nothing else: no `run`, no --execute, no --console. Without the game's program it ends with code 1. launch.cmd does the same with the path in game.txt.",
+   "is": {
+    "kind": "game",
+    "usage": "no title image given; usage: cnf <title image> [title arguments]"
+   },
+   "from": "run",
+   "seen": "our runs of 1 Jan 2027; the exit code is a guess"
+  },
+  "refuses": {
+   "says": "No setting known that ends it.",
+   "is": [],
+   "from": "guess"
+  },
+  "cap": {
+   "says": "60 unless settings.ini in its data folder says 30, 40, 60, 90 or 120. Any other value leaves it at 60 with a warning in its log. No setting in the environment, no way to have none: 120 is the most, so a run whose frames are held at 120 doesn't count.",
+   "is": {
+    "default": 60,
+    "numbers": [
+     1,
+     1000
+    ],
+    "only": [
+     30,
+     40,
+     60,
+     90,
+     120
+    ],
+    "ceiling": 120,
+    "file": {
+     "at": "{home}/settings.ini",
+     "key": "frame_rate_cap",
+     "only": true
+    }
+   },
+   "from": "run",
+   "seen": "its settings.md; log of 1 Jan 2027: frame limit 8333 us"
+  },
+  "vsync": {
+   "says": "It has none.",
+   "is": null,
+   "from": "guess"
+  },
+  "shaders": {
+   "says": "pipelines.blobs in its data folder, 670 MB, besides the driver's own cache. No setting moves them, no command makes them: the loading screen stays until they are ready, about 7,800 and 3.5 minutes the first time.",
+   "is": {
+    "variable": "",
+    "else": "{home}",
+    "in": "{home}",
+    "file": "pipelines.blobs",
+    "count": 7800
+   },
+   "from": "run",
+   "seen": "log of 1 Jan 2027"
+  },
+  "saves": {
+   "says": "Files in GameSave, with PersistentLocalStorage, T and D beside it, in its data folder; no setting for it. Saves of other builds come in by its own menu (F11, System, Import saves). It saves by itself in each flight and goes on with the newest save, so a test has to start from a kept copy each time.",
+   "is": {
+    "variable": "",
+    "else": "{home}",
+    "in": "GameSave"
+   },
+   "from": "run",
+   "seen": "1 Jan 2027: loaded its own autosave instead of ours"
+  },
+  "data_home": {
+   "says": "%LOCALAPPDATA%\\cnf, asked from Windows: USERPROFILE moves it, LOCALAPPDATA alone does nothing. Only the logs have a setting, CNF_LOG_DIR.",
+   "is": {
+    "variable": "",
+    "else": "{profile}/AppData/Local/cnf"
+   },
+   "from": "run",
+   "seen": "1 Jan 2027"
+  },
+  "launcher": {
+   "says": "None, only configure.cmd (asks for the game) and launch.cmd.",
+   "from": "run"
+  },
+  "questions": {
+   "says": "First start: a small window gets the sounds ready, with Cancel as its only button, so Enter ends the program. Later the start screen and the choice of the account take a controller's A alone, and only with the window in front; a new profile has Rockstar's terms to accept once by the person.",
+   "is": {
+    "sounds": "{home}/xma"
+   },
+   "from": "run",
+   "seen": "1 Jan 2027"
+  },
+  "log": {
+   "says": "Into a file of its own, cnf-<date>-<time>-<pid>.log in CNF_LOG_DIR, else in its data folder; the lines are `<seconds> INFO  <part>  [<thread>] <text>`.",
+   "from": "run",
+   "seen": "1 Jan 2027"
+  },
+  "changed": {
+   "says": "First version seen.",
+   "from": "run"
+  }
+ },
+ "words": {
+  "unlimited": false,
+  "can be; the file counts": false,
+  "render.pack": false,
+  "created.bin": false,
+  "uw-options.ini": false,
+  "is no longer read": false,
+  "Arguments for the title, after `--`": false,
+  "WebView2": false,
+  "tauri": false,
+  "egui": false,
+  "native-later": false
+ },
+ "variables": "CNF_CAPTURE_VERIFY CNF_D3D12_DEBUG CNF_D3D12_DEBUG_CONTINUE CNF_D3D12_DRED CNF_D3D12_GBV CNF_DEVICE_LOST_WAIT_MS CNF_FULL_RESET CNF_GPU_MARKERS CNF_GPU_TIMEOUT_MS CNF_LARGE_DUMPS CNF_LOCAL_BUDGET_MIB CNF_LOG CNF_LOG_DIR CNF_LOG_FILE CNF_MEMORY_BREAKDOWN CNF_NO_FRAME_GENERATION CNF_PIPELINE_BLOBS CNF_PIPELINE_WAIT_MS CNF_RESOLUTION CNF_RT_CHECK_INPUTS CNF_SKIP_PROGRAM CNF_SOFT_DRAWS CNF_STREAMLINE_LOG CNF_TRACE_PAD CNF_TRACE_PROGRAM CNF_UPSCALE CNF_UPSCALER CNF_WATCHDOG_HOST_CALL_S CNF_WATCHDOG_S"
+}

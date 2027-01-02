@@ -151,9 +151,9 @@ namespace Ltl
             step("linux: the key that stops a test is taken while it is asked for, and given back", () =>
             {
                 if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return;   // (no desktop here, like GitHub's checks)
-                int pressed = 0; using var over = new LinuxOverGame(IntPtr.Zero, Environment.ProcessId, () => pressed++, mayAsk: false);
+                int pressed = 0; using var over = new LinuxOverGame(IntPtr.Zero, Environment.ProcessId, () => pressed++, toHold: true);
                 void Until(bool works, string what) { for (int i = 0; i < 100 && over.KeyWorks != works; i++) System.Threading.Thread.Sleep(20); Must(over.KeyWorks == works, what); }
-                over.Key(true, 6, 0x7B); Until(true, "Ctrl+Shift+F12 was not taken");
+                over.Key(true, 0, 0x1B); Until(true, "Esc was not taken"); Must(!over.KeyDown, "Esc is held by nobody");
                 over.Key(false, 0, 0); Until(false, "the key was kept");
             });
             step("linux: when the PC and a program were started, sleep counted", () =>
@@ -379,9 +379,8 @@ namespace Ltl
             {
                 ShippedFiles.Unpack(); foreach (var f in new[] { Path.Combine(Lab.AppDir, "Deck", "deck-3.jpg"), Path.Combine(Lab.AppDir, "world-spin.txt"), CardNames.PassFile }) Must(File.Exists(f), f + " is missing");
                 if (ShippedFiles.HasSave) Must(Directory.EnumerateFiles(Lab.BenchSave, "*", SearchOption.AllDirectories).Any() && !Directory.Exists(Lab.BenchSave + ".part-" + Environment.ProcessId), "the benchmark's save was not unpacked");
-                Must(Data.DeckOk(), "the deck pictures were not read"); Must(string.Join(" ", RouteBench.Routes()) == "benchmark virage-downtown-60s", "the camera flights: " + string.Join(" ", RouteBench.Routes()));
+                Must(Data.DeckOk(), "the deck pictures were not read"); Must(string.Join(" ", RouteBench.Routes()) == "benchmark four-places virage-downtown-60s", "the camera flights: " + string.Join(" ", RouteBench.Routes()));
                 foreach (var name in new[] { LockedTest.Benchmark, LockedTest.Benchmark + LockedTest.Suffix, LockedTest.Flight, LockedTest.Flight + LockedTest.Suffix, LockedTest.Deck + LockedTest.Suffix, "four-places" }) Must(File.Exists(Path.Combine(RouteBench.Shipped, name + ".txt")), "the route " + name + " does not come with the Lab");
-                var seen = RouteBench.Routes(new Engine { LockedTests = true }); Must(seen.Contains("four-places") && !seen.Any(n => n.EndsWith(LockedTest.Suffix)), "the camera flights of a build in which the locked tests work: " + string.Join(" ", seen));
             });
             step("linux: what a build's own start script sets", () =>
             {
@@ -463,6 +462,13 @@ namespace Ltl
                 }
                 finally { p.Kill(); p.WaitForExit(); }
             });
+            step("linux: a full drive ends no test: what the program goes on saying is read, and its end is told", () =>
+            {
+                // (/dev/full answers every write as a full drive does)
+                using var p = Os.Processes.StartTracked("/bin/sh", "-c \"echo one; echo two >&2; sleep 0.3; echo three; exit 3\"", "/", "/dev/full", "/dev/full", own: true);
+                for (int i = 0; i < 500 && !p.HasExited; i++) System.Threading.Thread.Sleep(10);
+                Must(p.HasExited && p.ExitCode == 3, "its end was not told"); System.Threading.Thread.Sleep(200);   // (a mistake on the thread that reads would end this program)
+            });
             step("linux: a program that left a helper running is still said to have ended", () =>
             {
                 // (the helper keeps the program's output open: a crash reporter, or a game its start script left)
@@ -486,6 +492,18 @@ namespace Ltl
                     try { Must(!Os.OwnGames.Is(played.Id) && !Os.OwnGames.Pids().Contains(played.Id), "a game the person plays counts as a test's"); } finally { played.Kill(); }
                 }
                 finally { if (game != 0) try { using var p = Process.GetProcessById(game); p.Kill(); } catch (ArgumentException) { } Directory.Delete(dir, true); }
+            });
+            step("linux: a program that is just becoming another one is still known as the Lab's", () =>
+            {
+                // (it becomes itself anew again and again: for a moment each time the system shows it without its variables)
+                string dir = Lab.R("selftest-becoming"), script = Path.Combine(dir, "again.sh"); Directory.CreateDirectory(dir); File.WriteAllText(script, "#!/bin/sh\n[ $1 = 0 ] && exec sleep 30\nexec /bin/sh \"$0\" $(($1 - 1))\n");
+                using var p = Os.Processes.StartTracked("/bin/sh", U.Quote(script) + " 1500", dir, Path.Combine(dir, "o"), Path.Combine(dir, "e"), own: true);
+                try
+                {
+                    int asked = 0, lost = 0; for (var t = Stopwatch.StartNew(); t.ElapsedMilliseconds < 1500 && File.ReadAllText($"/proc/{p.Id}/comm").Trim() != "sleep"; asked++) if (LinuxStart.Of(p.Id) == null || !LinuxProcesses.Variables(p.Id).Any(v => v.StartsWith("LTL_START="))) lost++;
+                    Must(asked > 20 && lost == 0, $"not known {lost} of {asked} times");
+                }
+                finally { p.Kill(); p.Dispose(); Directory.Delete(dir, true); }
             });
             step("linux: tools start where env does not know --default-signal (Ubuntu 25.10 and later)", () =>
             {
@@ -553,8 +571,9 @@ namespace Ltl
                 foreach (var (version, film) in new[] { (1u, false), (2u, false), (2u, true) })
                     using (var desk = new WaylandStandIn(("wl_seat", 5), ("ext_idle_notifier_v1", version)) { KeepsOn = film })
                     {
-                        var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(d.TellsTouch == version >= 2, $"notices of version {version} taken for {(version >= 2 ? "less" : "more")} than they are"); Must(!d.KeptOn(), "told too early");
-                        System.Threading.Thread.Sleep(film || version == 2 ? 2000 : 0); Must(d.KeptOn() == film && desk.Wrong == null, $"{(film ? "a film was not seen" : "a film was seen where there is none")} {desk.Wrong}");
+                        var d = new WaylandWindows(new WaylandWire(desk.File)); d.All(); Must(d.TellsTouch == version >= 2, $"notices of version {version} taken for {(version >= 2 ? "less" : "more")} than they are"); d.KeptAfterMs = int.MaxValue; Must(!d.KeptOn(), "told too early");
+                        // (a film is told once it is on long enough; where there is none, the desktop's own answer has come by then, as KeptOn asks for it)
+                        d.KeptAfterMs = 100; if (film) CoreChecks.Soon(d.KeptOn); else System.Threading.Thread.Sleep(200); Must(d.KeptOn() == film && desk.Wrong == null, $"{(film ? "a film was not seen" : "a film was seen where there is none")} {desk.Wrong}");
                     }
                 using (var desk = new WaylandStandIn())
                 {

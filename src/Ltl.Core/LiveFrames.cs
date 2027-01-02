@@ -54,15 +54,12 @@ namespace Ltl
             }
             return best;
         }
-        // What holds the frame back, by PresentMon's busy times over the last second: the same rule as a run's analysis
-        // (one side more than 15% busier than the other), and the frame limit when neither is near the frame's time.
+        // The CPU work of one frame over all the game's threads, in ms (the live form of Frames.CpuTotal): its share of the whole PC's CPU, and the frame time.
+        public static double? CpuTotal(double pctOfPc, int threads, double frameMs) => pctOfPc >= 0 && frameMs > 0 ? pctOfPc / 100 * threads * frameMs : (double?)null;
+        // What holds the frame back, by PresentMon's busy times over the last second: the same rule as a run's analysis (Frames.Limit).
         public static string HeldBackBy(double frameMs, double cpuMs, double gpuMs)
         {
-            if (frameMs <= 0 || double.IsNaN(cpuMs) || double.IsNaN(gpuMs)) return null;
-            if (cpuMs < 0.8 * frameMs && gpuMs < 0.8 * frameMs) return "the frame limit";
-            if (gpuMs > cpuMs * 1.15) return "graphics card";
-            if (cpuMs > gpuMs * 1.15) return "CPU";
-            return "CPU and graphics card equally";
+            return Frames.Limit(frameMs, cpuMs, gpuMs) switch { "GPU" => "graphics card", "CPU" => "CPU", "both" => "CPU and graphics card equally", "cap" => "the frame limit", _ => null };
         }
 
         // Why one frame took long: what the build said it was doing (with the hook), else memory, else which side was busy.

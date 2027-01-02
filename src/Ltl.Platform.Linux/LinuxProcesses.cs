@@ -51,7 +51,29 @@ namespace Ltl
             catch (IOException) { return null; }
             catch (UnauthorizedAccessException) { return null; }    // (another person's program)
         }
-        internal static string[] Variables(int pid) => Zeros($"/proc/{pid}/environ");
+        // A program that is just becoming another one (exec), as a game does that a start script brings up, has none to show for a moment: the
+        // Lab would take the game for a stranger's, or for closed. So an empty answer is asked again, for as long as
+        // its command line is empty too (on a busy PC that takes longer than 20 ms), for half a second at most.
+        internal static string[] Variables(int pid)
+        {
+            for (int i = 0; ; i++) { var v = VariablesNow(pid); if (v == null || v.Length > 0 || i >= 20 && (i == 500 || Zeros($"/proc/{pid}/cmdline") is { Length: > 0 }) || !Os.Processes.Alive(pid)) return v; System.Threading.Thread.Sleep(1); }
+        }
+        // (in one read: the system answers one from one program only, whole or not at all. Read in pieces, the end can be missing)
+        static string[] VariablesNow(int pid)
+        {
+            try
+            {
+                using var f = File.OpenHandle($"/proc/{pid}/environ");
+                for (int size = 1 << 17; ; size *= 2)
+                {
+                    var b = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
+                    try { int n = RandomAccess.Read(f, b, 0); if (n < b.Length) return Encoding.UTF8.GetString(b, 0, n).Split('\0', StringSplitOptions.RemoveEmptyEntries); }
+                    finally { System.Buffers.ArrayPool<byte>.Shared.Return(b); }
+                }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }    // (another person's program)
+        }
         internal static string NameOf(int pid) => Args(pid) is { Length: > 0 } a ? U.Leaf(a[0]) : "game";
         static string[] Args(int pid) => WithoutLoader(Zeros($"/proc/{pid}/cmdline"));
         // A build with its own C library starts its program through that library's loader ("ld-linux-x86-64.so.2 --library-path <folders>
@@ -98,17 +120,22 @@ namespace Ltl
             catch (IOException) { return false; }
             catch (UnauthorizedAccessException) { return false; }
         }
-        public Process[] Named(string name)
+        public Process[] Named(string name) => NamedAny(new[] { name }).Select(x => x.Program).ToArray();
+        // (.NET's own list reads every program's state, memory and threads: here only the two names of each are, and the rest of one that fits)
+        public IEnumerable<(string Name, Process Program)> NamedAny(IEnumerable<string> names)
         {
-            var found = new List<Process>();
-            foreach (var p in Process.GetProcesses())
+            var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase); var found = new List<(string, Process)>();
+            foreach (var d in Sys.Folders("/proc"))
             {
-                var a = Args(p.Id); var first = a != null && a.Length > 0 ? U.Leaf(a[0].Replace('\\', '/')) : "";
-                if (Is(first, name) || Is(p.ProcessName, name)) found.Add(p); else p.Dispose();
+                if (!int.TryParse(Path.GetFileName(d), out var pid)) continue;
+                var a = Args(pid); var comm = Sys.Text(d + "/comm")?.Trim();
+                // (the kernel cuts its name after 15 letters: a script's whole one is the second word of the command line)
+                var script = comm?.Length == 15 && a?.Length > 1 && U.Leaf(a[1]).StartsWith(comm) ? U.Leaf(a[1]) : null;
+                string n = null; if (!new[] { a?.Length > 0 ? U.Leaf(a[0].Replace('\\', '/')) : null, comm, script }.Any(w => w != null && (set.TryGetValue(w, out n) || w.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && set.TryGetValue(w.Substring(0, w.Length - 4), out n)))) continue;
+                try { found.Add((n, Process.GetProcessById(pid))); } catch (ArgumentException) { }   // (gone meanwhile)
             }
-            return found.ToArray();
+            return found;
         }
-        static bool Is(string program, string name) => string.Equals(program, name, StringComparison.OrdinalIgnoreCase) || string.Equals(program, name + ".exe", StringComparison.OrdinalIgnoreCase);
 
         public string ProgramOf(Process p)
         {
@@ -129,7 +156,7 @@ namespace Ltl
 
         public string[] EnvironmentOf(int pid)
         {
-            var vars = Zeros($"/proc/{pid}/environ"); if (vars == null) return null;
+            var vars = Variables(pid); if (vars == null) return null;
             string dir; try { dir = new FileInfo($"/proc/{pid}/cwd").LinkTarget ?? ""; } catch (IOException) { dir = ""; } catch (UnauthorizedAccessException) { dir = ""; }
             return new[] { dir }.Concat(vars).ToArray();
         }

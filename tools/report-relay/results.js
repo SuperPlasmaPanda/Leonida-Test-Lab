@@ -182,8 +182,9 @@ export const r2 = x => x == null ? null : Math.round(x * 10) / 10;
 
 // what makes two results comparable (the same setup: build, test, picture and PC parts)
 export const SETUP = ["system", "test", "save_fingerprint", "width", "height", "upscaler", "dlss_mode", "rr", "gpu", "cpu", "build_name", "build_version"];
-// what held it back, from the busy times: the one busy over 15% longer, else both (as the Lab's own boards say)
-export const limitedBy = (c, g) => c == null || g == null ? null : c > g * 1.15 ? "CPU" : g > c * 1.15 ? "GPU" : "both";
+// what held it back, by how much of each frame the card is busy: the Lab's own rule (Frames.Limit in src/Ltl.Core/Frames.cs says why; the
+// website has the same). 95% or more: the card; 80% or more: both (the card, where the processor has time left); under it the processor, or a frame limit where that has time left too
+export const limitedBy = (fps, c, g) => !(fps > 0) || c == null || g == null ? null : g * fps >= 950 || g * fps >= 800 && c * fps < 800 ? "GPU" : g * fps >= 800 ? "both" : c * fps >= 800 ? "CPU" : "cap";
 export const keyOf = (r, extra = []) => [...SETUP, ...extra].map(k => r[k]).concat([changeKey(r), versionOf(r), partNames(r)]).join("\u0001");
 
 // One spelling per build: the same build and version sent by different Lab versions ("Lmb" / "LMB", "0.7.0-hotfix2" /
@@ -250,7 +251,7 @@ export function vet(rows, hidden = []) {
   const by = new Map(); for (const r of shown) { const k = peerKey(r); (by.get(k) || by.set(k, []).get(k)).push(r); }
   for (const like of by.values()) { const least = Math.min(...like.map(x => x.fps_median)); for (const r of like) {
     if (!(r.fps_median > least * OUTLIER)) { r.unconfirmed = false; continue; }   // (the middle of the others is no lower than the lowest: no need to look)
-    const others = like.filter(x => x.pc !== r.pc), usual = others.filter(x => x.cpu === r.cpu || ["GPU", null].includes(limitedBy(x.cpu_busy_ms, x.gpu_busy_ms)));
+    const others = like.filter(x => x.pc !== r.pc), usual = others.filter(x => x.cpu === r.cpu || ["GPU", null].includes(limitedBy(x.fps_median, x.cpu_busy_ms, x.gpu_busy_ms)));
     const mid = median(usual.map(x => x.fps_median));
     r.unconfirmed = usual.length > 0 && r.fps_median > mid * OUTLIER && !others.some(x => Math.abs(x.fps_median - r.fps_median) <= r.fps_median * 0.1);
   } }

@@ -108,7 +108,7 @@ namespace Ltl
             };
             ui["CardsScroll"].SizeChanged += (s, e) => LayoutCards();
             // the warm-up row under Play
-            if (win.FindName("PlayWarm") is Button pwr) pwr.Click += (s, e) => { var k = FindBuild(pwr.Tag as string); if (k == null) return; if (warming == null) WarmShaders(k); else if (warming == k.Name) StopWarm(); };
+            if (win.FindName("PlayWarm") is Button pwr) pwr.Click += (s, e) => { var k = FindBuild(pwr.Tag as string); if (k == null) return; if (warming == null) AskShaders(k, () => WarmShaders(k)); else if (warming == k.Name) StopWarm(); };
             System.Threading.Tasks.Task.Run(() => StopLeftWarmups());   // (a warm-up runs only while the Lab that started it is open)
             // right-click a card: the build's menu (Play, Run a test, Compare with, Open folder, Rename, Archive)
             ui["BuildCards"].PreviewMouseRightButtonUp += (s, e) =>
@@ -411,7 +411,7 @@ namespace Ltl
         }
 
         // A card's picture: the build's own picture kept for it (Data\Results\Internal\card-pics: a copy of its newest deck
-        // picture, or a moment of a Play session), so it stays when Free up space takes the runs' screenshots.
+        // picture, or a moment of a Play session), so it stays when Clean up space takes the runs' screenshots.
         static string CardPicDir => Lab.R("card-pics");
         static string CardPicFile(string build) => Path.Combine(CardPicDir, Regex.Replace(build, @"[^\w.\-]", "_") + ".jpg");
         static string CardPic(string build) { var f = CardPicFile(build); return File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks.ToString() : ""; }
@@ -526,7 +526,7 @@ namespace Ltl
             if (r0 == null) { say.Text = resultsIn ? "Pick a build and press Benchmark." : ""; return; }
             var board = boards[r0.Mode];
             var last = (r0.Labels ?? "").Split('|').LastOrDefault() ?? "";
-            var br = board.FirstOrDefault(x => (x.Labels ?? "").Split('|').Contains(last)); var top = board.Where(x => !x.Archived && (br == null || x.Spin == br.Spin)).OrderByDescending(x => x.Med).FirstOrDefault();
+            var br = board.FirstOrDefault(x => (x.Labels ?? "").Split('|').Contains(last)); var top = board.Where(x => !x.Archived && (br == null || x.Spin.AnyRules == br.Spin.AnyRules)).OrderByDescending(x => x.Med).FirstOrDefault();
             string text;
             if (br == null || top == null) text = $"Newest test: {r0.Name}, {r0.Fps} fps.";
             else if (ReferenceEquals(br, top)) text = $"Newest test: {br.Name} ({br.Build}) is the best so far.";

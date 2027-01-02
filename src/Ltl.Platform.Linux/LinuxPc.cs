@@ -67,7 +67,7 @@ namespace Ltl
         public Dictionary<string, object> SystemFacts()
         {
             var d = new Dictionary<string, object> { ["os"] = "Linux", ["system"] = Release("PRETTY_NAME"), ["kernel"] = Kernel(), ["power_plan"] = Power() };
-            d["desktop"] = $"{Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")} ({Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")})";
+            d["desktop"] = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") + (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") is { Length: > 0 } kind ? $" ({kind})" : "");
             d["cpu_energy_preference"] = Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference");
             d["huge_pages"] = Chosen(Sys.Text("/sys/kernel/mm/transparent_hugepage/enabled"));
             d["game_drive"] = Drive(Lab.GameDir);
@@ -111,7 +111,7 @@ namespace Ltl
         {
             var plan = Regex.Match(Sys.Ask("system76-power", "profile") ?? "", @"Power Profile:\s*(\S+)"); if (plan.Success) return plan.Groups[1].Value;
             var other = Sys.Ask("powerprofilesctl", "get")?.Trim(); if (!string.IsNullOrEmpty(other)) return other;
-            return "CPU governor " + Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+            var governor = Sys.Text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"); return string.IsNullOrEmpty(governor) ? "" : "CPU governor " + governor;
         }
         static string Chosen(string choices) => Regex.Match(choices ?? "", @"\[(\w+)\]") is { Success: true } m ? m.Groups[1].Value : choices;   // ("always [madvise] never")
         // One number of each memory module, as the modules told the mainboard (udev reads it once at the start).
@@ -129,7 +129,7 @@ namespace Ltl
             var part = Sys.Link("/sys/class/block/" + Under(Block(at[0]))); if (part == null) return $"{at[0]} ({at[1]})";
             var disk = File.Exists(Path.Combine(part, "partition")) ? Path.GetDirectoryName(part) : part;
             var kind = Path.GetFileName(disk).StartsWith("nvme") ? "NVMe" : Sys.Text(Path.Combine(disk, "queue", "rotational")) == "1" ? "HDD" : "SSD";
-            return $"{Sys.Text(Path.Combine(disk, "device", "model"))} ({kind}, {(at[1] == "fuseblk" ? "a Windows drive (NTFS)" : at[1])})";
+            return $"{(Sys.Text(Path.Combine(disk, "device", "model")) is { Length: > 0 } model ? model : at[0])} ({kind}, {(at[1] == "fuseblk" ? "a Windows drive (NTFS)" : at[1])})";
         }
     }
 

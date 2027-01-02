@@ -222,7 +222,18 @@ namespace Ltl
                 if (uw("LARP_ULTRAWIDE=0", plain) != true) throw new Exception("off with a silent log was not confirmed");
                 if (uw("LARP_ULTRAWIDE=0", new[] { "uw: patched the game for 4:3" }) != false) throw new Exception("asked off, the add-on patched the game: not marked");
                 if (uw("LARP_ULTRAWIDE=1", plain) != null) throw new Exception("asked on with a silent log was judged");
+                var native = new[] { "INFO tequila_pc::engine::wide: the engine: 2048x1536 is made one of its sizes (116 changes); its interface is laid out for 3840x2880" };
+                if (uw("LARP_ULTRAWIDE=1", native) != true || uw("LARP_ULTRAWIDE=0", native) != null) throw new Exception("a native game that does the add-on's work itself");
                 if (uw("LARP_ULTRAWIDE=1", new[] { "uw: patched the game for 4:3" }) != true) throw new Exception("asked on and patched: not confirmed");
+            });
+            step("settings check: a shape asked for beside the size is judged by the picture the build made", () =>
+            {
+                bool? size(string made, params string[] ask) => SettingsCheck.Run(ask, new[] { "hook: back-buffer block for output=" + made }).Items.First(i => i.Name == "Picture size").Ok;
+                string at = "DARNER_RESOLUTION=2560x1440", four = "DARNER_ASPECT=4:3";
+                if (size("1920x1440", at, four) != true || size("3440x1440", at, "DARNER_ASPECT=21:9") != true) throw new Exception("the shape asked for was marked");
+                var line = "INFO darner_pc::render::dlss: DLSS: made for [1280, 960] to [1920, 1440], model M, number 1"; var row = SettingsRows.Of(SettingsCheck.Run(new[] { at, four }, new[] { line }), new[] { at, four }, new[] { line }, true, null).Rows.First(r => r.Name == "Resolution");
+                if (row.Asked != "1920×1440" || row.Got != "1920×1440" || row.State != "ok") throw new Exception($"the page's row at 4:3: {row.Asked}, {row.Got}, {row.State}");
+                if (size("2560x1440", at, four) != false || size("1920x1440", at) != false || size("1920x1440", at, "DARNER_ASPECT=16:9") != false) throw new Exception("another shape than the one asked for passed");
             });
             step("settings check: the cap and frame generation from the run's frames, never guessed", () =>
             {
@@ -293,6 +304,9 @@ namespace Ltl
                     var u = Upscale.Read(log);
                     if (u?.Rr != true || u.Preset != "F") throw new Exception($"RR {u?.Rr}, preset {u?.Preset} from: " + string.Join(" / ", log));
                 }
+                // (Vodka Continued 1.1.4: the preset of a ray reconstruction that is not there comes first)
+                var notThere = Upscale.Read(new[] { "INFO dlss: DLSS RR: available false, preset D", "INFO dlss: DLSS feature 1: 1712x960 becomes 2560x1440, mode 2, preset M" });
+                if (notThere?.Preset != "M" || notThere.Rr == true) throw new Exception("a preset of ray reconstruction that isn't there was taken: " + notThere?.Preset);
                 if (Upscale.Read(new[] { "INFO dlss: made render=1707x960 output=2560x1440 preset=K ray_reconstruction=false" })?.Rr != false) throw new Exception("plain DLSS read as RR");
                 // (the list of what the settings file holds is what was saved, not what ran: Beer 0.13.2 with no DLSS files, 22 Dec 2026, was read as DLSS Quality with Ray Reconstruction)
                 var none = Upscale.Read(new[] { "settings       E:\\x\\7952987A\\settings.ini: 15 of 131 options set: hdr=off, upscaler=dlss, upscaler_mode=quality, upscaler_sharpening=0.2, ray_reconstruction=on, frame_generation=2x, frame_generator=dlss, reflex=on",
@@ -317,6 +331,10 @@ namespace Ltl
                 if (l != "LARP_FRAME_RATE=1000") throw new Exception("VODKA: " + l);
                 l = string.Join(" ", Community.NoCapLines("BEER_", w => w == "unlimited" || w == "BEER_VSYNC" || w == "BEER_FRAME_PACING"));
                 if (l != "BEER_FRAME_RATE=1000 BEER_VSYNC=0 BEER_FRAME_PACING=off") throw new Exception("Beer: " + l);
+                l = string.Join(" ", Community.NoCapLines("LARP_", w => w == "LARP_FRAME_CAP_AUTO"));
+                if (l != "LARP_FRAME_RATE=1000 LARP_FRAME_CAP_AUTO=off") throw new Exception("LarpSandwich 0.2.3: " + l);
+                string play(string rate, string auto, bool knows = true) { var set = new Dictionary<string, string>(); if (rate != null) set["LARP_FRAME_RATE"] = rate; if (auto != null) set["LARP_FRAME_CAP_AUTO"] = auto; Community.OffIsOff("LARP_", w => knows && w == "LARP_FRAME_CAP_AUTO", set); return set.TryGetValue("LARP_FRAME_CAP_AUTO", out var v) ? v : ""; }
+                if (play("1000", null) != "off" || play("60", null) != "" || play(null, null) != "" || play("1000", "on") != "on" || play("1000", null, false) != "") throw new Exception("Off in Play and a build's second limit");
                 l = string.Join(" ", Community.NoCapLines("COROQ_", w => w == "unlimited" || w == "COROQ_GRAPHICS_FILE" || w == "COROQ_FRAME_PACING"));
                 if (l != "COROQ_FRAME_PACING=off") throw new Exception("Coroq, capped by its settings file only: " + l);
                 l = string.Join(" ", Community.CommunityLines("LARP_", w => false));
@@ -326,7 +344,7 @@ namespace Ltl
             {
                 // (LarpCity 1.4.2, its log: ignored 2 invalid environment overrides: LARP_FRAME_RATE="unlimited" (accepted: a whole number from 1 to 1000))
                 foreach (var env in new[] { "LARP_", "LEONIDA_", "DARNER_", "VCRR_", "NEWG_" })
-                    foreach (var says in new[] { "unlimited", "a whole number from 1 to 1000", "is not a value this option takes", "can be; the file counts", "" })
+                    foreach (var says in new[] { "unlimited", "accepted: ", "is not a value this option takes", "can be; the file counts", "" })
                         if (Community.NoCapLines(env, w => w == "unlimited" || w == says) is var l && string.Join(" ", l) != env + "FRAME_RATE=1000") throw new Exception(says + ": " + string.Join(" ", l));
             });
             step("community: Queue it and Save preset take every line the Benchmark window writes", () =>
@@ -422,7 +440,7 @@ namespace Ltl
             step("community: one row per setup, systems and changed settings apart, an unconfirmed PC is not counted", () =>
             {
                 object pc(string id, double fps, int runs = 1) => D("pc", id, "runs", (double)runs, "fps_median", fps, "low_1", fps * 0.7, "low_01", fps * 0.5,
-                    "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "cpu", "Ryzen 7 7800X3D", "cpu_busy_ms", 30.0, "gpu_busy_ms", 20.0, "build_name", "VODKA", "build_version", "0.8.1");
+                    "test", "deck-spin", "save_fingerprint", "s", "width", 2560.0, "height", 1440.0, "dlss_mode", "quality", "rr", true, "gpu", "RTX 5070 Ti", "cpu", "Ryzen 7 7800X3D", "cpu_busy_ms", 11.0, "gpu_busy_ms", 7.0, "build_name", "VODKA", "build_version", "0.8.1");
                 var g = Community.Group(new[] { pc("a", 90, 20), pc("b", 30), pc("c", 31) });
                 if (g.Count != 1 || g[0].Pcs != 3 || g[0].Fps != 84.6 || g[0].FpsMax != 90 || g[0].Runs != 22) throw new Exception($"board: {g.Count} rows, {g[0].Pcs} PCs, {g[0].Fps} fps");   // ((90 x 20 + 30 + 31) / 22: every run once)
                 var other = (Dictionary<string, object>)pc("d", 50); other["dlss_mode"] = "balanced";
@@ -447,7 +465,7 @@ namespace Ltl
                 if (Community.ChangesText(edited.Key) != "Changed from the build's defaults: BEER_PRESENT_QUEUE = 0, crashes when on (Beer bug)") throw new Exception("the * says: " + Community.ChangesText(edited.Key));
                 var h = Community.Hist(new[] { 16.6, 16.7, 16.9, 33.4 });
                 if (Json.Write(h, false) != "[[33,3],[66,1]]") throw new Exception("frame times: " + Json.Write(h, false));
-                if (Community.LimitedBy(20, 21) != "both" || Community.LimitedBy(20, 30) != "GPU") throw new Exception("limited by rule");
+                if (Community.LimitedBy(51.6, 17.78, 18.99) != "GPU" || Community.LimitedBy(46.8, 20.35, 19.53) != "both" || Community.LimitedBy(34.7, 28.11, 22.04) != "CPU" || Community.LimitedBy(60, 5, 6) != "cap" || Community.LimitedBy(60, null, 6) != null) throw new Exception("limited by rule");
             });
             step("community: a build with no version is refused here, and a 20 s test timed for 19.6 s is not", () =>
             {

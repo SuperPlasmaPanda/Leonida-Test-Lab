@@ -58,13 +58,14 @@ namespace Ltl
             var groups = d.Spikes.SelectMany(s => s.Causes.Count == 0 ? new[] { "no cause in the records" } : s.Causes.Select(CauseKey)).GroupBy(x => x).OrderByDescending(g => g.Count()).Take(3).ToList();
             var sum = Tx($"{d.Spikes.Count} spike{(d.Spikes.Count == 1 ? "" : "s")}" + (groups.Count > 0 ? " · most with " + string.Join(", ", groups.Select(g => g.Key.Trim() + $" ({g.Count()})")) : ""), 13, Txt2C);
             sum.TextWrapping = TextWrapping.Wrap; sum.TextTrimming = TextTrimming.None; sum.Margin = new Thickness(0, 0, 0, 6); sp.Children.Add(sum);
+            var see = SeeStutter(label);
             foreach (var s in d.Spikes.OrderByDescending(x => x.Ms).Take(12).OrderBy(x => x.T))
             {
                 var g = new Grid { MinHeight = 26 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) }); g.ColumnDefinitions.Add(new ColumnDefinition());
                 g.Children.Add(Tx($"{s.T:0.0} s", 13, Txt3C));
                 var m = Tx($"{s.Ms:0} ms", 13, s.Ms > 3 * (d.FrameMs ?? 1) ? WarnC : TxtC, FontWeights.SemiBold); Grid.SetColumn(m, 1); g.Children.Add(m);
                 var c = Tx(s.Causes.Count > 0 ? string.Join(" · ", s.Causes) : "no cause in the records", 13, s.Causes.Count > 0 ? Txt2C : Txt3C); c.ToolTip = s.Text; Grid.SetColumn(c, 2); g.Children.Add(c);
-                sp.Children.Add(new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 3, 0, 3) });
+                var row = new Border { Child = g, BorderBrush = Brush("#221E2B"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 3, 0, 3), Background = Brushes.Transparent }; ToFilm(row, see, s.T, s.Ms); sp.Children.Add(row);
             }
             if (d.Spikes.Count > 12) sp.Children.Add(Tx($"The 12 biggest of {d.Spikes.Count}; hover a dot on the chart for any of them.", 11, Txt3C));
             return sp;

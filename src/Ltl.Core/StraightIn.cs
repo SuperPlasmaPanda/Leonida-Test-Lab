@@ -70,27 +70,35 @@ namespace Ltl
         }
         internal static int? Stage(IGameMemory m, long image) { var b = new byte[4]; return image != 0 && m.Read(image + StageAt, b) ? BitConverter.ToInt32(b, 0) : null; }
 
+        // The window a key goes to: the one of the game that has the keyboard. That isn't always its largest with a title (LarpSandwich 0.1.9, 30 Dec
+        // 2026: 81 presses counted and none seen by the game, which stood at its start screen until a person pressed). A small one, such as the
+        // build's own with "Play now", gets none unless it is the only one, and that is held back by StartWindow.
+        internal static IntPtr Target(IntPtr largest, IntPtr front, bool frontIsGames, Func<IntPtr, int> height) => frontIsGames && front != IntPtr.Zero && height(front) >= StartWindow.SmallHeight ? front : largest;
+        static IntPtr Target(int pid) => Target(Os.Windows.Largest((uint)pid), Os.Windows.Front(), Os.Windows.FrontProcess() == (uint)pid, Os.Windows.Height);
+        // What the presses came to, for the play log.
+        internal static string Presses(int pressed, int not, string why) => $"{pressed} key presses by the Lab" + (not > 0 ? $", {not} not made: {why}" : "");
+
         // Returns at once. said: a line for the play log.
         public static void Follow(Process game, string exe, Action<string> said)
         {
-            int pid = game.Id; OwnWayIn.Follow(pid, exe, said, OwnWayIn.Way.InPlay, () => { if (Os.Windows.FrontProcess() == (uint)pid) Os.Windows.Type(Os.Windows.Largest((uint)pid), 0x0D, 0x1C); });
+            int pid = game.Id; OwnWayIn.Follow(pid, exe, said, OwnWayIn.Way.InPlay, () => { if (Os.Windows.FrontProcess() == (uint)pid) Os.Windows.Type(Target(pid), 0x0D, 0x1C); });
             new Thread(() =>
             {
                 try
                 {
-                    using var m = Os.GameMemory.Open(pid); var steps = new Steps(); var clock = Stopwatch.StartNew(); long image = 0; int presses = 0; double held = 0;
+                    using var m = Os.GameMemory.Open(pid); var steps = new Steps(); var clock = Stopwatch.StartNew(); long image = 0; int presses = 0, not = 0; string why = null; double held = 0;
                     using var meter = Os.Counters.Meter();
                     for (int turn = 0; !game.HasExited && clock.Elapsed.TotalMinutes < 60; turn++, Thread.Sleep(1000))   // (making shaders before the first screen can take most of an hour)
                     {
                         // (looking everywhere takes a while in a big game: seldom, once it has not been found early)
                         if (image == 0 && m != null) image = Image(m, turn < BlindSeconds || turn % 30 == 0);
-                        var window = Os.Windows.Largest((uint)pid);
+                        var window = Target(pid);
                         // (the build's own window before the game's: Enter would press its "Play now" and cut the shaders short. That is the player's to press)
                         if (StartWindow.Is(meter.VramMb(pid), Os.Windows.Height(window))) { held = clock.Elapsed.TotalSeconds; continue; }
                         var next = steps.Next(clock.Elapsed.TotalSeconds - held, m == null ? null : Stage(m, image), window != IntPtr.Zero && Os.Windows.FrontProcess() == (uint)pid);
-                        if (next == Do.Done) { said?.Invoke($"Start screens: passed after {(int)clock.Elapsed.TotalSeconds} s, {presses} key presses by the Lab"); return; }
+                        if (next == Do.Done) { said?.Invoke($"Start screens: passed after {(int)clock.Elapsed.TotalSeconds} s, {Presses(presses, not, why)}"); return; }
                         if (next == Do.Nothing) continue;
-                        presses++; if (next == Do.Enter) Os.Windows.Type(window, 0x0D, 0x1C); else Os.Windows.Type(window, 0x20, 0x39);
+                        if ((next == Do.Enter ? Os.Windows.Type(window, 0x0D, 0x1C) : Os.Windows.Type(window, 0x20, 0x39)) is string no) { not++; why = no; } else presses++;
                     }
                     if (image == 0) said?.Invoke($"Start screens: how far this game is could not be read; the Lab pressed Enter {presses} times in the first {BlindSeconds} s");
                 }

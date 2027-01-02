@@ -34,6 +34,7 @@ namespace Ltl
             if (!Paths.In(k.Dir, Lab.Builds)) return k.Dir;
             var top = SettingsInfo.TopDir(k.Dir); return top == null || AlsoIn(top, k, all) != null ? k.Dir : top;
         }
+        public bool IsPreset => (Info ?? "").StartsWith("preset of ");
         public double Dim => Source ? 0.55 : 1;
         public bool New { get; set; } public string Tip => Name + (string.IsNullOrEmpty(Info) ? "" : "\n" + Info);
         public override string ToString() => Name;

@@ -171,6 +171,16 @@ namespace Ltl
             Data.ForgetPrograms(); return ProgramIn(home);
         }
 
+        // Asked once for all tests that waited together: a warm-up and the test behind it would ask the same twice. queued: when this one was put
+        // in line; a no said before that counts no longer, as the person started it after saying so.
+        static readonly Dictionary<string, DateTime> refused = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        internal static bool MayFetch(string tool, DateTime queued, Func<bool> ask)
+        {
+            lock (refused) if (refused.TryGetValue(tool, out var no) && queued <= no) return false;
+            if (ask()) return true;
+            lock (refused) refused[tool] = DateTime.UtcNow; return false;
+        }
+
         public static string Question(string build, bool nvidia) => $"{build} makes its game program on your PC, from your own copy of the game, with its own tool. For that it needs files that are not in its download.\n\n"
             + "What will be downloaded, by the build's tool:\n  •  Microsoft's Direct3D 12 files, from nuget.org\n" + (nvidia ? "  •  NVIDIA's DLSS and Streamline files, from NVIDIA's own GitHub page\n" : "")
             + $"\nThat is {(nvidia ? "about 300 MB" : "about 35 MB")} for Vodka Continued 1.1.4. Then it makes the shader files from your game, which can take long and uses the whole processor. About {RoomGb} GB must be free.\n\n"
@@ -194,7 +204,7 @@ namespace Ltl
             if (SetUp.Ready(tool, library) is string ready) return ready;
             bool nvidia = Os.Cards.Main()?.Vendor == "nvidia"; var home = SetUp.HomeOf(tool); var work = SetUp.Work(home);
             if (DiskRoom.Short(new[] { Lab.Builds }, SetUp.RoomGb) is string noRoom) { r.Done("not run: " + noRoom); return null; }
-            if (!r.Has("FETCH_OK=1") && !LabScreen.Now.AskFetch("Get " + build + " ready", SetUp.Question(build, nvidia)))
+            if (!r.Has("FETCH_OK=1") && !SetUp.MayFetch(tool, r.Queued, () => LabScreen.Now.AskFetch("Get " + build + " ready", SetUp.Question(build, nvidia))))
             { r.Done($"not run: {build} needs files from Microsoft{(nvidia ? " and NVIDIA" : "")} that are not in its download, and getting them was not agreed to (agree when asked, or add FETCH_OK=1 to the test)"); return null; }
             Directory.CreateDirectory(work); string log = Lab.R("build-setup.log"), err = Lab.R("build-setup.err"), said = ""; IChild child = null; double t0 = Clock;
             Event($"{r.Label}: getting {build} ready with its own tool ({Path.GetFileName(tool)} prepare{(nvidia ? " --nvidia" : "")} --fetch)");

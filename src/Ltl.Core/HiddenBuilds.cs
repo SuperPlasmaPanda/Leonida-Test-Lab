@@ -33,6 +33,11 @@ namespace Ltl
         });
         // The build has another name now: it stays hidden, or shown.
         internal static void Renamed(string from, string to) { var all = All(); foreach (var h in all.Where(h => h.Names.Contains(from, StringComparer.OrdinalIgnoreCase))) h.Names.Add(to); if (all.Any(h => h.Names.Contains(to))) Keep(all); }
+        // Several builds at once, two of which may have swapped names.
+        internal static void Carry(Func<string, string> now)
+        {
+            var all = All(); bool other = false; foreach (var h in all) { var to = h.Names.Select(now).Distinct().ToList(); other |= !to.SequenceEqual(h.Names); h.Names = to; } if (other) Keep(all);
+        }
         // By any of its names, as a build that is added again has it.
         public static void Back(string name) { foreach (var h in All().Where(h => h.Names.Append(h.Build).Contains(name)).ToList()) Show(h.Build); }
         public static void Show(string build) => Data.Alone("archived.txt", () =>

@@ -66,7 +66,13 @@ namespace Ltl
                 {
                     r.Progress("Making the build's program from your game", 3);
                     var before = DateTime.UtcNow.AddSeconds(-2); var (own, why) = Hustler.Make(r.Tree, maker.Value); if (own == null) { r.Done("not run: " + why); return null; }
-                    made = own; Event($"{r.Label}: " + (File.GetLastWriteTimeUtc(made) < before ? $"{Path.GetFileName(made)}, made from your own copy of the game, is there already" : $"made {Path.GetFileName(made)} from your own copy of the game, as the build's own setup does"));
+                    // (two engines in one download, and the new one gets its shader pack only when it is first opened: the one that can start now, Visix 1.0.8, VCRR 0.7)
+                    if (Hustler.Lacks(own) != null && Engine.FindExe(r.Tree) is string starts && starts != own && Hustler.Lacks(starts) == null)
+                    {
+                        if (File.GetLastWriteTimeUtc(own) >= before) File.Delete(own);
+                        made = starts; Event($"{r.Label}: {Path.GetFileName(starts)} is taken, the build's other engine has never been opened and can't start yet");
+                    }
+                    else { made = own; Event($"{r.Label}: " + (File.GetLastWriteTimeUtc(made) < before ? $"{Path.GetFileName(made)}, made from your own copy of the game, is there already" : $"made {Path.GetFileName(made)} from your own copy of the game, as the build's own setup does")); }
                 }
                 r.Lines.RemoveAll(l => l == "PREBUILT=1" || l.StartsWith("EXE=")); r.Lines.Add("PREBUILT=1"); r.Lines.Add("EXE=" + made); r.Tree = Path.GetDirectoryName(made);
             }
@@ -87,7 +93,7 @@ namespace Ltl
                 Engine want = null; try { want = Packs.Wanted(r.Tree, exeLine); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 if (want != null)
                 {
-                    if (!r.Has("PACK_OK=1") && !Packs.Approved(want.Name) && !LabScreen.Now.AskPack(want))
+                    if (!r.Has("PACK_OK=1") && !Packs.Approved(want.Name) && !SetUp.MayFetch("pack " + want.Name, r.Queued, () => LabScreen.Now.AskPack(want)))
                     { r.Done($"not run: this is a {want.Shown} build, which needs its build pack, and that was not agreed to (agree when asked, or add PACK_OK=1 to the test)"); return null; }
                     try { if (Packs.Install(want.Name) == null) throw new Exception("the pack file could not be read"); Packs.Approve(want.Name); Event($"{r.Label}: got the build pack for {want.Shown} ({Words.Folder("Data\\App\\packs\\")}{want.Name}.txt)"); }
                     catch (Exception e) { r.Done($"not run: the build pack for {want.Shown} could not be downloaded ({e.Message})"); return null; }
@@ -198,10 +204,11 @@ namespace Ltl
             return (eng, target, exeLine, deep, plan);
         }
 
-        static int? LaunchGame(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env, string beside = null)
+        static int? LaunchGame(Run r, string exe, string gameArgs, string workDir, Dictionary<string, string> env, RulesHere rules, string beside = null)
         {
             Os.Windows.KeepAwake();   // (a screen that is off comes on before the game opens its window)
             foreach (var k in Engine.OwnPanelSwitches(exe)) env[k] = "0";   // (only the Lab's overlay: Engine.OwnPanels)
+            rules.Without(env); if (rules.Used.Count > 0) Event($"{r.Label}: changed by the build's rules: {string.Join(", ", rules.Used)}");
             // The Lab's card timer goes into every game it starts (timer\cardtimer.cpp): the card's work timed in any build,
             // about 2% of the fps, for the crash breadcrumbs. TIMER=0 leaves it out.
             string timer = r.Has("TIMER=0") ? null : Os.Processes.CardTimer();
@@ -216,6 +223,8 @@ namespace Ltl
             }
             else if (timer != null && env.TryGetValue("LD_PRELOAD", out var withFlight) && Os.Processes.FlightHost() is string inFlight && withFlight.Split(':').Contains(inFlight)) env["LTL_PHASES"] = "1";
             if (timer != null) { env["LTL_TIMER_LOG"] = Lab.R(r.Label + "-timer.log"); env["LTL_GPU_CRASH"] = Lab.R(r.Label + "-gpu-crash.txt"); if (r.Has("DRED=0")) env["LTL_DRED"] = "0"; if (r.Has("HOOK=2") || r.Has("CARDTIMES=1")) env["LTL_LABELS"] = "1"; var ct = r.Key("GPUCRASHTEST"); if (!string.IsNullOrEmpty(ct)) env["LTL_TEST_REMOVE_DEVICE"] = ct; }
+            if (RefusedAtStart.For(exe) is { Count: > 0 } refused) gameArgs = RefusedAtStart.LeaveOut(refused, gameArgs, env);
+            r.Given = (gameArgs, env.Keys.Where(QueueCheck.GameSetting).ToList());
             int pid; try { Hustler.Give(exe, env, test: true); pid = Os.Processes.Start(exe, gameArgs, workDir, Lab.R(r.Label + "-ztrx.log"), Lab.R(r.Label + "-ztrx.err"), EnvBlock.With(env), own: true, load: new[] { timer, beside }.Where(l => l != null).ToArray()); }
             catch (Exception e) { r.Done($"not run: the game did not start ({exe}): {e.Message}"); return null; }
             if (beside != null) Event($"{r.Label}: the Lab's camera add-on " + (Os.Processes.LoadQueued ? "put into the game, beside the build's own files" : "could not be put into the game"));

@@ -26,11 +26,11 @@ namespace Ltl
         // Whether a route puts its own cars on the road: only the Lab's own add-on knows how.
         public static bool OwnTraffic(string file) => File.ReadLines(file).Any(l => l.Trim().Equals("traffic fixed", StringComparison.OrdinalIgnoreCase));
 
-        // Why a route can't be flown in this kind of build yet; null: it can. One with cars and people of its own is flown on Linux by the
-        // rule of the locked tests (LockedTest.WhyNot): where the build's pack says they work, or as a try (LOCKED=1, or a trial).
-        internal static string NotYet(string system, string file, Engine engine, IList<string> lines) =>
-            system != "Windows" && OwnTraffic(file) && !LockedTest.Trying(lines) && !Trial.Is(lines) && LockedTest.WhyNot(system, engine, true) != null
-                ? $"{Shown(file)} has cars and people of its own, and nobody has seen them work in {engine?.Shown ?? "this kind of build"} on {system} yet. LOCKED=1 tries it" : null;
+        // Why a route with cars and people of its own can't be flown in this build; null: it can. The Lab's add-on alone knows how, so by the
+        // rule of the locked tests (LockedTest.WhyNot, GaveUp); LOCKED=1 or a trial tries it all the same.
+        internal static string CantFly(string file, Engine engine, IList<string> lines, string exe = null) =>
+            OwnTraffic(file) && !LockedTest.Trying(lines) && !Trial.Is(lines) && (LockedTest.WhyNot(engine, true) ?? (File.Exists(exe) ? LockedTest.GaveUp(exe) : null)) is string why
+                ? $"{Shown(file)} has cars and people of its own, and they don't work in this build: {why}" : null;
 
         static string Txt(string spec) => spec.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? spec : spec + ".txt";
 
@@ -45,7 +45,7 @@ namespace Ltl
 
         // The camera flights a benchmark can pick: every route file (its first line that is not a note starts with
         // "route "), this PC's own and the Test Lab's, by name; a helper file such as route-menu-only.txt is not one, nor one
-        // with cars and people of its own where they are not known to work (NotYet). engine: the kind of build it is for.
+        // with cars and people of its own where they don't work (CantFly). engine: the kind of build it is for.
         internal static List<string> Routes(Engine engine = null)
         {
             var names = new List<string>(); var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -60,7 +60,7 @@ namespace Ltl
                     try { first = File.ReadLines(f).Select(l => l.Trim()).FirstOrDefault(l => l != "" && !l.StartsWith("#")); }
                     catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
                     var name = Path.GetFileNameWithoutExtension(f); if (name.EndsWith(LockedTest.Suffix, StringComparison.OrdinalIgnoreCase)) continue;   // (the Lab takes it by itself: LockedTest.cs)
-                    if (first != null && first.StartsWith("route ", StringComparison.OrdinalIgnoreCase) && NotYet(Os.Name, f, engine, new string[0]) == null && !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+                    if (first != null && first.StartsWith("route ", StringComparison.OrdinalIgnoreCase) && CantFly(f, engine, new string[0]) == null && !names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
                 }
             }
             return names;

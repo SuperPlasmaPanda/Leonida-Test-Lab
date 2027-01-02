@@ -125,7 +125,7 @@ After your first test the leaderboard is there, and the page shows more as you t
 4. Leave "Community test" ticked if the result may go on the results website. Chapter 10 explains it.
 5. Press "Queue it".
 
-You can queue several tests, and they run one after another. "Pause" stops the next one from starting. "Skip" ends the one that is running. If you play a game, the tests wait until you close it.
+You can queue several tests, and they run one after another. "Pause" stops the next one from starting. "Skip" ends the one that is running. If you play a game, the tests wait until you close it. With only one screen, the game covers the Lab: hold Esc for 2 seconds. That stops the test, pauses the waiting ones and brings the Lab back. Don't just tap Esc: in some builds that opens the game's menu, and an open menu ends the test. If holding Esc does nothing (on many Linux desktops the Lab can't see the key), click the Lab in the taskbar, then press "Stop".
 
 "More options" has the rest: a name for the test, Series X or Series S, saved presets and extra settings. You don't need it for a normal test.
 
@@ -137,7 +137,7 @@ For numbers you can trust:
 
 What is the same in every run: the cars, people, traffic lights, wind, clouds, time, weather and camera. Motion blur is always off, and there is no fps limit.
 
-- PengVIn on Linux needs one small file of ours first: put "pengvin-run" from the folder tools/pengvin of our GitHub page beside its program, make it executable (chmod +x pengvin-run), then add its folder.
+- This works in every build the Lab supports, on Windows and Linux. If a run can't show that all cars and people were there, it isn't counted and the Lab says why. PengVIn needs one small file of ours first: put "pengvin-run" from the folder tools/pengvin of our GitHub page beside its program, make it executable (chmod +x pengvin-run), then add its folder.
 - Some builds can't run the whole test. Those are tested on the deck only, and the window says so.
 
 
@@ -148,9 +148,13 @@ There is one row for each build, with the fastest at the top. The best number of
 - FPS: the average of all counted runs of that build at its newest picture settings. Runs at another size stand below it, marked.
 - 1% low (called "Slowest" at first): 99 of 100 frames were at least this fast.
 - Stutters: how often a frame suddenly took much longer than the ones before it.
+- CPU total (on a test's own page and in Compare): the CPU work for one frame, all threads of the game added up. Lower means the build needs less CPU. Compare it only between tests on the same PC.
+- Game update (same places, new benchmarks only): how long the game's own update of a frame takes. When it is nearly as long as the whole frame, a faster graphics card won't help.
 - Runs: how many runs were counted. "See every run" (in advanced mode the arrow) shows each run and its five parts.
 
 Click a build to see more of it. The graph shows its fps through the benchmark in orange, and another build's in gray. Each line down is where the next part starts, with the part's name and fps at the top. A white dot is a stutter.
+
+Press "Open page" to see everything about that build on one page: its newest film, its fps, the fps of each version you tested with the same settings, and its fps through the benchmark with a picture of each part. Click a stutter on the graph and the film plays from a second before it. Click anywhere else on the graph to see that place. The film is there if you ticked "Film one more run" in the Benchmark window. "Back" or Esc takes you back to the leaderboard.
 
 What you can do here:
 
@@ -175,6 +179,8 @@ In advanced mode, click one build and then another instead. "Clear" takes both o
 
 - "Fair A/B test" is the best way to be sure. It runs both builds in turns (A, B, B, A), three times each. That takes about half an hour.
 - "Pictures" puts both pictures over each other with a line to drag. A faster build that looks wrong isn't better.
+- "Make a video" makes one video of both builds side by side, with their fps and a graph. Both need a filmed run first: tick "Film one more run" when you test them. Windows only.
+- For a closer look at the picture, press "..." at the top of the Benchmark page, then "Picture quality". The game goes to fixed spots and takes a 4K picture of each, with the same cars, people, hour and weather in every build. Nothing is timed there.
 - "Share" makes a picture of the comparison.
 - "Copy" copies the numbers as text.
 - "Export" saves every number in a file.
@@ -189,8 +195,12 @@ In advanced mode, click one build and then another instead. "Clear" takes both o
 You play with your own save and controller. The game skips the videos and start screens. The first time, your save starts as a copy of the test's save. After that it is yours, and tests never touch it.
 
 - "Warm up" makes a build's shaders before you play, so the game stutters less at first. It can take minutes to hours. You can stop it and go on later. Not every build can do this.
+- When you add another version of a build you have, press "Copy from ..." on its Play page. It gets a copy of the shaders, Play settings and note, so fewer shaders have to be made. Once it works, "Remove ..." takes the old version away if you want that. You are asked first, and your results and saves stay.
+- "Saves" goes back to an older version of your save. The Test Lab copies your save before a game starts and after it closes, and keeps the last 10 copies and one a day for the 7 days before. Close the game, press "Saves", then "Go back" beside the version you want. The save you have at that moment is kept too, so you can return to it. Your builds share one save, so going back changes it for all of them.
+- A build without shaders in the Lab first gets a copy of those your PC already has, from when you started it without the Lab or from another version of it. That happens by itself when you press Play, Warm up or start a test. The copy takes a moment. If the Lab finds none, it asks whether you want to select a folder or start from scratch. To pick a folder later, click "Shaders" on the Play page, then "Use shaders from another folder…", and pick the folder of the other copy.
 - The settings are below the Play button: picture size, upscaler, frame generation, HDR, motion blur and more. You only see what the build has. "Reset all" puts everything back.
 - "Settings of all builds" shows the settings of every build side by side. Pick one there, and every build that has it gets the same.
+- "Picture shape" offers 4:3 and wider in builds that can really draw it. Tests always stay at 16:9.
 - Live numbers in the game: press the ~ key. It switches between a small strip, a full panel and off. You can pick another key in Settings > Overlay.
 - After a crash, press the "..." button of the build and pick "Last session". It shows the last two minutes.
 - Right-click a build to pin it, rename it, hide it, make a desktop shortcut or delete it.
@@ -214,6 +224,8 @@ A Community test records less about your graphics card. Untick it when you want 
 1. Go to Settings > General and set "Benchmark page" to "Advanced".
 2. Right-click a build on the leaderboard and pick "Analysis...".
 3. Start with "Summary". It says in words what held the build back.
+
+"CPU total" is the processor's work for one frame, added up over all threads of the game. Lower means the build needs less of it. Compare it only between tests on the same PC.
 
 The other pages show the frames, processor, memory, graphics card and problems of that run. Hold the mouse over a chart for the exact numbers.
 
@@ -241,6 +253,18 @@ If you come from 2.0, it restarts twice. That is normal.
 You can also do it by hand: close the Test Lab and unzip the new version over the old folder.
 
 Don't open the same folder with version 3.1 or older after that. Old and new results would get mixed.
+
+### Go back to the version before
+
+From version 4.1 on, the Test Lab keeps the version it replaces. Your builds, settings and results stay when you go back.
+
+- The new version doesn't open: wait a moment. The Test Lab asks if you want to go back. Press "Yes".
+- No question comes: open the file with "go back to" in its name. It is in the Test Lab's folder, beside the program.
+- The new version opens, but you don't like it: press "..." at the top right, then "Go back to ...".
+
+The kept version takes about 100 MB. The next update replaces it with a newer one.
+
+Version 4.0.2 and older kept nothing. If you updated from one of those, the Test Lab downloads the old version again when you go back. If the new version can't start at all, download the old one from https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases and unzip it over the Test Lab's folder.
 
 
 ## 14. Let an AI use the Test Lab
@@ -332,10 +356,11 @@ The AI should name your builds. If it asks whether it may use a tool, say yes.
 
 - The first start of a build takes very long. It is making its shaders. That can take hours, but only once.
 - A test "didn't count". The window says why. Most often the game closed, or someone touched the mouse or keyboard. Press "Try again".
+- A test failed and you don't know why. Press "Send this report" below the reason. It sends the report about that one test, and nothing is sent until you press it. The short code beside the reason, such as E11, is all we need if you would rather just tell us.
 - Tests don't start. Look for a Windows permission question, close any game that is running, and see if the tests are paused.
 - The game closes with "device removed". The graphics card's driver stopped the game, often because the card's memory was full. Pick a lower resolution, or close other programs.
 - The game closes while loading. The PC may be out of memory. Close your browser and other big programs.
-- The disk is nearly full. No test starts with less than 5 GB free. On the Benchmark page, press "..." at the top, then "Results..." > "Free up space...".
+- The disk is nearly full. No test starts with less than 5 GB free. On the Benchmark page, press "..." at the top, then "Results..." > "Clean up space...".
 - A build doesn't show up. Press the round arrow beside "Add build". On the Play page, "Show hidden builds" brings back the ones you hid.
 - An AI app doesn't find the Test Lab. Copy the lines again from Settings > Advanced, then close the app fully and open it again.
 - Something else is wrong with the Test Lab. Press the bug button at the top and write what happened. Reports are public on GitHub. They hold your PC's parts, the last lines of the Test Lab's and the game's logs, and after a crash also what led up to it. Your name and folders are taken out, and your saves and pictures are never in them.
@@ -349,7 +374,8 @@ All of it is in the Test Lab's folder. On Linux it is the same, with `/` instead
 - `README.txt`: this guide.
 - `AGENTS.md`: the guide for AI apps.
 - `Data\Builds`: your builds.
-- `Data\My save`: your own save. Back this one up.
+- `Data\My save`: your own save.
+- `Data\Save backups`: the last versions of your save, one .zip each. They are on the same drive as the save, so copy them somewhere else too if you want to be safe when the drive breaks.
 - `Data\Results`: every test, with its numbers, pictures and logs. `Report.md` has all of it in one file, and `results.csv` opens as a table.
 - `Data\Cache`: the shaders of your builds.
 - `Data\Kept downloads`: the files your builds came as.
