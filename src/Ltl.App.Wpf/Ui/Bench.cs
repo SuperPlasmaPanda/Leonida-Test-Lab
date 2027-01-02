@@ -18,7 +18,7 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        const string BgC = "#0F0D14", SurfC = "#17141E", RaisedC = "#1F1B28", LineC = "#2A2533", TxtC = "#EEE8F2", Txt2C = "#B5ACC4", Txt3C = "#7E7590", AccC = "#FFA45C", GoodC = "#4FD1A5", WarnC = "#FFB36B", BadC = "#FF7A7A", ColC = "#C9A2FF";
+        internal const string BgC = "#0F0D14", SurfC = "#17141E", RaisedC = "#1F1B28", LineC = "#2A2533", TxtC = "#EEE8F2", Txt2C = "#B5ACC4", Txt3C = "#7E7590", AccC = "#FFA45C", GoodC = "#4FD1A5", WarnC = "#FFB36B", BadC = "#FF7A7A", ColC = "#C9A2FF";
         Dictionary<string, Row> runInfo = new Dictionary<string, Row>(); bool runsRead;   // (toasts start once the runs and builds were read: the ones there at start are not new)
         BoardRow cmpC;   // (a third line on the frame-time chart: ctrl-click a row)
         string benchSort = "fps"; bool benchDesc = true; readonly HashSet<string> benchOpen = new HashSet<string>();
@@ -26,7 +26,7 @@ namespace Ltl
         readonly Dictionary<string, Fair> fairs = new Dictionary<string, Fair>();
 
         class Fair { public bool? Ok; public string Why = ""; public Dictionary<string, bool?> State = new Dictionary<string, bool?>(); public Dictionary<string, string> Said = new Dictionary<string, string>(); public List<CmpRow> Rows = new List<CmpRow>(); public string RunDir, Upscaler; }
-        class BuildLine { public string Build; public BoardRow Best; public string Line => Best.Line; public List<BoardRow> Setups; public int Rank; public double Fps, Low; public double? Low01, Stutters; public int Runs; public double Noise; public bool NoiseKnown; public double? Ram, Vram; public bool Spill; public string Bound; public double BoundPct; public string Tie; public double? Lat, Smooth; }
+        class BuildLine { public string Build; public BoardRow Best; public string Line => Best.Line; public List<BoardRow> Setups; public int Rank; public double Fps, Low; public double? Low01, Stutters; public int Runs; public double Noise; public bool NoiseKnown; public double? Ram, Vram; public bool Spill; public string Bound; public double BoundPct; public string Tie, Picture; public double? Lat, Smooth; }
 
         // Deck spins of different lengths are never averaged or called better and worse than each other (SpinLength). By console:
         // the results of another length than the one a build is on the board with.
@@ -35,8 +35,8 @@ namespace Ltl
         // Older versions of a build stand on the leaderboard too, each in its own place (off: only the newest). hasOlder, by console: there are any.
         static bool OlderVersions => Lab.Get("OlderVersions", "0") == "1"; readonly Dictionary<string, bool> hasOlder = new Dictionary<string, bool>();
         void ShowOlderVersions(bool on) { Lab.Set("OlderVersions", on ? "1" : "0"); benchSig = cardsSig = null; refChanged = true; SafeRefresh(); }
-        bool sizesDiffer;   // (the board shows builds with pictures of different sizes: each says its own)
-        const string SizeTip = "The size of the picture on the screen in its runs. A bigger one costs fps in every build, so compare it with builds of the same size only";
+        bool picturesDiffer;   // (the board shows builds with other picture settings: each has places of its own, under a heading)
+        const string PictureTip = "Builds are ranked only against others with the same resolution, upscaler mode and Ray Reconstruction setting. Each of these changes the fps a lot";
         bool lengthsDiffer;   // (the board shows builds timed for different lengths: each says its own)
         static string LengthTip(int seconds) => $"Its deck spin was timed for {seconds} s" + (seconds >= SpinLength.Default ? "" : seconds < SpinLength.Turn ? $", less than one full turn of the camera ({SpinLength.Turn} s)" : "") + ". Compare it with tests of the same length only";
         static string LockedTip(SpinKind of) => of.Age == 0 ? "Cars, people, wind, clouds, time and the starting moment are the same in every run of this test, and motion blur is off"
@@ -205,14 +205,16 @@ namespace Ltl
         {
             if (playMode) return;
             var host = E<Border>("BenchView"); if (host == null) return;
-            if ((benchDetail == null || start.Setup) && StartPage(host)) { SeatNowCard(null); return; }   // (the first start and the first test: FirstTest.cs)
+            if (buildPage == null || benchDetail != null) StopPageFilm();
+            if ((benchDetail == null && buildPage == null || start.Setup) && StartPage(host)) { SeatNowCard(null); return; }   // (the first start and the first test: FirstTest.cs)
             var seen = SeenNow; BarFor(seen, false);
             var board = BoardRows();
-            var sig = seen + "|" + (hasOlder.TryGetValue(Series, out var past) && past) + "|" + BoardSet + "|" + Series + "|" + filters[Series] + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Spin + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + picked + "|" + (int)win.ActualHeight / 40 + "|" + benchDetail + "|" + benchReady + "|" + (recentTests.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + resultsIn + "|" + (int)win.ActualWidth / 40;
+            var sig = seen + "|" + (hasOlder.TryGetValue(Series, out var past) && past) + "|" + BoardSet + "|" + Series + "|" + filters[Series] + "|" + string.Join(";", board.Select(b => b.Key + b.Fps + b.Runs + b.Spin + b.Note + b.Archived)) + "|" + Shown(cmp[0]?.Key) + "|" + Shown(cmp[1]?.Key) + "|" + cmpC?.Key + "|" + benchSort + benchDesc + "|" + string.Join(",", benchOpen) + "|" + picked + "|" + (int)win.ActualHeight / 40 + "|" + benchDetail + "|" + buildPage + pageReads + "|" + benchReady + "|" + (recentTests.FirstOrDefault()?.Labels) + "|" + sayBlock.Text + "|" + resultsIn + "|" + (int)win.ActualWidth / 40;
             // (and the queue the right rail shows: what is queued, paused or running now)
             try { sig += "|" + string.Join(",", Lab.QueueFiles(Lab.Queue).Select(Path.GetFileName)) + "|" + (Directory.Exists(Lab.Paused) ? string.Join(",", Directory.GetFiles(Lab.Paused, "*.txt").Select(Path.GetFileName)) : "") + "|" + Runner.Current; } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (sig == benchSig) return; benchSig = sig;
             if (benchDetail != null) { SeatNowCard(null); host.Child = DetailPage(benchDetail); return; }
+            if (buildPage != null) { MakeLines(board); if (benchLines.FirstOrDefault(l => l.Line == buildPage) is BuildLine its) { SeatNowCard(null); host.Child = null; host.Child = Plain(BuildPage(its)); return; } buildPage = null; StopPageFilm(); }   // (its last result was archived: the leaderboard)
             bool h2h = cmp[0] != null || cmp[1] != null;
             if (seen != Seen.All && !h2h)
             {
@@ -307,6 +309,8 @@ namespace Ltl
             if (StatOf(f, "fps_01pct_low") != null) stat("0.1% low", fmt("fps_01pct_low", "0.0"), "", null);
             if (StatOf(f, "hitches") != null) { stat("stutters", fmt("hitches", "0"), "", StatOf(f, "hitches") > 20 ? WarnC : null); tip($"Frames that took over twice as long as the ones just before; neighbours count as one.\nFrames over 50 ms: {fmt("frames_over_50ms", "0")}, over 100 ms: {fmt("frames_over_100ms", "0")}, over 250 ms: {fmt("frames_over_250ms", "0")}"); }
             if (StatOf(f, "gpu_busy_ms_median") != null) stat("CPU · GPU busy", fmt("cpu_busy_ms_median", "0.0") + " · " + fmt("gpu_busy_ms_median", "0.0"), "ms", null);
+            if (StatOf(f, "cpu_total_ms") != null) { stat("CPU total", fmt("cpu_total_ms", "0"), "ms a frame", null); tip(Frames.CpuTotalSays); }
+            if (StatOf(f, "update_ms") != null) { stat("game update", fmt("update_ms", "0.0"), "ms a frame", null); tip(FlightPlaces.UpdateSays); }
             var mem = MemOf(label); if (mem?.Ram != null || mem?.Vram != null) { stat("RAM · VRAM", G(mem?.Ram) + " · " + G(mem?.Vram), "GB", mem?.Spill == true ? WarnC : null); tip(MemTip(mem, true) + "\n" + MemTip(mem, false)); }
             var fb = new StackPanel { Margin = new Thickness(0, 0, 0, 14) }; fb.Children.Add(Caps("fair")); var fbb = FairBadge(label, true); fbb.HorizontalAlignment = HorizontalAlignment.Left; fbb.Margin = new Thickness(0, 4, 0, 0); fb.Children.Add(fbb); stats.Children.Add(fb);
             top.Children.Add(stats); body.Children.Add(top);
@@ -388,6 +392,13 @@ namespace Ltl
             var box = new TextBox { Text = text(), IsReadOnly = true, Background = Brush(BgC), Foreground = Brush("#C4BBD1"), BorderThickness = new Thickness(0), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, Padding = new Thickness(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
             SetFrame(w, box); w.Loaded += (s, e) => { if (!fromTop) box.ScrollToEnd(); }; w.Show();
         }
+        // A window's place as it fits today's screens: another resolution or a smaller screen since then would put its right side, with the button
+        // that closes it, where nobody can reach it. (Windows' own invisible borders reach a few pixels over the edge.)
+        internal static Rect OnScreen(Rect place, Rect screen)
+        {
+            double wide = Math.Min(place.Width, screen.Width), high = Math.Min(place.Height, screen.Height);
+            return new Rect(place.Right > screen.Right + 16 ? screen.Right - wide : place.Left, place.Bottom > screen.Bottom + 16 ? screen.Bottom - high : place.Top, place.Right > screen.Right + 16 ? wide : place.Width, place.Bottom > screen.Bottom + 16 ? high : place.Height);
+        }
         void WireBench()
         {
             // Remembered between starts: where the window was (and maximized or not), the build picked, the table's sort.
@@ -395,7 +406,7 @@ namespace Ltl
             if (pl.Length == 5 && !pl.Any(double.IsNaN) && pl[2] >= 640 && pl[3] >= 420)
             {
                 var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-                var place = new Rect(pl[0], pl[1], pl[2], pl[3]);
+                var place = OnScreen(new Rect(pl[0], pl[1], pl[2], pl[3]), screen);
                 if (screen.Contains(new Point(place.Left + 60, place.Top + 20)))
                 { win.WindowStartupLocation = WindowStartupLocation.Manual; win.Left = place.Left; win.Top = place.Top; win.Width = place.Width; win.Height = place.Height; if (pl[4] == 1) win.WindowState = WindowState.Maximized; }
             }
@@ -427,6 +438,7 @@ namespace Ltl
                 {
                     item("Analysis", (string)E<Button>("BtnAnalysis").ToolTip, () => E<Button>("BtnAnalysis").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
                     item("Results…", (string)E<Button>("BtnFolder").ToolTip, () => { var rm = E<Button>("BtnFolder").ContextMenu; rm.PlacementTarget = more; rm.Placement = PlacementMode.Bottom; Shell.OpenMenu(rm); });
+                    item("Picture quality", "Two builds' pictures of the same spots, one over the other", () => PictureQuality());
                     m.Items.Add(new Separator());
                 }
                 item(SiteName, SiteTip, () => U.Open(CommunitySite));
@@ -434,11 +446,12 @@ namespace Ltl
                 item("This PC", $"The hardware and {Os.Name} settings the numbers come from", () => ThisPcWindow());
                 m.Items.Add(new Separator());
                 item("Check for updates", "Look for a newer Test Lab (this is " + Report.Version + ")", () => UpdateLab());
+                if (WayBack.To is string before) item("Go back to " + before + "…", $"Puts the version before this one back. {Stays}", GoBack);
                 item("What's new in this version", "This version's patch notes", () => LabNotes());
                 Shell.OpenMenu(m);
             };
             win.SizeChanged += (s, e) => { if (!playMode) ShowBench(); };
-            win.KeyDown += (s, e) => { if (e.Key == Key.Escape && benchDetail != null && !playMode) { benchDetail = null; benchSig = null; ShowBench(); } };
+            win.KeyDown += (s, e) => { if (e.Key == Key.Escape && !playMode) LeavePage(); };
         }
     }
 }

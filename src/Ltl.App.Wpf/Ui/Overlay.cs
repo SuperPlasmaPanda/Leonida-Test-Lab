@@ -32,7 +32,7 @@ namespace Ltl
         static volatile string hide = "," + Lab.Get("OverlayHide", "") + ",";
         static bool Show(string id) => !hide.Contains("," + id + ",");
         readonly Process game; readonly int pid; readonly StackPanel lines = new StackPanel { Width = PanelW };   // (a fixed width: one long line never stretches the panel and pushes the values off the screen)
-        const double PanelW = 330;
+        internal const double PanelW = 330;
         readonly DispatcherTimer tick; Thread reader; static Thread lastReader; volatile bool closing; readonly AutoResetEvent wake = new AutoResetEvent(false); volatile string[] text = new string[0]; readonly OverGame over;
         volatile bool drawn; volatile int height; readonly StartWindow.Game begun = new StartWindow.Game();   // (the game itself draws: not over a small window its build opens before it)
         bool liveAsked, liveOk; string[] shown; string hiddenWhy = "";
@@ -43,7 +43,7 @@ namespace Ltl
             this.game = game; barsStay = barsStay16x9; pid = game.Id; this.bench = bench;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; ResizeMode = ResizeMode.NoResize; Focusable = false; IsHitTestVisible = false;
-            over = bench == null ? new OverGame(this, pid, Cycle) : new OverGame(this, pid, () => MainUi.StopByKey(bench), MainUi.StopKey);
+            over = bench == null ? new OverGame(this, pid, Cycle) : new OverGame(this, pid, HoldToStop, MainUi.StopKey);
             Content = over.Body(new Border { Background = Panel, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 12), Child = lines });
             Closed += (s, e) => { closing = true; wake.Set(); shownHwnd = null; try { over.Dispose(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } };
             Opacity = 0; Show(); Hide();   // (made now so its key works; shown when the mode is on and the game is in front)
@@ -59,6 +59,18 @@ namespace Ltl
             pressedOver = set; pressed = next; modeAt = DateTime.MinValue; wake.Set(); if (Trace != null) try { File.AppendAllText(Trace, DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "\tKEY\t" + next + "\n"); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } Runner.Event("overlay: " + next + " (" + OverlayKey.InUse() + ")");
         }
 
+        // A test is stopped by holding the key; a tap is let pass.
+        volatile int hold;
+        void HoldToStop()
+        {
+            int mine = ++hold;
+            new Thread(() => { if (Held(() => mine == hold && over.KeyDown, MainUi.StopHoldMs)) MainUi.StopByKey(bench); }) { IsBackground = true, Name = "stop key" }.Start();
+        }
+        internal static bool Held(Func<bool> down, int ms)
+        {
+            var since = Stopwatch.StartNew(); while (down()) { if (since.ElapsedMilliseconds >= ms) return true; Thread.Sleep(30); } return false;
+        }
+
         // While the screen is photographed (MainUi.WithoutOverlay): seen by no one, whatever the tick does meanwhile.
         public volatile bool Aside;
 
@@ -69,8 +81,9 @@ namespace Ltl
             var at = over.None; try { game.Refresh(); if (game.HasExited) { Close(); return; } at = over.See(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             // Play: the overlay's key (OverlayKey, ~ unless changed) is taken only while the game has the keyboard, so it
             // types as usual everywhere else.
-            // A test: the key that stops it, for as long as the game has a window, whatever has the keyboard.
-            over.Key(bench == null ? at.HasKeyboard : at.Window != IntPtr.Zero);
+            // A test: the key that stops it, also while the keyboard is in a window that the game covers (the Lab gives it back to the
+            // person's window when the game opens; with one screen that one can't be seen). Never while a window in sight has it.
+            over.Key(at.HasKeyboard || (bench != null && at.CoversKeyboard));
             // Shown while the game is in front, or while what is in front is on another screen (playing on one screen
             // with a chat on another): never over another window on the game's own screen.
             bool front = at.HasKeyboard || at.OtherScreen;
@@ -110,8 +123,8 @@ namespace Ltl
             Cpu = Br(0x8F, 0xB8, 0xFF), CpuLine = Br(0x8F, 0xB8, 0xFF, 0xB0), Card = Br(0xFF, 0xA4, 0x5C), CardFill = Br(0xFF, 0xA4, 0x5C, 0x2A), Warn = Br(0xFF, 0xC8, 0x6B), Bad = Br(0xFF, 0x6B, 0x6B),
             Shader = Br(0xC9, 0xA2, 0xFF), Stream = Br(0x6F, 0xD3, 0xC0);
         static Brush KindBrush(string k) => k == "shader" ? Shader : k == "streaming" ? Stream : k == "cpu" ? Cpu : k == "card" ? Card : Muted;
-        static readonly string[] KindNames = { "shader", "streaming", "cpu", "card", "other" };
-        TextBlock Tx(string s, double size, Brush b, FontWeight? w = null)
+        internal static readonly string[] KindNames = { "shader", "streaming", "cpu", "card", "other" };
+        static TextBlock Tx(string s, double size, Brush b, FontWeight? w = null)
         {
             var x = new TextBlock { Text = s, TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = Ui, FontSize = size, Foreground = b, FontWeight = w ?? FontWeights.Normal, VerticalAlignment = VerticalAlignment.Bottom };
             Typography.SetNumeralAlignment(x, FontNumeralAlignment.Tabular); Paint.FreeText(x); return x;
@@ -229,11 +242,8 @@ namespace Ltl
             var ms = of.Ms;
             const double W = PanelW, H = 46, Top = 14; var cv = new Canvas { Width = W, Height = H, Margin = new Thickness(0, 4, 0, 0), ClipToBounds = true };
             var box = new StackPanel(); box.Children.Add(cv);
-            var key = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-            void K(Brush b, string n) { key.Children.Add(new Rectangle { Width = 8, Height = 3, Fill = b, Margin = new Thickness(0, 0, 4, 4), VerticalAlignment = VerticalAlignment.Center }); var t = Tx(n, 10.5, Muted); t.Margin = new Thickness(0, 0, 10, 0); key.Children.Add(t); }
-            K(Card, "frame time"); K(CpuLine, "CPU time");
-            box.Children.Add(key); if (ms.Length < 2) return box;
             var cpu = of.Cpu; var marks = of.Marks;
+            box.Children.Add(Key(ms.Length < 2 ? new string[0] : KindNames.Where(k => marks.Any(m => m.Value == k)))); if (ms.Length < 2) return box;
             var sorted = ms.OrderBy(v => v).ToArray(); double med = sorted[sorted.Length / 2], max = Math.Max(med * 2.5, sorted[sorted.Length - 1]) * 1.05;
             double Y(double v) => H - (H - Top) * Math.Min(v, max) / max;
             double X(int i) => W * i / (ms.Length - 1);
@@ -256,9 +266,18 @@ namespace Ltl
             }
             foreach (var m in marks.Where(m => m.Key < ms.Length))
                 cv.Children.Add(new Rectangle { Width = 3, Height = 5, RadiusX = 1, RadiusY = 1, Fill = KindBrush(m.Value), Margin = new Thickness(Math.Max(0, Math.Min(W - 3, X(m.Key) - 1.5)), Math.Max(0, Y(ms[m.Key]) - 8), 0, 0) });
-            // (the key: the two lines, then each cause marked)
-            foreach (var k in KindNames.Where(k => marks.Any(m => m.Value == k))) K(KindBrush(k), k == "cpu" ? "CPU stall" : k == "card" ? "card spike" : k);
             return box;
+        }
+        // What the graph's colours mean: the two lines, then each cause marked. Always as high as its two lines, which hold every
+        // cause: it took its second line only while it needed it, and everything below it moved down and up (Max, 1 Jan 2027).
+        internal static FrameworkElement Key(IEnumerable<string> kinds)
+        {
+            var key = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+            TextBlock K(Brush b, string n) { key.Children.Add(new Rectangle { Width = 8, Height = 3, Fill = b, Margin = new Thickness(0, 0, 4, 4), VerticalAlignment = VerticalAlignment.Center }); var t = Tx(n, 10.5, Muted); t.Margin = new Thickness(0, 0, 10, 0); key.Children.Add(t); return t; }
+            var first = K(Card, "frame time"); K(CpuLine, "CPU time");
+            foreach (var k in kinds) K(KindBrush(k), k == "cpu" ? "CPU stall" : k == "card" ? "card spike" : k);
+            first.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); key.MinHeight = 2 * first.DesiredSize.Height;
+            return key;
         }
 
         // The readings, four times a second, off the window's thread. Lines: "T|big|right" (the fps line), "H|section|right",
@@ -426,7 +445,7 @@ namespace Ltl
                             t.Add($"P|{OverlayMath.Named(bench, part?.Text ?? $"Timing {el:0} of {secs} s")}|{vs}|{el / secs:0.000}|" + (vs.StartsWith("-") ? "w" : ""));
                         }
                     }
-                    if (bench != null && over.KeyWorks) t.Add($"R|Stop the test|{MainUi.StopKey}||");
+                    if (bench != null && over.KeyWorks) t.Add($"R|Stop the test|Hold {MainUi.StopKey} for {MainUi.StopHoldMs / 1000} seconds||");
                     if (detailed)
                     {
                         const string No = OverlayLines.None; string Num(double v, string unit) => double.IsNaN(v) ? null : v.ToString("0.0", CultureInfo.InvariantCulture) + unit;
@@ -452,6 +471,7 @@ namespace Ltl
                             t.Add("H|What limits the frame|" + (sec.Count > 0 ? OverlayMath.HeldBackBy(fm, cpu, gpu) ?? "" : ""));
                             string Bar(double v) => double.IsNaN(v) ? "0" : (v / top).ToString("0.000", CultureInfo.InvariantCulture);
                             t.Add($"B|CPU|{Num(cpu, " ms") ?? No}|{Bar(cpu)}|0"); t.Add($"B|Graphics card|{Num(gpu, " ms") ?? No}|{Bar(gpu)}|1");
+                            o.Row("CPU total, all threads", OverlayMath.CpuTotal(cpuPct, Environment.ProcessorCount, fm) is double all1 ? $"{all1:0} ms" : null, always: true);
                             double cw = Avg(sec.Select(f => f.CpuWait)), gw = Avg(sec.Select(f => f.GpuWait));
                             o.Row("Idle: CPU on card \u00B7 card on CPU", double.IsNaN(cw) && double.IsNaN(gw) ? null : (Num(cw, "") ?? No) + " \u00B7 " + (Num(gw, "") ?? No) + " ms", always: true);
                         }

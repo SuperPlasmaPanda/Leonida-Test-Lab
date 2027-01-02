@@ -30,6 +30,10 @@ namespace Ltl
                     var files = Lab.QueueFiles(Lab.Queue).Select(U.Lines).Where(l => l[0].StartsWith(id)).ToList();
                     Is(files.Count == 2 && files.All(l => QueueCheck.Problems(l).Count == 0 && Report.BuildName(l[0]) == id + "-v1.0"), "queued: " + string.Join(" / ", files.Select(l => string.Join(", ", l))));
                     Clear();
+                    // (a setting of the build's own that the Lab does not know goes in as it is, as in queue_test; Shadder Native 1, 1 Jan 2027)
+                    Bench("\"settings\":{\"ZZTOP_NATIVE_ONLY\":\"1\"}"); Is(Lab.QueueFiles(Lab.Queue).Select(U.Lines).Any(l => l[0].StartsWith(id) && l.Contains("ZZTOP_NATIVE_ONLY=1")), "a setting of the build's own was refused");
+                    Is(Bench("\"settings\":{\"TIMD\":\"1\"}").Contains("Not a game setting"), "a typo was taken");
+                    Clear();
                 });
                 step("agent: first in the queue is first, and only the setup named is cancelled", () =>
                 {

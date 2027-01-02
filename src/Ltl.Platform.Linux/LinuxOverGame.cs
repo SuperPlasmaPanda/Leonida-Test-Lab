@@ -27,15 +27,16 @@ namespace Ltl
         const int ShapeInput = 2, KeyPress = 2, KeyRelease = 3;
 
         // The game's window as it is now: its picture's place on the desktop in pixels, whether it has the keyboard, and
-        // whether what has it is on another screen.
-        public struct Sight { public IntPtr Window; public bool Minimized, HasKeyboard, OtherScreen; public double X, Y, Width, Height; }
+        // whether what has it is on another screen, or hidden under the game (told on an X11 desktop, where the game is kept on top).
+        public struct Sight { public IntPtr Window; public bool Minimized, HasKeyboard, OtherScreen, CoversKeyboard; public double X, Y, Width, Height; }
 
         readonly IntPtr d, root, own; readonly int pid; readonly Action pressed; Thread listener; volatile bool listening, heard, gone; bool told, asked; PortalShortcut portal;   // (heard: the desktop's service has the key all the time; it is for the overlay only while the game has the keyboard)
-        // mayAsk: the desktop may ask the person whether the Lab gets the key (never while a test runs).
-        readonly bool mayAsk; volatile bool taken; public bool KeyWorks => taken;
-        public LinuxOverGame(IntPtr ownWindow, int pid, Action pressed, bool mayAsk = true)
+        // toHold: a key that has to be held (the one that stops a test). Only X11 tells when a key is let go: the services of Wayland
+        // desktops tell of a press alone, and may put a question to the person, which a running test must not.
+        readonly bool toHold; volatile bool taken, down; public bool KeyWorks => taken; public bool KeyDown => down;
+        public LinuxOverGame(IntPtr ownWindow, int pid, Action pressed, bool toHold = false)
         {
-            this.mayAsk = mayAsk; own = ownWindow; this.pid = pid; this.pressed = pressed; d = XOpenDisplay(null); if (d == IntPtr.Zero) throw LinuxPlatform.Not("the overlay over the game without X11 (this desktop runs no Xwayland)");
+            this.toHold = toHold; own = ownWindow; this.pid = pid; this.pressed = pressed; d = XOpenDisplay(null); if (d == IntPtr.Zero) throw LinuxPlatform.Not("the overlay over the game without X11 (this desktop runs no Xwayland)");
             root = XDefaultRootWindow(d);
             var a = new Wishes { overrideRedirect = 1 }; XChangeWindowAttributes(d, own, new UIntPtr(1u << 9), ref a);   // (before it is first shown: a window manager looks at it then)
             XShapeCombineRectangles(d, own, ShapeInput, 0, 0, IntPtr.Zero, 0, 0, 0); XSync(d, false);   // (no part of it takes the mouse)
@@ -51,7 +52,11 @@ namespace Ltl
             var game = windows.PlaceOf(at.Window, screens); if (game is not { } g) { at.Window = IntPtr.Zero; return at; }
             at.X = g.X; at.Y = g.Y; at.Width = g.Width; at.Height = g.Height; at.Minimized = g.Minimized;
             var front = windows.Front(); at.HasKeyboard = front == at.Window;
-            if (!at.HasKeyboard && front != IntPtr.Zero && windows.PlaceOf(front, screens) is { } f) at.OtherScreen = ScreenOf(f) is { } a && ScreenOf(g) is { } b && a != b;
+            if (!at.HasKeyboard && front != IntPtr.Zero && windows.PlaceOf(front, screens) is { } f)
+            {
+                at.OtherScreen = ScreenOf(f) is { } a && ScreenOf(g) is { } b && a != b;
+                double x = f.X + f.Width / 2 - g.X, y = f.Y + f.Height / 2 - g.Y; at.CoversKeyboard = LinuxWindows.OnX11 && !g.Minimized && !f.Minimized && x >= 0 && y >= 0 && x < g.Width && y < g.Height;
+            }
             return at;
         }
         XScreen ScreenOf(WindowPlace p) { double x = p.X + p.Width / 2.0, y = p.Y + p.Height / 2.0; return screens.FirstOrDefault(s => x >= s.X && x < s.X + s.Width && y >= s.Y && y < s.Y + s.Height); }
@@ -64,10 +69,11 @@ namespace Ltl
             if (!on) { listening = false; listener?.Join(500); return; }
             if (FrameRing.SurfaceOf(pid)?.Kind == FrameRing.Wayland)
             {
+                if (toHold) return;
                 // (on COSMIC, a shortcut of the desktop's own for as long as the game has the keyboard: CosmicShortcut.cs)
                 if (CosmicShortcut.Here) { listening = true; listener = new Thread(() => ListenCosmic(mods, vk)) { IsBackground = true, Name = "overlay key" }; listener.Start(); return; }
                 // (KDE, GNOME and others: the standard service for it. Asked for once: the desktop may put a question to the person)
-                if (!mayAsk) return; heard = true; if (asked) return; asked = true;
+                heard = true; if (asked) return; asked = true;
                 // (on a thread of its own: a desktop may start its service only now)
                 System.Threading.Tasks.Task.Run(() =>
                 {
@@ -89,15 +95,15 @@ namespace Ltl
                 if (code == 0) { Runner.Event("overlay: its key is not on this keyboard"); return; }
                 uint m = (mods & 1) * 8 | (mods & 2) * 2 | (mods & 4) / 4 | (mods & 8) * 8; XkbSetDetectableAutoRepeat(k, true, out _);
                 var locks = new uint[] { 0, 2, 16, 18 };   // (with Caps Lock and Num Lock on too)
-                X11Windows.LastErrorOn = IntPtr.Zero; foreach (var l in locks) XGrabKey(k, code, m | l, top, false, 1, 1); XSync(k, false); bool down = false;
-                if (X11Windows.LastErrorOn == k && !keyTold) { keyTold = true; Runner.Event(mayAsk ? "overlay: its key does nothing in the game: another program has it. Settings, Overlay key, takes another" : "the key that stops a test does nothing: another program has it"); }
+                X11Windows.LastErrorOn = IntPtr.Zero; foreach (var l in locks) XGrabKey(k, code, m | l, top, false, 1, 1); XSync(k, false); down = false;
+                if (X11Windows.LastErrorOn == k && !keyTold) { keyTold = true; Runner.Event(toHold ? "the key that stops a test does nothing: another program has it" : "overlay: its key does nothing in the game: another program has it. Settings, Overlay key, takes another"); }
                 taken = X11Windows.LastErrorOn != k;
                 while (listening)
                 {
                     while (XPending(k) > 0) { XNextEvent(k, out var e); if (e.type == KeyPress && !down) { down = true; pressed(); } else if (e.type == KeyRelease) down = false; }
                     Thread.Sleep(30);
                 }
-                taken = false; foreach (var l in locks) XUngrabKey(k, code, m | l, top); XSync(k, false);
+                taken = down = false; foreach (var l in locks) XUngrabKey(k, code, m | l, top); XSync(k, false);
             }
             finally { XCloseDisplay(k); }
         }
@@ -105,7 +111,7 @@ namespace Ltl
         {
             var why = CosmicShortcut.Set(true, mods, vk);
             if (why != null) { if (!told) Runner.Event("overlay: its key does not work in this game: " + why + ". Settings, \"Overlay while playing\", turns it on, or another key can be chosen there"); told = true; listening = false; return; }
-            if (!told) Runner.Event("overlay: its key works in this Wayland game as a COSMIC keyboard shortcut, there only while the game has the keyboard"); told = true; taken = true;
+            if (!told) Runner.Event("overlay: its key works in this Wayland game as a COSMIC keyboard shortcut, there only while the game has the keyboard"); told = true;
             try
             {
                 DateTime seen = File.Exists(CosmicShortcut.Signal) ? File.GetLastWriteTimeUtc(CosmicShortcut.Signal) : DateTime.MinValue;
@@ -116,7 +122,7 @@ namespace Ltl
                     Thread.Sleep(30);
                 }
             }
-            finally { taken = false; var gone = CosmicShortcut.Set(false); if (gone != null) Runner.Event("overlay: its key's COSMIC shortcut could not be taken out: " + gone); }
+            finally { var gone = CosmicShortcut.Set(false); if (gone != null) Runner.Event("overlay: its key's COSMIC shortcut could not be taken out: " + gone); }
         }
         public void Dispose() { if (gone) return; gone = true; heard = listening = false; portal?.Dispose(); listener?.Join(500); if (d != IntPtr.Zero) XCloseDisplay(d); }
     }

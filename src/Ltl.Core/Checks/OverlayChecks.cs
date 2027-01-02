@@ -102,6 +102,7 @@ namespace Ltl
             {
                 Dictionary<string, object> shown(double never, double? perS) { var d = new Dictionary<string, object> { ["never_shown_pct"] = never }; if (perS != null) d["shown_per_s"] = perS.Value; return d; }
                 if (!Frames.Covered(shown(96, 1.1)) || !Frames.Covered(shown(96, null)) || Frames.Covered(shown(92, 39.9)) || Frames.Covered(shown(3, 60))) throw new Exception("a covered window is not told from a game faster than the screen");
+                if (OverlayMath.CpuTotal(50, 12, 20) != 120 || OverlayMath.CpuTotal(-1, 12, 20) != null || OverlayMath.CpuTotal(50, 12, double.NaN) != null) throw new Exception("CPU total: half of 12 threads for 20 ms is 120 ms, and nothing without a reading");
                 if (OverlayMath.HeldBackBy(33, 10, 30) != "graphics card") throw new Exception("card-bound frame not named");
                 if (OverlayMath.HeldBackBy(33, 30, 15) != "CPU") throw new Exception("CPU-bound frame not named");
                 if (OverlayMath.HeldBackBy(16.7, 8, 9) != "the frame limit") throw new Exception("capped frame not named");

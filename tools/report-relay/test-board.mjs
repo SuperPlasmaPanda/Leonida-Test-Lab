@@ -38,7 +38,7 @@ const special = stored([
   // far faster than two others: it waits, and counts for nothing
   { pc: "a7", fps_median: 30, build_name: "Beer" }, { pc: "b7", fps_median: 31, build_name: "Beer" }, { pc: "c7", fps_median: 80, build_name: "Beer" },
   // 23 runs of one PC: its newest 20 count
-  ...Array(23).fill(0).map((_, i) => ({ pc: "a8", fps_median: i < 20 ? 40 + i / 10 : 99, build_name: "Many", cpu_busy_ms: 30 })),
+  ...Array(23).fill(0).map((_, i) => ({ pc: "a8", fps_median: i < 20 ? 40 + i / 10 : 99, build_name: "Many", cpu_busy_ms: 24, gpu_busy_ms: 18 })),
 ]);
 function many(n) {
   let seed = 7; const r = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };

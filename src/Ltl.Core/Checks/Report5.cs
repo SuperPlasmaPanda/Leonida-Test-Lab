@@ -29,6 +29,8 @@ namespace Ltl
         internal static void Run(Action<string, Action> step)
         {
             string s = "r5" + Guid.NewGuid().ToString("N").Substring(0, 6);
+            // (what each check needs it makes itself: any of them may run without the others)
+            void Pair() { Fake(s + "-a", 33); Fake("ref-" + s + "-a", 30); Fake("ref-" + s + "-b", 30.1); }
             step("report #5: a run given twice is counted once", () =>
             {
                 Fake(s + "-a", 33); Fake("ref-" + s + "-a", 30);
@@ -67,20 +69,20 @@ namespace Ltl
             });
             step("report #5: a test and a reference at once is left out", () =>
             {
-                var labels = new List<string> { s + "-a", s.ToUpperInvariant() + "-A", "ref-" + s + "-a" };
+                Pair(); var labels = new List<string> { s + "-a", s.ToUpperInvariant() + "-A", "ref-" + s + "-a" };
                 var o = AbSummary.Run(labels, new HashSet<string> { "ref-" + s + "-a", s.ToUpperInvariant() + "-A" }, null, 0.5, 5, null, false);
                 if (Runs(o, "reference") != 1 || ((List<string>)o["flags"]).Count(f => f.Contains("both a test and a reference")) != 1) throw new Exception($"conflicting groups were not refused: {Runs(o, "reference")} references; flags: {string.Join(" / ", ((List<string>)o["flags"]))}");
             });
             step("report #5: saved eligibility wins over the status", () =>
             {
-                Fake(s + "-b", 33.1, counted: false);
+                Pair(); Fake(s + "-b", 33.1, counted: false);
                 var o = Sum(s + "-a", "ref-" + s + "-a", s + "-b", "ref-" + s + "-b");
                 if (Runs(o, "test") != 1 || Call(o) == "real") throw new Exception($"a run saved as not counted was used: {Runs(o, "test")} test runs, {Call(o)}");
                 Fake(s + "-b", 33.1);
             });
             step("report #5: different work gets no verdict", () =>
             {
-                Fake(s + "-b", 33.1, work: "v1/deck/30/other/y/1");
+                Pair(); Fake(s + "-b", 33.1, work: "v1/deck/30/other/y/1");
                 var o = Sum(s + "-a", "ref-" + s + "-a", s + "-b", "ref-" + s + "-b");
                 if (Call(o) != "not comparable" || Json.B(o, "trusted") || !(Json.S(o, "verdict") ?? "").StartsWith("NOT COMPARABLE")) throw new Exception("mismatched work still got a verdict: " + Json.S(o, "verdict"));
             });

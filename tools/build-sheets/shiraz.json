@@ -1,0 +1,171 @@
+{
+ "name": "Shiraz",
+ "version": "4.1",
+ "page": "https://github.com/2archiver/Shiraz/releases",
+ "source": "https://github.com/2archiver/Shiraz",
+ "prefix": "LARP_",
+ "code": ["apps/larp", "crates", "launcher/src-tauri/src"],
+ "download": {
+  "folder": "shiraz-win64",
+  "program": "vodka"
+ },
+ "facts": {
+  "start": {
+   "says": "`vodka.exe run <game program> --execute --console series-x -- -skipToIIS` (the programs keep their old VODKA names). Two engines in one folder: Default is vodka.exe, what every player gets; Native (experimental) is Darner's, made on the PC by native\\shiraz-native-start.exe, with DARNER_ variables. Its launcher starts Series S unless the player picks X.",
+   "is": {
+    "kind": "run",
+    "options": {
+     "--unimplemented": {
+      "value": true
+     },
+     "--strict": {
+      "value": false
+     },
+     "--execute": {
+      "value": false
+     },
+     "--console": {
+      "value": true
+     },
+     "--stream-budget": {
+      "value": true
+     },
+     "--card-budget": {
+      "value": true
+     }
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["launcher/src-tauri/src/process/compat.rs", ".args([\"--console\", &launch.console]);"],
+    ["launcher/src-tauri/src/config.rs", "renderer: COMPATIBILITY.into(),"],
+    ["launcher/src-tauri/src/config.rs", "console: \"series-s\".into(),"],
+    ["native/apps/start/src/main.rs", "const PROGRAM: &str = \"shiraz-game.exe\";"]
+   ]
+  },
+  "refuses": {
+   "says": "Nothing known.",
+   "is": [],
+   "from": "guess"
+  },
+  "cap": {
+   "says": "LARP_FRAME_RATE, a number from 1 to 1000; words and 0 are refused. No limit: 1000. Not held at 60 by itself: the frame clock takes the interval the game asks for. The launcher gives none, players choose 20 to 60 in the menu. Its own code warns that the game can still ask for 60 with a higher number set.",
+   "is": {
+    "default": 30,
+    "variable": "LARP_FRAME_RATE",
+    "numbers": [1, 1000],
+    "ignored": "settings: %s=%s is not a value this option takes, not used",
+    "file": {
+     "at": "{data}/7952987A/settings.ini",
+     "key": "frame_rate"
+    }
+   },
+   "from": "source",
+   "proof": [
+    ["crates/larp-hle/src/settings.rs", ".filter(|r| (1..=1000).contains(r))"],
+    ["crates/larp-gpu/src/frame.rs", "us => Duration::from_micros(u64::from(us)),"],
+    ["crates/larp-gpu/src/frame.rs", "The title can request 16,667 us even with a higher frame_rate override."]
+   ]
+  },
+  "vsync": {
+   "says": "Off, tearing allowed. Only LARP_NO_TEARING=1 or LARP_VSYNC=1 hold frames to the screen.",
+   "from": "source",
+   "proof": [
+    ["launcher/src-tauri/src/process/compat.rs", "child.env(\"LARP_NO_TEARING\", \"1\");"],
+    ["launcher/src-tauri/src/process/compat.rs", "child.env(\"LARP_VSYNC\", \"1\");"]
+   ]
+  },
+  "shaders": {
+   "says": "`vodka.exe prepare-shaders <game folder> --pipelines` makes them before the game (the launcher's Prepare Shaders, full). They lie in shaders and pipelines in SHIRAZ_CACHE_DIR, else LARP_CACHE_DIR. It must run with the same switches as the game. By default the game goes into the world after 30 s of waiting (SHIRAZ_QUICK_START) and skips a thing whose shader isn't ready after 1 s, so a first start is not a clean run.",
+   "is": {
+    "variable": "LARP_CACHE_DIR",
+    "else": "{local}/larp/cache",
+    "in": "{cache}/pipelines",
+    "file": "created-pipelines.bin",
+    "count": 80000
+   },
+   "from": "source",
+   "proof": [
+    ["launcher/src-tauri/src/process/compat.rs", "_ => &[\"--pipelines\"],"],
+    ["crates/larp-core/src/config.rs", "env_path(\"SHIRAZ_CACHE_DIR\")"],
+    ["docs/SWITCHES.md", "`SHIRAZ_LATE_PIPELINE_WAIT_MS`"],
+    ["launcher/src-tauri/src/process/compat.rs", "if launch.quick_start && !launch.benchmark { \"30\" } else { \"0\" },"]
+   ]
+  },
+  "saves": {
+   "says": "7952987A in SHIRAZ_DATA_DIR, else LARP_DATA_DIR. The SHIRAZ_ one wins if both are there.",
+   "is": {
+    "variable": "LARP_DATA_DIR",
+    "else": "{local}/larp/data"
+   },
+   "from": "source",
+   "proof": [
+    ["crates/larp-core/src/config.rs", "env_path(\"SHIRAZ_DATA_DIR\")"]
+   ]
+  },
+  "data_home": {
+   "says": "%LOCALAPPDATA%/Shiraz when no variable names a folder, so always name both. The launcher keeps its own settings in %APPDATA%\\io.github.2archiver.shiraz.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["crates/larp-core/src/config.rs", "pub const ROOT: &str = \"Shiraz\";"],
+    ["launcher/src-tauri/src/process/native.rs", "%APPDATA%\\io.github.2archiver.shiraz"]
+   ]
+  },
+  "launcher": {
+   "says": "Not needed: the zip holds vodka.exe, FSR and XeSS. The Agility SDK and SDL3 are fetched by its Runtimes page; without D3D12\\D3D12Core.dll beside the program Windows' own Direct3D is used. It gives LARP_RT=hardware, LARP_CLAMP_HDR=1, SHIRAZ_FORCE_NO_RT=0, SHIRAZ_QUICK_START=30, SHIRAZ_DRIVER_COMPILES=4 and more, and takes other LARP_ values it knows away. SHADERS: LARP_CLAMP_HDR=1 is part of its shader key (its maker says so in the code), so a start without it makes a second set.",
+   "from": "source",
+   "proof": [
+    ["launcher/src-tauri/src/process/compat.rs", "child.env(\"LARP_CLAMP_HDR\", \"1\");"],
+    ["launcher/src-tauri/src/process/compat.rs", ".env(\"LARP_RT\", \"hardware\")"],
+    ["apps/larp/src/agility.rs", "using Windows' own runtime"],
+    ["crates/larp-shader/src/lib.rs", "\"LARP_CLAMP_HDR\","]
+   ],
+   "is": {
+    "shader_settings": ["LARP_CLAMP_HDR"],
+    "choices": ["launcher-config.json"]
+   },
+   "ideas": "Keeps Windows from covering the game with 'Not responding' while a shader is made."
+  },
+  "questions": {
+   "says": "None from vodka.exe. Its launcher asks for administrator rights at Play on NVIDIA cards, to write the shader heap into the driver's settings. A test that starts vodka.exe itself never sees it.",
+   "is": {},
+   "from": "source",
+   "proof": [
+    ["launcher/src-tauri/src/process/compat.rs", "NVIDIA driver shader heap profile needs one-time administrator approval."]
+   ]
+  },
+  "log": {
+   "says": "\"resolution     the title's output size this run: WxH\"; \"frame rate     the title's settings held a cap of 30 frames a second: made 1000 (LARP_FRAME_RATE)\"; \"settings       the title's first settings apply: ...\"; \"XeSS: the title's upscaler context made\" or the same with FSR; \"work beside the drawing: ...\" says what SHIRAZ_BESIDE does. No DLSS line can come.",
+   "from": "source",
+   "proof": [
+    ["crates/larp-hle/src/settings.rs", "resolution     the title's output size this run: {given}"],
+    ["crates/larp-hle/src/settings.rs", "made {v} (LARP_FRAME_RATE)"],
+    ["crates/larp-gpu/src/xess.rs", "XeSS: the title's upscaler context made"],
+    ["crates/larp-gpu/src/fsr.rs", "FSR: the title's upscaler context made"],
+    ["crates/shiraz-fixes/src/beside.rs", "work beside the drawing: on, as on the consoles; it begins with {}"]
+   ]
+  },
+  "changed": {
+   "says": "New to us. 4.1 (30 Dec 2026): part of the lighting runs beside the drawing, finished shaders of older versions are kept, 29 crashes stepped over. Its maker says it hasn't been played on a real graphics card yet.",
+   "from": "source",
+   "proof": [
+    ["CHANGELOG.md", "but it hasn't been played on a real graphics card yet"]
+   ]
+  }
+ },
+ "variables": "LARP_ABI_WIDE_LOADS LARP_ADAPTER LARP_ADAPTIVE_MIP_LIMITS LARP_ADA_FEEDBACK LARP_AFTERMATH LARP_AFTERMATH_PATH LARP_AIM_VIGNETTE LARP_ALIAS_DIRECT LARP_ALIAS_LET_GO LARP_ALIAS_OVERLAP_LIMIT LARP_ALIAS_OWN LARP_ALIAS_POOL_DUMP LARP_ALIAS_SHARE LARP_ALIAS_SHARE_MIN LARP_ALIAS_TILED LARP_ALIAS_WHOLE LARP_ALLOCATOR_RESETS LARP_AMD_FAST_FP LARP_AMD_GLASS_PREPASS LARP_ANISOTROPY LARP_ARENA_KEEP LARP_ARRAY_VIEWS LARP_ASK_WHY LARP_ASYNC_COMPUTE LARP_ASYNC_RESIDENT LARP_AUDIO_ASYNC LARP_AUDIO_BUFFER_MS LARP_AUDIO_CORES LARP_AUDIO_LOGICAL_CAP LARP_AUDIO_MMCSS LARP_AUDIO_PRIORITY LARP_AUDIO_TIMING LARP_AUDIT_DIR LARP_AUDIT_MAX_WAVE LARP_AUDIT_OUT LARP_BARRIER_MERGE LARP_BCPACK_OLD_BC7 LARP_BG_ECORES LARP_BINDLESS_WIDE LARP_BORDERLESS_COMPOSED LARP_BORDERLESS_EXACT LARP_BORDERLESS_STRETCH LARP_BOUNDED_ROOT_BYTES LARP_BUNDLE_RUNS LARP_BUNDLE_SUBRANGES LARP_BUNDLE_TABLE_SRVS LARP_BURY_LAG LARP_BVH_FENCES LARP_CACHE_DIR LARP_CAPTURE LARP_CAPTUREX LARP_CAPTURE_FRAMES LARP_CAPTURE_FULLRES LARP_CAPTURE_SCENE LARP_CAPTURE_UNKNOWN LARP_CAPTURE_WORLD LARP_CAPTURE_WORLD_EVERY LARP_CAPTURE_WORLD_UNKNOWN LARP_CARD_HEAP_MB LARP_CARD_TIMES LARP_CARD_WAIT LARP_CARD_WAIT_BOUND_S LARP_CAS_TO_LOCK_ADD LARP_CLAMP_HDR LARP_CLASSIFIER_UINT LARP_CLZERO_STATS LARP_COALESCE_LIST_BARRIERS LARP_COALESCE_SENDS LARP_COHERENT_VIEWS LARP_COLD_SKIP LARP_COMPACT_TEXTURES LARP_COMPACT_TIMING LARP_COMPILER_GUARD LARP_CONTROLS LARP_COPY_SLAB LARP_CORES LARP_CROWD_DENSITY LARP_CUBE_ARRAYS LARP_CULL_FIRST LARP_CUT_PSO_PRELOAD LARP_D3D12_BG_MODE LARP_D3D12_DEBUG LARP_D3D12_DRED LARP_D3D12_GBV LARP_D3D_BG_IDLE LARP_DARK_EDGES LARP_DATA_DIR LARP_DEFER_CLOSE LARP_DEFER_LISTS LARP_DEFLATE_SRC LARP_DENORMALS LARP_DEPTH_OF_FIELD LARP_DIRTY_4K LARP_DISABLE_ECOQOS LARP_DISPLAY_MODE LARP_DITTOSR_PATH LARP_DLSS_BIAS_MASK LARP_DLSS_INT8 LARP_DLSS_INT8_DIR LARP_DLSS_INT8_FG LARP_DLSS_JITTER LARP_DLSS_KEEP_SR LARP_DLSS_LOG LARP_DLSS_PATH LARP_DLSS_PRESET LARP_DRAW_SCALE LARP_DRIVER_CACHE_TRIM LARP_DROP_UNBUILT_RT LARP_DSTORAGE_BARRIER_PRIO LARP_DSTORAGE_CACHE_CHECK LARP_DSTORAGE_CACHE_GB LARP_DSTORAGE_PRIORITY LARP_DSTORAGE_WORKERS LARP_DS_HAPTICS LARP_DS_LIGHTBAR LARP_DS_SDL LARP_DS_TOUCHPAD LARP_DS_TRIGGERS LARP_DS_TRIGGER_RUMBLE LARP_DS_TRIGGER_STRENGTH LARP_DS_UNKNOWN LARP_DUALSENSE LARP_DUALSENSE_UNKNOWN LARP_DUMP_DRAW_BYTES LARP_DUMP_TARGETS LARP_DXIL LARP_EARLY_DEPTH_RECOVER LARP_EMIT_DUMP LARP_ENTRY_BUSY_DIRECT LARP_EPOCH_SHIFT LARP_EXACT_VIEW_ID LARP_EXEC_CLEANUP LARP_EXEC_EDGES LARP_EXPOSURE LARP_EXPOSURE_WAIT LARP_F16_NATIVE LARP_FAST_SCAN_4DA9EC0 LARP_FG_MIN_FPS LARP_FILE_BUFFERED LARP_FILLED_LEVELS LARP_FIRST_PERSON LARP_FORWARD_RAW_LANES LARP_FRAME_GENERATION LARP_FRAME_GENERATOR LARP_FRAME_RATE LARP_FRAME_RATE_UNKNOWN LARP_FRAME_WARP LARP_FRAME_WARP_EDGE_PAD LARP_FRAME_WARP_FG_FIELD LARP_FRAME_WARP_INPUT_DELAY_MS LARP_FRAME_WARP_MAX_DEG LARP_FRAME_WARP_ORBIT LARP_FRAME_WARP_PITCH LARP_FRAME_WARP_TRACE LARP_FRAME_WARP_WITH_FG LARP_FSR_PATH LARP_FSR_PATH_EXTRA LARP_GAME_DIR LARP_GAME_LANGUAGE LARP_GEOMETRY_CHUNK_MB LARP_GEOMETRY_FULLEST_FIRST LARP_GFX_REG_OPT LARP_GPU_DETILE LARP_GPU_TIMING LARP_GUARD_HOT LARP_GUARD_RT_DISPATCH LARP_HAIR_TILE_SHADOWS LARP_HALF_INDEX LARP_HAPTICS_GAIN_DB LARP_HAPTICS_LOG LARP_HARD_DISK_READS LARP_HDR LARP_HDR_MAX_NITS LARP_HDR_PAPER_WHITE LARP_HEAP_CHECK LARP_HEAP_COALESCE LARP_HEAP_DIRECT LARP_HEAP_FIRST_LANE LARP_HEAP_GAP LARP_HEAP_GROW_ONE LARP_HEAP_NONUNIFORM LARP_HEAP_SCATTER LARP_HEAT_HAZE LARP_HIDE_PAD_CURSOR LARP_HIDE_PIPELINE_BANNER LARP_HITCH_MS LARP_HOST_FLOAT LARP_HOST_MAX_WAVE LARP_HOST_NVIDIA LARP_HOST_RAM_FLOOR_MB LARP_IMPULSE_CAR LARP_IMPULSE_GAIN LARP_IMPULSE_LOG LARP_IMPULSE_OFF LARP_IMPULSE_STRENGTH LARP_IMPULSE_TEST LARP_IMPULSE_TRIGGERS LARP_INFLATE LARP_INFLATE_CACHE_MB LARP_INFLATE_STATS LARP_INPUT_CASTS LARP_INPUT_SCRIPT LARP_INPUT_SCRIPT_2 LARP_INTERP_HIGH_HALF LARP_IN_WORLD_PIPELINE_WORKERS LARP_JOINED_TABLES LARP_KEEP_DRAWN_PIPELINES LARP_KEEP_GRAPHICS_PIPELINES LARP_KEEP_MIN_FREE_MB LARP_KEEP_WORLD_LOAD LARP_KEPT_CHECK LARP_KEPT_MIPS_MB LARP_KILLS_GO_ON LARP_LATEWARP_PATH LARP_LAZY_DRAWN_REPLAY LARP_LAZY_PIPELINES LARP_LEAVE_OUT LARP_LIGHTING_3WAY_SYNC LARP_LIGHTING_BOOST LARP_LIGHTING_GATES LARP_LIGHTING_PROF LARP_LIGHTING_SPLIT LARP_LIGHTING_SPLIT_3WAY LARP_LIGHTING_SPLIT_4WAY LARP_LIGHT_REFRESH LARP_LOCAL_INPUTS LARP_LOCAL_LANE_READS LARP_LOCAL_WAVE_BODY LARP_LOG LARP_LOG_FENCE_WAITS LARP_LOG_FILE LARP_LOG_NAMES_CHILD LARP_LOG_STREAM_PRESSURE LARP_LOG_TICKS LARP_LOOP_LIGHTING_GATES LARP_LOOP_REPORT LARP_LOOP_SHAPE LARP_LOOP_SHAPE_DEMOTE LARP_LOOP_SHAPE_OFF LARP_LPT_DYNAMIC_POP LARP_LPT_HOIST_DEP LARP_MATERIAL_READS LARP_MEM_LOG LARP_MEM_LOG_UNKNOWN LARP_MESH_EDGE_FLAGS LARP_MESH_EXACT LARP_MESH_THREAD_BOUNDS LARP_MFG_STREAMLINE_MOST LARP_MFG_UNLOCKER LARP_MIPS_READ_POOL LARP_MIP_BIAS LARP_MIXER_CADENCE LARP_MIXER_CADENCE_UNKNOWN LARP_MMCSS_RELAY LARP_MNK LARP_MNK_BINDINGS LARP_MODS_DIR LARP_MOUSE_RAW_THREAD LARP_NAME_OBJECTS LARP_NEXTGEN_CODEGEN LARP_NOTE_BUFFERS LARP_NO_LIVE_QUADS LARP_NO_MODS LARP_NO_TEARING LARP_NV_COMPILER_PRIO LARP_OBJECT_DIRECT LARP_ONE_QUEUE LARP_OPT_FEED_UNLOCKED LARP_OPT_FENCE_WAIT LARP_OPT_RELEASE_HELD LARP_OPT_VIEW_MIRROR LARP_OPUS LARP_OPUS_SRC LARP_OVERLAY_THEME LARP_OWNED LARP_P11_SPLIT LARP_PACKED_SHIFTS LARP_PAD_EFFECTS_LOG LARP_PAD_SECONDS LARP_PAIRED_SHADOWS LARP_PANEL_SCALE LARP_PARACHUTE_GUARD LARP_PATCH_CLZERO LARP_PATCH_WAITS LARP_PERF_OVERLAY LARP_PINGPONG_EXCHANGE LARP_PIPELINE_BANNER LARP_PIPELINE_BLOBS LARP_PIPELINE_BLOBS_MEMORY_MB LARP_PIPELINE_HOLD_PRIORITY LARP_PIPELINE_RECOVERY LARP_PIPELINE_RECOVERY_UNKNOWN LARP_PIPELINE_WAIT_MS LARP_PIPELINE_WORKERS LARP_PIX LARP_PIXEL_WAVE_SKIP LARP_PLACE_MOVE LARP_PLAIN_INTS LARP_PLANE_RANGES LARP_PRELOAD LARP_PRELOADX LARP_PRELOAD_CPU LARP_PRELOAD_FLUSH_S LARP_PRELOAD_NO_DEPTH LARP_PRELOAD_THREADS LARP_PRELUDE_UPLOADS LARP_PRIORITY_BOOST LARP_PROMOTED_STAGE_CACHE LARP_PROMOTE_BINDINGS LARP_PROMOTE_CBVS LARP_PROMOTE_SAMPLERS LARP_PROMOTE_SRVS LARP_PROMOTE_TABLE_SRVS LARP_PROMOTE_TABLE_UAVS LARP_PROMPTS LARP_PSO_BIND_TRACE_US LARP_PSO_PREBIND LARP_QUAD_PREWARM LARP_QUAD_VARIANT_WAIT LARP_RAIN_FIX LARP_RDNA1_AMBIENT LARP_RDNA1_AMBIENT_AIR LARP_RDNA1_AMBIENT_ALPHA LARP_RDNA1_AMBIENT_REFLECT LARP_RDNA1_AMBIENT_SHADE LARP_RECORD LARP_RECORD_BACKLOG_MB LARP_RECORD_CHUNK_MB LARP_RECORD_CONSTANTS LARP_RECORD_COPIES LARP_RECORD_CROP LARP_RECORD_DEPTH LARP_RECORD_FIRST LARP_RECORD_FLASH LARP_RECORD_POOL_MB LARP_RECORD_PRIORITY LARP_RECORD_RING_MB LARP_RECORD_TOGGLE_GB LARP_REFLEX LARP_REFLEX_WITH_XEFG LARP_RELAUNCHED_FROM LARP_REMATERIALIZE LARP_REPLAY_AFTER LARP_REPLAY_CAPTURE LARP_REPLAY_LIVE LARP_REPLAY_UNKNOWN LARP_REPLAY_UNPACED LARP_RESIDENCY_ALIAS_POOL LARP_RESIDENCY_PRIORITY LARP_RESIDENCY_TUNE LARP_RESOLUTION LARP_ROAD_CONTAINER LARP_ROOT_BUDGET_GUARD LARP_RR LARP_RR_CAMERA LARP_RR_FRESH_FRAMES LARP_RR_GBUFFER LARP_RR_HIT LARP_RR_PRESET LARP_RR_PREWARM_SR LARP_RR_PROBE LARP_RR_PROBE_DIR LARP_RR_TRANSLATION LARP_RT LARP_RT_FAST_TRACE LARP_RT_LOCAL_SHADOWS_ABOVE_RETAIL LARP_RT_PHASE_BOOST LARP_RT_POSITIONS_MB LARP_RT_WHOLE LARP_SCHED_LOADS LARP_SDL_PATH LARP_SEND_AS_PREPARED LARP_SEND_AS_PREPARED_MIN_WEIGHT LARP_SEND_AS_PREPARED_PARTS LARP_SEND_AS_PREPARED_UNKNOWN LARP_SHADER_LOOP_LIMIT LARP_SHADER_NAMES LARP_SHADER_OPT LARP_SHADER_PROFILES LARP_SHADER_REPLACE LARP_SHADER_SAVE LARP_SHADOW_CS_RELIEF LARP_SHADOW_PAD_ELIDE LARP_SHADOW_SLABS LARP_SHADOW_UINT LARP_SHARPENING LARP_SHARPEN_RCAS_TILE LARP_SHED_DXIL LARP_SKIP_PIPELINES LARP_SLFG_NO_CAMERA LARP_SL_BUFFERS LARP_SOFT_RT LARP_SOFT_RT_MISS LARP_STACKS LARP_STACKS_AT_KILL LARP_STAGE_WEIGHTS LARP_STALL_S LARP_STREAMED_FINAL_CHECK LARP_STREAMLINE_DIR LARP_STREAMLINE_DIR_EXTRA LARP_STRIPED_SWEEP LARP_SUBMIT_AHEAD LARP_SUBRENDER_A2_FIRST LARP_SUBRENDER_BOOST_PRIORITY LARP_SUBRENDER_FAST_POP LARP_SUBRENDER_LPT LARP_SUBRENDER_WORKERS LARP_SUN_TILE_PACK LARP_SWEEP LARP_SYNC_LOG LARP_TABLE_REPLAY_AFTER LARP_TABLE_REPLAY_CAPTURE LARP_TABLE_REPLAY_UNKNOWN LARP_TEST LARP_TEST_BRACKET_STEPS LARP_TEST_COMPUTE_CONTAINER LARP_TEST_CONTROLLER_FEEDBACK LARP_TEST_DSTORAGE_COLD_BCPACK LARP_TEST_DSTORAGE_PRESSURE LARP_TEST_HEATHAZE_DIR LARP_TEST_LOG_FLUSH LARP_TEST_LOW4G LARP_TEST_PANEL_SCALE LARP_TEST_REBIND_ESCAPE LARP_TEST_REFLECTION_RESTART LARP_TEST_SEH_LOG LARP_TEXEVENTS_DEFER_BLOCKED LARP_TEXEVENT_THREADS LARP_TEXHEAP_FAST_SEARCH LARP_TEXTURE_ALLOC_INFO_CACHE LARP_TEXTURE_AT_CACHE LARP_TEXTURE_DETAIL LARP_TEX_BLOCK_MB LARP_THIN_CORES LARP_THIN_EARLY_PRIORITY LARP_THIN_LARGEST_FIRST LARP_THIN_PRIORITY LARP_THIN_STREAM_YIELD LARP_THIN_THREADS LARP_THIN_TRACE_MS LARP_THROTTLE_NV_COMPILER LARP_TILES_AFTER_COPIES LARP_TITLE_DENOISERS LARP_TITLE_PRIORITY_MAX LARP_TITLE_WATCHDOG LARP_TRACE_FOV LARP_TRACY_FINE LARP_TRACY_WAIT LARP_TRAFFIC_DENSITY LARP_TRANSITION_RUNS LARP_TURN_LIMIT LARP_TWIN_STRIPS LARP_TWIN_VERSIONING LARP_ULTRAWIDE LARP_UNCAPPED_VIEWS LARP_UNIFIED_ABI_PLANNER LARP_UPLOAD_ARENA_AHEAD LARP_UPLOAD_ARENA_SHARED LARP_UPLOAD_HEAP_RETAIN LARP_UPLOAD_TAILS LARP_UPSCALER LARP_UPSCALER_SCALE LARP_VIEW_LIMIT LARP_VIEW_SHAPES LARP_VIEW_SHAPES_FRAMES LARP_VIEW_STRIPES LARP_VIGNETTE LARP_VSYNC LARP_WAIT_PIPELINES LARP_WARM_MANIFEST LARP_WARM_SIBLINGS LARP_WARP LARP_WATCH_PICKS LARP_WATER_TAPS LARP_WAVE32_INTRINSICS LARP_WAVE_FAST_SKIP LARP_WAVE_UNIFORM_OPT LARP_WCHEAP_FINAL_CHECK LARP_WEATHER_FIX LARP_WINE_NO_SPARSE LARP_WORKER_STACK_MB LARP_WRITERS LARP_X LARP_X1 LARP_XESS_FG LARP_XESS_JITTER LARP_XESS_PATH LARP_XMA_HOLD_MS LARP_XMA_REFILL LARP_XMA_SIMD",
+ "words": {
+  "unlimited": false,
+  "can be; the file counts": false,
+  "render.pack": true,
+  "created.bin": false,
+  "uw-options.ini": true,
+  "is no longer read": false,
+  "Arguments for the title, after `--`": false,
+  "WebView2": true,
+  "tauri": false,
+  "egui": false,
+  "native-later": false
+ }
+}

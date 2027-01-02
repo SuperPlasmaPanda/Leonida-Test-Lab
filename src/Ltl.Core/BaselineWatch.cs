@@ -22,6 +22,7 @@ namespace Ltl
                 if (key.EndsWith("_INPUT_SCRIPT", StringComparison.OrdinalIgnoreCase)) continue;
                 settings[key] = QueueCheck.Value(line);
             }
+            if (RulesHere.PrintOf(run) is { Length: > 0 } rules) settings["the Lab's rules for this build"] = rules;
             return settings;
         }
 

@@ -204,7 +204,7 @@ namespace Ltl
                 var preflight = Runner.CheckBenchmark(BenchmarkFiles(a).Last()); if (problem == "") problem = string.Join("\n\n", preflight.Errors);
                 if (problem != "") { Box(problem, "Test " + U.Pretty(k.Name)[0]); return; }
                 if (preflight.Warnings.Count > 0 && !Box(string.Join("\n\n", preflight.Warnings), "Before the test", "Test anyway")) return;
-                BusyThen(() => { if (Following.Name == a.Name) return; QueueBenchmark(a); start.Pick = false; Follow(a.Name, k.Name); ShowBoardFor(U.Key(a.Settings, "ROUTE")); SafeRefresh(); EnsureRunner(true); });
+                AskShaders(k, () => BusyThen(() => { if (Following.Name == a.Name) return; QueueBenchmark(a); start.Pick = false; Follow(a.Name, k.Name); ShowBoardFor(U.Key(a.Settings, "ROUTE")); SafeRefresh(); EnsureRunner(true); }));
             }, e => { starting = false; Box("The build's program could not be read: " + e.Message, "Test " + U.Pretty(k.Name)[0]); });
         }
         // (a build that can't run the Benchmark: the deck spin)
@@ -309,7 +309,7 @@ namespace Ltl
             var left = Page("Testing " + U.Pretty(build)[0]); start.Steps = new StackPanel { Margin = new Thickness(0, 22, 0, 0) }; FillSteps(steps); left.Children.Add(start.Steps); left.Children.Add(Gap(Foot(null, Side("Stop", () => StopFirstTest(name))), 8)); g.Children.Add(left);
             var right = new StackPanel(); Grid.SetColumn(right, 2); var img = BigPic(pic);
             if (img != null) { var shot = new Image { Source = img, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 0, 12) }; shot.SizeChanged += (s, e) => shot.Clip = Paint.Rounded(shot.ActualWidth, shot.ActualHeight, 10); right.Children.Add(shot); }
-            right.Children.Add(Warning($"Leave the mouse, keyboard and controller alone while the game is open. {StopKey} stops the test.")); g.Children.Add(right); return g;
+            right.Children.Add(Warning($"Leave the mouse, keyboard and controller alone while the game is open. {(Os.Name == "Windows" ? $"Holding {StopKey} there for {StopHoldMs / 1000} seconds stops the test." : "")}".TrimEnd())); g.Children.Add(right); return g;
         }
         void StopFirstTest(string name)
         {
@@ -368,24 +368,13 @@ namespace Ltl
         }
 
         // ---------------- when it went wrong ----------------
-        // What to say of a test that gave no result: from its crash record, its report and its last status, most certain first.
-        internal static (string Head, string Why) WentWrong(string build, string crash, string status, string issue)
-        {
-            status = Regex.Replace((status ?? "").Trim(), @"\s*\(\d+%[^()]*\)$", ""); var cause = string.IsNullOrWhiteSpace(crash) ? null : Crash.Cause(crash); string End(string s) => s.TrimEnd('.', ' ') + ".";
-            string Capital(string s) => s == "" ? s : char.ToUpper(s[0]) + s.Substring(1);
-            if (!string.IsNullOrWhiteSpace(crash)) return ($"{build} closed before the test was done", cause == null ? "It left no sign of why." : "Most likely: " + End(cause));
-            if (status.StartsWith("not run: ")) return ($"The test of {build} could not start", End(Capital(status.Substring(9))));
-            if (status.StartsWith("build failed")) return ($"{build} could not be compiled", End(Capital(status)));
-            var why = !string.IsNullOrWhiteSpace(issue) ? issue : Regex.Replace(Regex.Replace(status, @"^done \(", ""), @",? *[^,()]* in all\)$", ""); why = Regex.Replace(why, "^not counted: ", "");
-            return ($"The test of {build} didn't count", why == "" ? "It ended without a result." : End(Capital(why)));
-        }
         UIElement FailedPage(string name, string build)
         {
             string timed = name + "-r1", warm = name + "-warm", at = U.Read(Lab.R(timed + "-status.txt")).Trim() != "" ? timed : warm, crash = U.Read(Lab.R(timed + "-crash.txt")); if (crash == "" && at == warm) crash = U.Read(Lab.R(warm + "-crash.txt"));
-            var (head, why) = WentWrong(U.Pretty(build)[0], crash, U.First(Lab.R(at + "-status.txt")), Json.S(SavedResult.ReadReport(timed), "integrity_issue"));
-            var sp = Page(head); sp.Children.Add(Gap(Para(why, TxtC), 10)); sp.Children.Add(Gap(Para("This test is not counted. Your own save was not used."), 2)); var k = FindBuild(build);
+            var (head, why) = FailedTest.WentWrong(U.Pretty(build)[0], crash, U.First(Lab.R(at + "-status.txt")), Json.S(SavedResult.ReadReport(timed), "integrity_issue"));
+            var bad = FailedTest.Of(at); var sp = Page(head); sp.Children.Add(Gap(Para(bad == null ? why : bad.WithCode(why), TxtC), 10)); sp.Children.Add(Gap(Para("This test is not counted. Your own save was not used."), 2)); var k = FindBuild(build);
             var foot = new List<UIElement>(); if (k != null) foot.Add(Big("Try again", "\uE72C", () => StartFirstTest(k))); if (k != null && Setups.CrashedWithoutTrail(at)) { foot.Add(Side("Find out why", () => StartFirstTest(k, true), "\uE721")); sp.Children.Add(Gap(Para("\"Find out why\" runs it once more and records what the graphics card was doing when it crashes. That test is not shared."), 10)); }
-            foot.Add(k != null ? Side("Test another build", OpenPick) : Big("Test another build", null, OpenPick)); foot.Add(Side("Send a bug report", BugForm, "\uEBE8"));
+            foot.Add(k != null ? Side("Test another build", OpenPick) : Big("Test another build", null, OpenPick)); foot.Add(Side(bad == null ? "Send a bug report" : "Send this report", () => BugForm(bad), "\uEBE8"));
             sp.Children.Add(Foot(null, foot.ToArray())); return sp;
         }
 

@@ -52,6 +52,7 @@
 //!   p <at seconds> <x> <y> <z> <pitch> <yaw>     the path, two points or more, in order
 
 use super::scene::{self, Car, far_show::{FarCar, FarShow}, Fleet, Kind, Sky, Still, Tape};
+use super::chain::{Chain, times};
 use super::{call, log, PLAYER_PED_ID};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -343,6 +344,8 @@ struct State {
     at: [f32; 3],
     /// Frame times of the zone being timed, ms.
     frames: Vec<f32>,
+    /// How long the game's own update of each of them took.
+    chain: Chain,
     /// Those of every zone so far.
     all: Vec<f32>,
     /// How many clock and weather lines of the zone are done.
@@ -428,6 +431,22 @@ struct State {
 fn shots() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_BENCH_SHOTS").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// While a zone is timed the game counts so many seconds for each frame, however long it takes to draw it: for our own try only
+/// (LARP_BENCH_STEP=20, in ms). Then two runs show the very same frames, but the game runs faster or slower than it plays.
+fn step() -> Option<f32> {
+    static STEP: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *STEP.get_or_init(|| step_of(&std::env::var("LARP_BENCH_STEP").unwrap_or_default()))
+}
+
+fn step_of(ms: &str) -> Option<f32> {
+    ms.trim().parse::<f32>().ok().filter(|ms| (4.0..=100.0).contains(ms)).map(|ms| ms / 1000.0)
+}
+
+/// How far a zone is after `frames` frames and `seconds`.
+fn time_of(step: Option<f32>, frames: usize, seconds: f32) -> f32 {
+    step.map_or(seconds, |step| frames as f32 * step)
 }
 
 /// All cars and people are looked at in every second of the timing, to prove runs the same: our own tests ask for it (LARP_BENCH_LOOKS=1).
@@ -635,6 +654,7 @@ pub(super) fn load_file(path: &std::path::Path) {
                 still: None,
                 at: [0.0; 3],
                 frames: Vec::new(),
+                chain: Chain::default(),
                 all: Vec::new(),
                 clock_done: 0,
                 display: None,
@@ -1540,6 +1560,9 @@ pub(super) fn tick() {
                 if camera(s, 0) {
                     scene::models(&s.route.cars);
                     log("bench route: pre-streaming zone 1 behind loading screen");
+                    if let Some(seed) = s.route.same.filter(|_| s.route.traffic.ours()) {
+                        scene::hold_back(seed);
+                    }
                 }
             } else if s.route.start <= 0.0 && s.cam != 0 {
                 let first = s.route.zones[0].points[0];
@@ -1672,6 +1695,10 @@ pub(super) fn tick() {
                     finish(s);
                     return;
                 }
+                if let Some(step) = step() {
+                    let done = scene::frame_length(Some(step));
+                    log(&format!("bench route: a try, not to be compared: each frame counts as {:.1} ms{}", step * 1000.0, if done { "" } else { ", but this game can't" }));
+                }
                 // (the picture came back only after the planned moment)
                 if let (Some(at), Some(ms)) = (s.begin_at, scene::game_clock()) {
                     let late = ms as f32 / 1000.0 - at;
@@ -1692,6 +1719,7 @@ pub(super) fn tick() {
                 }
                 no_curtain(s);
                 s.frames.clear();
+                s.chain = Chain::default();
                 s.lights = 0;
                 log(&format!("bench route: zone {} {} start", zone + 1, s.route.zones[zone].name));
                 log(&format!("bench route: clock {} start {}", zone + 1, qpc()));
@@ -1706,7 +1734,7 @@ pub(super) fn tick() {
             }
         }
         Phase::Fly(zone, since) => {
-            let t = now.duration_since(since).as_secs_f32();
+            let t = time_of(step(), s.frames.len() + 1, now.duration_since(since).as_secs_f32());
             // Black pictures are drawn so fast that the zone would read too high: it is held and timed from its start again.
             let _ = picture(s, now);
             if s.dark {
@@ -1722,10 +1750,12 @@ pub(super) fn tick() {
                 s.junctions.clear();
                 s.watch = Default::default();
                 s.notes.clear();
+                free_frames(s);
                 enter(s, zone, now);
                 return;
             }
             s.frames.push(frame * 1000.0);
+            s.chain.step(times(), frame * 1000.0);
             pace(s, now);
             if !s.route.still {
                 conditions(s, zone, t);
@@ -1766,6 +1796,9 @@ pub(super) fn tick() {
             if look {
                 let n = s.look_at as usize;
                 s.look_at += 1.0;
+                if n == 0 {
+                    scene::things(&format!("zone {}", zone + 1), s.at);
+                }
                 let now = looks_now(each_second(), n, t, s.route.zones[zone].seconds);
                 let counts = s.fleet.as_mut().filter(|_| now).map(|fleet| fleet.look(s.at));
                 if now && s.route.still && s.route.zones[zone].spin.is_none() {
@@ -1787,6 +1820,9 @@ pub(super) fn tick() {
             }
             if t >= s.route.zones[zone].seconds {
                 let ended = qpc();
+                if step().is_some() {
+                    free_frames(s);
+                }
                 super::hold_lines(false);
                 log(&format!("bench route: clock {} end {ended}", zone + 1));
                 log(&scene::draws_now("end", s.at));
@@ -1832,6 +1868,8 @@ pub(super) fn tick() {
                     s.route.zones[zone].name,
                     s.frames.len()
                 ));
+                let said = s.chain.said().unwrap_or_else(|| format!("how long the game's update takes is not known: {}", s.chain.why_not()));
+                log(&format!("bench route: zone {} {}: {said}", zone + 1, s.route.zones[zone].name));
                 if let Some(fleet) = &s.fleet {
                     log(&format!("bench route: zone {} {}: {}", zone + 1, s.route.zones[zone].name, fleet.in_the_air()));
                 }
@@ -2207,6 +2245,13 @@ mod tests {
     fn a_route_of_ones_own_is_read() {
         let r = parse(&std::fs::read_to_string(std::env::var("LTL_ROUTE").unwrap()).unwrap()).unwrap();
         println!("{}: {} zones, {} cars and people", r.name, r.zones.len(), r.cars.len());
+    }
+
+    #[test]
+    fn frames_of_one_length_are_only_for_our_own_try() {
+        assert_eq!(["", "0", "x", "500"].map(step_of), [None; 4]);
+        assert_eq!(step_of(" 20 "), Some(0.02));
+        assert_eq!((time_of(None, 50, 1.7), time_of(Some(0.02), 50, 1.7)), (1.7, 1.0));
     }
 
     #[test]

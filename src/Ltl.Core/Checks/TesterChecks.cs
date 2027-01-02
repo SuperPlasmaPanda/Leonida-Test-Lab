@@ -43,6 +43,8 @@ namespace Ltl
                     Directory.CreateDirectory(bin); File.WriteAllText(Path.Combine(bloody, "Bloody.exe"), "MZ a launcher"); File.WriteAllText(Path.Combine(bin, "a-builder.exe"), "MZ pc-program bloody.dll");
                     Same(Hustler.NotSetUp(bloody), "Bloody.exe", "its launcher makes the program"); Same(Engine.WhyNone(bloody).Contains("(Bloody.exe) once"), true, "and the Lab says so");
                     File.Delete(Path.Combine(bin, "a-builder.exe")); Same(Hustler.NotSetUp(bloody), null, "no such tool");
+                    var one = Path.Combine(bloody, "Bloody.exe"); File.WriteAllText(one, "MZ\0pc-program\0"); Same(Hustler.NotSetUp(bloody), null, "a bare tool");
+                    File.WriteAllText(one, "MZ\0pc-program\0SUSPECT_NATIVE_GAME_DIR\0SUSPECT_NATIVE_LOG\0SUSPECT_NATIVE_HOME\0"); Same(Hustler.NotSetUp(bloody), "Bloody.exe", "one program that carries the whole build");
                 }
                 finally { Directory.Delete(bloody, true); }
                 Same(Net.IsMicrosoft(new Uri("https://download.visualstudio.microsoft.com/x")), true, "Microsoft's host"); Same(Net.IsMicrosoft(new Uri("https://evilmicrosoft.com/x")) || Net.IsMicrosoft(new Uri("https://microsoft.com.evil.net/x")) || Net.IsMicrosoft(new Uri("http://download.visualstudio.microsoft.com/x")), false, "others");

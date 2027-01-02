@@ -41,23 +41,24 @@ namespace Ltl
                 var dir = Path.Combine(Lab.Results, "selftest-locked"); Directory.CreateDirectory(dir);
                 try
                 {
-                    Same(LockedTest.WhyNot("Windows", null, true), null, "a plain build"); Same(LockedTest.WhyNot("Windows", Engine.Victory, true), null, "a VIctory build");
-                    if (LockedTest.WhyNot("Linux", null, true) == null || LockedTest.WhyNot("Windows", null, false) == null) throw new Exception("locked with no add-on for it");
+                    // (every kind of build, also one nobody has seen it work in: Max, 29 Dec 2026, an exception is a bug)
+                    Same(LockedTest.WhyNot(null, true), null, "a plain build"); Same(LockedTest.WhyNot(Engine.Victory, true), null, "a VIctory build");
+                    if (LockedTest.WhyNot(null, false) == null || LockedTest.WhyNot(new Engine { Ps5 = true }, true) == null) throw new Exception("locked with no add-on for it");
                     var plain = Packs.Parse("name=mypack\nexe=mypack.exe\nenv=MYPACK_\nflight=MYPACK_DIR\n"); var seen = Packs.Parse("name=mypack\nexe=mypack.exe\nenv=MYPACK_\nflight=MYPACK_DIR\nlocked_tests=1\n");
-                    if (LockedTest.WhyNot("Linux", plain, true) == null || LockedTest.WhyNot("Linux", seen, false) == null) throw new Exception("locked on Linux where nobody saw it work, or with no add-on");
-                    Same(LockedTest.WhyNot("Linux", seen, true), null, "a build on Linux it was seen to work in");
+                    Same(LockedTest.WhyNot(plain, true), null, "a kind of build nobody saw it work in");
                     if (!LockedTest.Is(Path.Combine(dir, "deck-spin-locked.txt")) || LockedTest.Is(Path.Combine(dir, "virage-downtown-60s.txt"))) throw new Exception("a locked route is left to the build's own console, or another is not");
-                    if (LockedTest.WhyNot("Windows", Packs.Parse("name=mypack\nexe=mypack.exe\nenv=MYPACK_\nrun=--x\n"), true) == null) throw new Exception("locked in a kind of build the add-on does not know");
-                    Same(LockedTest.WhyNot("Windows", seen, true), null, "a kind of build it was seen to work in");
                     string ours = Path.Combine(dir, "ours.txt"), games = Path.Combine(dir, "games.txt"); File.WriteAllText(ours, "route ours\ntraffic fixed\n"); File.WriteAllText(games, "route games\n");
-                    string flown(string system, string file, Engine engine, params string[] lines) => RouteBench.NotYet(system, file, engine, new[] { "x-r1" }.Concat(lines).ToList());
-                    Same(flown("Windows", ours, plain), null, "a flight with cars of its own on Windows"); Same(flown("Linux", games, plain), null, "a flight with the game's cars on Linux"); Same(flown("Linux", ours, seen), null, "one with cars of its own in a build on Linux they were seen to work in");
-                    Same(flown("Linux", ours, plain, "LOCKED=1"), null, "a try of it"); Same(flown("Linux", ours, plain, "TRIAL=1"), null, "a trial of it");
-                    foreach (var engine in new[] { plain, null }) if (flown("Linux", ours, engine)?.Contains("LOCKED=1 tries it") != true) throw new Exception("a flight with cars of its own is flown on Linux where nobody saw them work");
+                    string flown(string file, Engine engine, string program, params string[] lines) => RouteBench.CantFly(file, engine, new[] { "x-r1" }.Concat(lines).ToList(), program);
+                    foreach (var engine in new[] { plain, seen, null }) Same(flown(ours, engine, null), null, "a flight with cars of its own");
+                    // (whose two failed starts say something about the add-on)
+                    foreach (var (system, engine, counted) in new[] { ("Windows", null, false), ("Windows", Engine.Victory, false), ("Windows", seen, false), ("Windows", plain, true), ("Linux", seen, false), ("Linux", plain, true), ("Linux", null, true) })
+                        Same(LockedTest.MayFail(system, Path.Combine(dir, "game.exe"), dir, engine), counted, $"{system}, {engine?.Name}");
                     // (a script host of the build's own: locked, until it never got into the world twice; then again once it did, or the program is another)
                     var exe = Path.Combine(dir, "game.exe"); File.WriteAllText(exe, "1"); string[] world = { "bench route: the world is shown" }, nothing = { "bench route: route loaded" };
                     Same(LockedTest.HostOfItsOwn(exe, dir), false, "a build with no host"); File.WriteAllText(Path.Combine(dir, "xinput1_4.dll"), ""); Same(LockedTest.HostOfItsOwn(exe, dir), true, "a build's own loader");
                     LockedTest.Flown(exe, nothing); Same(LockedTest.GaveUp(exe), null, "after one try"); LockedTest.Flown(exe, nothing); if (LockedTest.GaveUp(exe) == null) throw new Exception("tried for ever");
+                    if (flown(ours, plain, exe)?.Contains("LOCKED=1 tries again") != true) throw new Exception("a flight with cars of its own is flown where the add-on was given up");
+                    Same(flown(games, plain, exe), null, "a flight with the game's cars there"); foreach (var line in new[] { "LOCKED=1", "TRIAL=1" }) Same(flown(ours, plain, exe, line), null, "a try of it, " + line);
                     // (then the benchmark, whose deck has a field of view of its own, is not left to that host; a flight of one view still is)
                     string both = Path.Combine(dir, "both.txt"), one = Path.Combine(dir, "one.txt"); File.WriteAllText(both, "route both\nfov 50\nzone a 67\np 0 1 2 3 0 0\nzone deck 44\nfov 32.79\np 0 1 2 3 0 0\n"); File.WriteAllText(one, "route one\nfov 50\nzone a 67\np 0 1 2 3 0 0\n");
                     Same(RouteBench.ZoneWords(both), true, "a zone with a view of its own"); Same(RouteBench.ZoneWords(one), false, "one view for the whole route");

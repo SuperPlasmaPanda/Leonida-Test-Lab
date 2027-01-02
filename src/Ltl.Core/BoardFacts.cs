@@ -54,6 +54,17 @@ namespace Ltl
             if (run == null) return (null, null);
             var f = Of(run, Json.Parse(U.Read(Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "settings-check.json")))); return (f[UpscalerFact - 1], f[UpscalerFact]);
         }
+        // The picture settings each of some builds is ranked among, in words: "4K, DLSS Quality". What one's runs don't say is taken to be
+        // as in the picture most of the others have, of those it can be.
+        internal static string[] Pictures(IReadOnlyList<(string Size, string Upscaler)> of)
+        {
+            var known = of.Where(p => p.Size != null && p.Upscaler != null).GroupBy(p => p).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
+            return of.Select(p =>
+            {
+                var like = known.Where(k => (p.Size ?? k.Size) == k.Size && (p.Upscaler ?? k.Upscaler) == k.Upscaler).Append(p).First();
+                return string.Join(", ", new[] { like.Size == "2160p" ? "4K" : like.Size, like.Upscaler }.Where(x => x != null)) is { Length: > 0 } said ? said : "picture settings not known";
+            }).ToArray();
+        }
         // The files of a run, read.
         public static string[] OfRun(string label) => Of(SavedResult.ReadReport(label), CheckOf(label));
         static object CheckOf(string label) => Report.RunDir(label) is string dir ? Community.CheckOf(dir) : null;

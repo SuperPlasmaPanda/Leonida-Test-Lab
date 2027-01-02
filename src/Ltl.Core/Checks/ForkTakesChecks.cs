@@ -13,13 +13,25 @@ namespace Ltl
         internal static void Run(Action<string, Action> step)
         {
             void Must(bool ok, string what) { if (!ok) throw new Exception(what); }
+            step("a build's tool that is cut short is not started: Windows would open a box and wait for a click", () =>
+            {
+                var f = Path.Combine(Lab.Scratch, "selftest-cut-short.exe"); var b = new byte[1024]; b[0] = (byte)'M'; b[1] = (byte)'Z';
+                try
+                {
+                    Directory.CreateDirectory(Lab.Scratch); File.WriteAllBytes(f, b[..20]); Must(!U.Starts(f), "20 bytes");
+                    File.WriteAllBytes(f, b); Must(!U.Starts(f), "no program behind its first letters");
+                    if (OperatingSystem.IsWindows()) Must(U.Run(f, "").StartsWith("error: selftest-cut-short.exe is not a whole program"), "said why");
+                    b[60] = 128; b[128] = (byte)'P'; b[129] = (byte)'E'; File.WriteAllBytes(f, b); Must(U.Starts(f), "a whole one");
+                }
+                finally { File.Delete(f); }
+            });
             step("reported bug: a warm-up runs without the build's own cap, as the timed run after it, and its overlay says what it is (Vodka Continued)", () =>
             {
                 var f = Path.Combine(Lab.Scratch, "selftest-warm-cap" + (OperatingSystem.IsWindows() ? ".exe" : ""));
                 try
                 {
                     Directory.CreateDirectory(Lab.Scratch); File.WriteAllBytes(f, Encoding.ASCII.GetBytes("MZ\0LARP_FRAME_RATE\0unlimited\0LARP_VSYNC\0").Concat(new byte[1 << 20]).ToArray());
-                    string given(string label) { var env = new Dictionary<string, string> { ["LARP_FRAME_RATE"] = "60", ["LARP_MAX_FPS"] = "60" }; Runner.CapsGivenTo(label, "LARP_", f, env); return string.Join(" ", env.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)); }
+                    string given(string label) { var env = new Dictionary<string, string> { ["LARP_FRAME_RATE"] = "60", ["LARP_MAX_FPS"] = "60" }; Runner.CapsGivenTo(label, "LARP_", f, env, null); return string.Join(" ", env.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)); }
                     Must(given("a-1.0-r1").Contains("LARP_FRAME_RATE=1000") && !given("a-1.0-r1").Contains("=60"), "the timed run: " + given("a-1.0-r1"));
                     Must(given("a-1.0-warm") == given("a-1.0-r1"), "the warm-up: " + given("a-1.0-warm"));
                     Must(OverlayMath.Named("a-1.0-warm", "City 19 of 67 s") == "Warm-up: City 19 of 67 s" && OverlayMath.Named("a-1.0-r1", "City 19 of 67 s") == "City 19 of 67 s", "the overlay");
@@ -68,6 +80,9 @@ namespace Ltl
                     file = File.ReadAllText(Path.Combine(asks["ENGINEHOOK_HOME"], "enginehook-settings.ini")); Must(file == "fps_cap = uncapped\nperf_overlay = off\ninternal_resolution = 1440p\nupscaler = first_start\nrender_scale = 67\ntitle.motion_blur = On\n" && asks["ENGINEHOOK_FULLSCREEN"] == "0", "what the test asks for: " + file);
                     asks["ENGINEHOOK_RESOLUTION"] = "3840x2160"; asks["ENGINEHOOK_UPSCALER"] = "fsr"; asks["ENGINEHOOK_RENDER_SCALE"] = "0.9"; ForkTakes.Home(hooked, hook, asks, save, play.Cache);
                     file = File.ReadAllText(Path.Combine(asks["ENGINEHOOK_HOME"], "enginehook-settings.ini")); Must(file.Contains("internal_resolution = first_start\nupscaler = fsr\nrender_scale = first_start\n"), "a size and a scale it does not have: " + file);
+                    // rows the test itself names: first, in place of the Lab's own of that name, and not handed to the program
+                    asks["ENGINEHOOK_ROWS"] = "defaults = 2; upscaler = dlss;dlss_model=m; "; ForkTakes.Home(hooked, hook, asks, save, play.Cache);
+                    file = File.ReadAllText(Path.Combine(asks["ENGINEHOOK_HOME"], "enginehook-settings.ini")); Must(file == "defaults = 2\nupscaler = dlss\ndlss_model=m\nfps_cap = uncapped\nperf_overlay = off\ninternal_resolution = first_start\nrender_scale = first_start\ntitle.motion_blur = Off\n" && !asks.ContainsKey("ENGINEHOOK_ROWS"), "rows of the test's own: " + file);
                     Must(ForkTakes.Offers(hooked, hook, "ENGINEHOOK_RENDER_SCALE") && !ForkTakes.Offers(hooked, hook, "ENGINEHOOK_MAGIC") && !ForkTakes.Offers(usual, other, "LARP_RENDER_SCALE"), "what the settings for every build can reach");
                     // without the game's own argument it can start itself anew after its start screens, and the test has to begin again
                     foreach (var g in new[] { GameStart.Of(build(hook), StartFor.Play, "series-x", from, true, () => "DP-1", hooked).Args, hooked.Args(null, StraightIn.PastVideos(hooked, hook, new List<string>())) }) Must(g.TrimEnd().EndsWith("-- " + StraightIn.Argument), "past its videos: " + g);

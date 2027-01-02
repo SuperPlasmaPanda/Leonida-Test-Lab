@@ -101,6 +101,35 @@ namespace Ltl
             }
             return head;
         }
+        // The builds of a board as the leaderboard and a build's page show them, by their places.
+        void MakeLines(List<BoardRow> board)
+        {
+            // one line per build (and system): the average of every counted run of the build on this board, each run once (the row opens
+            // to the runs); memory, latency and what bounds it stay those of its best setup
+            var lines = board.GroupBy(b => b.Line).Select(gr =>
+            {
+                var number = NumberOf(gr); var best = number.Best;
+                var runs = gr.SelectMany(Timed).Distinct().ToList(); var fpsAll = number.Runs.Select(ri => ri.Fps).ToList();
+                double? spread = fpsAll.Count >= 2 ? (fpsAll.Max() - fpsAll.Min()) / 2 : (double?)null;
+                var ln = new BuildLine { Build = best.Build, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = number.Fps, Low = number.Low ?? 0, Low01 = RunsStat(runs, "fps_01pct_low"), Stutters = RunsStat(runs, "hitches"), Runs = gr.Sum(b => b.Runs), Noise = spread ?? best.Noise, NoiseKnown = spread != null || best.NoiseKnown };
+                var mem = SetupMem(best); ln.Ram = mem.Item1; ln.Vram = mem.Item2; ln.Spill = mem.Item3; var mr = MiddleRun(best); var dmr = mr != null ? DeepView.DeepOf(mr) : null; ln.Lat = dmr?.LatencyMs; ln.Smooth = dmr?.SmoothPct; ln.Bound = mr == null ? null : BoundOfRun(mr, out ln.BoundPct);
+                return ln;
+            }).ToList();
+            // (only builds with the same picture settings are ranked together, those most builds have first: 4K costs far more than 1440p)
+            var pictures = BoardFacts.Pictures(lines.Select(l => (l.Best.Size, l.Best.Upscaler)).ToList()); for (int i = 0; i < lines.Count; i++) lines[i].Picture = pictures[i];
+            var alike = lines.GroupBy(l => l.Picture).OrderByDescending(g => g.Count(l => !l.Best.Older)).ThenByDescending(g => g.Sum(l => l.Runs)).Select(g => g.OrderBy(x => x.Best.Older).ThenByDescending(x => x.Fps).ToList()).ToList();
+            foreach (var g in alike) for (int i = 0; i < g.Count; i++) g[i].Rank = g[i].Best.Older ? 0 : i + 1;
+            lines = alike.SelectMany(g => g).ToList(); picturesDiffer = alike.Count > 1;
+            // close calls: a build within the noise of the one above it (its runs' spread, else the usual 2%) is a tie
+            for (int i = 1; i < lines.Count; i++)
+            {
+                if (lines[i - 1].Best.Spin.AnyRules != lines[i].Best.Spin.AnyRules || lines[i - 1].Picture != lines[i].Picture) continue;
+                double gap = lines[i - 1].Fps - lines[i].Fps, noise = Math.Max(lines[i - 1].NoiseKnown ? lines[i - 1].Noise : lines[i - 1].Fps * 0.02, lines[i].NoiseKnown ? lines[i].Noise : lines[i].Fps * 0.02);
+                if (gap <= noise) lines[i].Tie = $"Within the noise of #{lines[i - 1].Rank} ({gap:0.0} fps apart, noise about ±{noise:0.0}): treat them as a tie" + (lines[i].NoiseKnown && lines[i - 1].NoiseKnown ? "" : "\n(one run: the usual 2% noise is assumed)");
+            }
+            lengthsDiffer = lines.Select(l => l.Best.Spin.Seconds).Distinct().Count() > 1;
+            benchLines = lines;
+        }
         UIElement Table(List<BoardRow> board)
         {
             few = SeenNow != Seen.All; picking = few && cmp[0] == null && cmp[1] == null; beside = picking && tableRoom >= PickedRoom; bool videos = board.Any(b => NewestVideo(b.Build) != null); double room = beside ? ListWide : dashBeside ? (tableRoom - 24) / 2 : tableRoom;
@@ -122,39 +151,21 @@ namespace Ltl
                 Put(hg, hit, c.Item1);
             }
             dock.Children.Add(hb);
-            // one line per build (and system): the average of every counted run of the build on this board, each run once (the row opens
-            // to the runs); memory, latency and what bounds it stay those of its best setup
-            var lines = board.GroupBy(b => b.Line).Select(gr =>
-            {
-                var number = NumberOf(gr); var best = number.Best;
-                var runs = gr.SelectMany(Timed).Distinct().ToList(); var fpsAll = number.Runs.Select(ri => ri.Fps).ToList();
-                double? spread = fpsAll.Count >= 2 ? (fpsAll.Max() - fpsAll.Min()) / 2 : (double?)null;
-                var ln = new BuildLine { Build = best.Build, Best = best, Setups = gr.OrderByDescending(b => b.Med).ToList(), Fps = number.Fps, Low = number.Low ?? 0, Low01 = RunsStat(runs, "fps_01pct_low"), Stutters = RunsStat(runs, "hitches"), Runs = gr.Sum(b => b.Runs), Noise = spread ?? best.Noise, NoiseKnown = spread != null || best.NoiseKnown };
-                var mem = SetupMem(best); ln.Ram = mem.Item1; ln.Vram = mem.Item2; ln.Spill = mem.Item3; var mr = MiddleRun(best); var dmr = mr != null ? DeepView.DeepOf(mr) : null; ln.Lat = dmr?.LatencyMs; ln.Smooth = dmr?.SmoothPct; ln.Bound = mr == null ? null : BoundOfRun(mr, out ln.BoundPct);
-                return ln;
-            }).OrderBy(x => x.Best.Older).ThenByDescending(x => x.Fps).ToList();
-            for (int i = 0; i < lines.Count; i++) lines[i].Rank = lines[i].Best.Older ? 0 : i + 1;
-            // close calls: a build within the noise of the one above it (its runs' spread, else the usual 2%) is a tie
-            for (int i = 1; i < lines.Count; i++)
-            {
-                if (lines[i - 1].Best.Spin != lines[i].Best.Spin || lines[i - 1].Best.Size != lines[i].Best.Size && lines[i - 1].Best.Size != null && lines[i].Best.Size != null) continue;
-                double gap = lines[i - 1].Fps - lines[i].Fps, noise = Math.Max(lines[i - 1].NoiseKnown ? lines[i - 1].Noise : lines[i - 1].Fps * 0.02, lines[i].NoiseKnown ? lines[i].Noise : lines[i].Fps * 0.02);
-                if (gap <= noise) lines[i].Tie = $"Within the noise of #{lines[i - 1].Rank} ({gap:0.0} fps apart, noise about ±{noise:0.0}): treat them as a tie" + (lines[i].NoiseKnown && lines[i - 1].NoiseKnown ? "" : "\n(one run: the usual 2% noise is assumed)");
-            }
-            sizesDiffer = lines.Select(l => l.Best.Size).Where(s => s != null).Distinct().Count() > 1;
-            lengthsDiffer = lines.Select(l => l.Best.Spin.Seconds).Distinct().Count() > 1;
-            benchLines = lines.ToList(); var find = filters[Series];
+            MakeLines(board); var lines = benchLines.ToList();
+            var find = filters[Series];
             lines = foundLines = find == "" ? lines : lines.Where(l => l.Setups.Any(b => (b.Key + " " + b.Build + " " + b.Note).IndexOf(find, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();   // (after the averages and places are made: the one build found is not #1 for that)
             Func<BuildLine, double> sortBy = sort == "low" ? (x => x.Low) : sort == "stut" ? (x => x.Stutters ?? 1e9) : sort == "runs" ? (x => (double)x.Runs) : sort == "fair" ? (x => { var f = FairCached(Timed(x.Best).LastOrDefault() ?? ""); return f?.Ok == true ? 2 : f?.Ok == null ? 1 : 0; }) : (Func<BuildLine, double>)(x => x.Fps);
             if (sort == "build") lines = (down ? lines.OrderByDescending(x => U.Pretty(x.Build)[0]) : lines.OrderBy(x => U.Pretty(x.Build)[0])).ToList();
             else lines = (down ? lines.OrderByDescending(sortBy) : lines.OrderBy(sortBy)).ThenByDescending(x => x.Fps).ToList();
-            lines = lines.OrderBy(x => x.Best.Older).ToList();   // (whatever it is sorted by, as on the website)
+            var pictures = benchLines.Select(l => l.Picture).Distinct().ToList(); lines = lines.OrderBy(x => pictures.IndexOf(x.Picture)).ThenBy(x => x.Best.Older).ToList();   // (whatever it is sorted by, as on the website)
             var list = new StackPanel();
-            var placed = benchLines.Where(x => !x.Best.Older).ToList(); bool more = placed.Count > 1;
-            var bests = (Low: more ? placed.Max(x => x.Low) : 0, Stutters: more ? placed.Min(x => x.Stutters) : null); bool systems = lines.Select(x => SavedResult.SystemOfRuns(x.Best.Labels)).Distinct().Count() > 1;
+            (double, double?) bestsOf(string picture) { var placed = benchLines.Where(x => !x.Best.Older && x.Picture == picture).ToList(); return placed.Count > 1 ? (placed.Max(x => x.Low), placed.Min(x => x.Stutters)) : (0, null); }
+            bool systems = lines.Select(x => SavedResult.SystemOfRuns(x.Best.Labels)).Distinct().Count() > 1;
             for (int i = 0; i < lines.Count; i++)
             {
-                var ln = lines[i]; list.Children.Add(BuildRowView(ln, bests, systems));
+                var ln = lines[i];
+                if (picturesDiffer && (i == 0 || lines[i - 1].Picture != ln.Picture)) { var its = Tx(ln.Picture, 13, TxtC, FontWeights.SemiBold); its.Margin = new Thickness(8, i == 0 ? 10 : 20, 0, 6); its.ToolTip = PictureTip; list.Children.Add(its); }
+                list.Children.Add(BuildRowView(ln, bestsOf(ln.Picture), systems));
                 if (picking) { if (!beside && picked == ln.Line) list.Children.Add(Gap(PickedView(ln, 170, tableRoom), 4)); } else if (benchOpen.Contains(ln.Line)) list.Children.Add(RunsView(ln, room));
             }
             if (lines.Count == 0) list.Children.Add(filters[Series] != ""
@@ -162,7 +173,7 @@ namespace Ltl
                 : Empty(!resultsIn ? "Reading your results..." : IsBenchmarkBoard(BoardSet) ? "No benchmark on Series " + Series + " yet. Press Run a test." : IsFlightBoard(BoardSet) ? "No camera flights on Series " + Series + " yet." : board.Count == 0 && BoardRows().Count == 0 ? "No tests on Series " + Series + " yet." : "Nothing timed on Series " + Series + " yet."));
             dock.Children.Add(list); return dock;
         }
-        // bests: the best 1% low and the fewest stutters of the board. systems: it holds results of Windows and of Linux.
+        // bests: the best 1% low and the fewest stutters of those it is ranked with. systems: it holds results of Windows and of Linux.
         UIElement BuildRowView(BuildLine ln, (double Low, double? Stutters) bests, bool systems)
         {
             var b = ln.Best; bool isA = Same(cmp[0], b) || ln.Setups.Any(x => Same(cmp[0], x)), isB = Same(cmp[1], b) || ln.Setups.Any(x => Same(cmp[1], x)), isC = ln.Setups.Any(x => Same(cmpC, x));
@@ -186,7 +197,6 @@ namespace Ltl
             string bare(string s) => Regex.Replace(s, "[^A-Za-z0-9]", "").ToLowerInvariant();
             if (!bare(ln.Build).StartsWith(bare(Shown(b.Key))) && bare(Shown(b.Key)) != bare(p[0] + p[1])) { var kt = Tx(Shown(b.Key), 11, Txt3C); kt.Margin = new Thickness(0, 0, 8, 0); chips.Children.Add(kt); }   // (its setup, where that says more than the build's name)
             if (b.Older || b.Spin.Flight && !b.Spin.Locked) { var oc = Chip(b.Spin.Flight && !SingleTests ? "cars differ every run" : "older version"); oc.ToolTip = LockedTip(b.Spin); chips.Children.Add(oc); }
-            if (sizesDiffer && b.Size != null) { var pc = Chip(b.Size); pc.ToolTip = SizeTip; chips.Children.Add(pc); }
             if (lengthsDiffer && b.Spin.Seconds > 0) { var lc = Chip(b.Spin.Seconds + " s"); lc.ToolTip = LengthTip(b.Spin.Seconds); chips.Children.Add(lc); }
             var chipRun = Timed(b).LastOrDefault(); foreach (var c in RunChips(chipRun)) chips.Children.Add(c);
             if (!string.IsNullOrEmpty(b.Note)) chips.Children.Add(Tx("· " + b.Note, 11, "#B9A4DE"));
@@ -231,7 +241,7 @@ namespace Ltl
             foreach (var o in NumbersOf(rows.Where(x => x.Line != (best?.Line ?? build))))
             {
                 var item = new MenuItem { Header = NameAmong(o.Best, rows, systems: true) + "   " + o.FpsText + " fps" }; var other = o.Best;
-                item.Click += (s, e) => { cmp[0] = null; cmp[1] = null; SetSlot(0, best); SetSlot(1, other); benchDetail = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
+                item.Click += (s, e) => { cmp[0] = null; cmp[1] = null; SetSlot(0, best); SetSlot(1, other); benchDetail = buildPage = null; if (playMode) E<RadioButton>("ModeBench").IsChecked = true; benchSig = null; ShowBench(); };
                 yield return item;
             }
         }
@@ -259,7 +269,7 @@ namespace Ltl
                 : Box($"Delete {U.Pretty(build)[0]} {U.Pretty(build)[1]} for good?\n\nIts folder ({dir}, {Bytes(size)}) can't go to the {bin}: {why}.{(kept == null ? " If you delete it, it can't be brought back." : back)} Its test results are kept, hidden with the archived.", "Delete build", "Delete for good", true);
             try
             {
-                var gone = BinDelete.Run(dir, () => Os.Desktop.BinRefuses(dir, size), () => Os.Desktop.ToBin(dir), ask, BinDelete.ForGood); if (gone == Deleted.No) return;
+                var gone = BinDelete.Run(dir, () => Os.Desktop.BinRefuses(dir, size), () => Os.Desktop.ToBin(dir), ask, BinDelete.ForGood); if (gone == Deleted.No) return; TakeOver.Forget(k.Name);   // (added again, it is a new one)
                 foreach (var a in setups) Data.ToggleArchived(a.Item1, a.Item2);
                 if (playPick == build) playPicked = false; cardsSig = null; buildsStamp = null; refChanged = true; SafeRefresh();
                 Toast("Build deleted", U.Pretty(build)[0] + (gone == Deleted.InBin ? " is in the " + bin : " is deleted for good"), Txt2C, null);
@@ -290,6 +300,7 @@ namespace Ltl
             var best = r ?? BoardRows().Where(x => x.Build == build && !x.Archived).OrderByDescending(x => x.Med).FirstOrDefault();
             add("Play", () => PlayBuild(build), k != null && Runner.Current == null);
             add("Run a test…", () => { E<ComboBox>("BuildBox").SelectedItem = k; BenchmarkDialog(); }, k != null);
+            add("Open its page", () => OpenBuildPage(best.Line), best != null);
             if (VideosOf(build, r).FirstOrDefault() is RunVideo video) add("Watch video", () => ShowVideo(video), true);
             if (r != null)
             {
@@ -302,13 +313,13 @@ namespace Ltl
             if (playMode && k != null)
             {
                 // (Play's own: the shader warm-up and the build's release notes, as beside the Play button)
-                if (!string.IsNullOrEmpty(k.Exe) && WarmCmd(k.Exe, () => { }) != null) add(warming == k.Name ? "Stop the warm-up" : "Warm up shaders", () => { if (warming == null) WarmShaders(k); else if (warming == k.Name) StopWarm(); }, warming == null || warming == k.Name);
+                if (!string.IsNullOrEmpty(k.Exe) && WarmCmd(k.Exe, () => { }) != null) add(warming == k.Name ? "Stop the warm-up" : "Warm up shaders", () => { if (warming == null) AskShaders(k, () => WarmShaders(k)); else if (warming == k.Name) StopWarm(); }, warming == null || warming == k.Name);
                 var log = Changelog(k); add("What's new", () => { if (log != null) ShowNotes("What's new in " + U.Pretty(build)[0], U.Read(log)); }, log != null);
             }
             add("Open folder", () => { var d = k?.Dir; if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) Os.Desktop.OpenFolder(d); }, !string.IsNullOrEmpty(k?.Dir));
             add(Pins().Contains(build) ? "Unpin" : "Pin to the top", () => TogglePin(build), true);
             add("Desktop shortcut", () => DesktopShortcut(build), k != null);
-            add("Rename…", () => { var t = Ask($"The name shown for {build}. Empty: its own name.", "Rename", U.Names().TryGetValue(build, out var cur) ? cur : shown, "Save"); if (t == null) return; U.SetName(build, t); benchSig = null; refChanged = true; SafeRefresh(); }, true);
+            add("Rename…", () => { var t = Ask($"The name shown for {build}. Empty: its own name.", "Rename", U.Names().TryGetValue(build, out var cur) ? cur : shown, "Save"); if (t == null) return; if (t.Trim() != "" && Data.ShownAlready(t, build)) { Toast("That name is taken", $"Another build is shown as {t.Trim()} already. Give this one a name of its own.", BadC, null); return; } U.SetName(build, t); benchSig = null; refChanged = true; SafeRefresh(); }, true);
             var all = new[] { "X", "S" }.SelectMany(s => boards[s]).ToList();
             var arch = all.Where(x => x.Build == build).Select(x => Tuple.Create(x.Mode, x.Key)).Distinct().ToList(); bool isArch = all.Any(x => x.Build == build) && all.Where(x => x.Build == build).All(x => x.Archived);
             if (playMode) add("Hide", () => HideBuild(build, arch.Where(a => !all.First(x => x.Mode == a.Item1 && x.Key == a.Item2).Archived)), true);
@@ -380,7 +391,7 @@ namespace Ltl
             {
                 runInfo.TryGetValue(x.l, out var ri); bool warm = x.l.EndsWith("-warm");
                 var nm = new TextBlock { FontSize = 13, Foreground = Brush(warm ? Txt3C : Txt2C), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-                nm.Inlines.Add(new Run(Shown(x.l))); nm.Inlines.Add(new Run("   " + When(x.l) + (x.s.Size != null ? " · " + x.s.Size : "") + (UpscalerUsed(x.l) is string used ? " · " + used : "") + (warm ? " · warm-up, not counted" : other.Contains(x.s) ? x.s.Spin.Seconds != ln.Best.Spin.Seconds ? $" · timed for {x.s.Spin.Seconds} s, not in the average" : x.s.Spin.Age < ln.Best.Spin.Age ? " · the newer version of the test, not in the average" : x.s.Spin == ln.Best.Spin ? " · other picture settings, not in the average" : x.s.Spin.Flight && !SingleTests ? " · cars differed, not in the average" : " · older version of the test, not in the average" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
+                nm.Inlines.Add(new Run(Shown(x.l))); nm.Inlines.Add(new Run("   " + When(x.l) + (x.s.Size != null ? " · " + x.s.Size : "") + (UpscalerUsed(x.l) is string used ? " · " + used : "") + (warm ? " · warm-up, not counted" : other.Contains(x.s) ? x.s.Spin.Seconds != ln.Best.Spin.Seconds ? $" · timed for {x.s.Spin.Seconds} s, not in the average" : x.s.Spin.Age < ln.Best.Spin.Age ? " · the newer version of the test, not in the average" : x.s.Spin.AnyRules == ln.Best.Spin.AnyRules && x.s.Spin != ln.Best.Spin ? " · the Lab's rules for this build changed, not in the average" : x.s.Spin == ln.Best.Spin ? " · other picture settings, not in the average" : x.s.Spin.Flight && !SingleTests ? " · cars differed, not in the average" : " · older version of the test, not in the average" : "") + (ln.Setups.Count > 1 ? " · " + Shown(x.s.Key) : "")) { Foreground = Brush(Txt3C), FontSize = 11 });
                 // (a run whose settings didn't apply says so; else the sign that its page opens)
                 UIElement last = FairCached(x.l)?.Ok == false ? FairBadge(x.l) : new TextBlock { Text = "\uE8A7", FontFamily = LabFont.Icons, FontSize = 11, Foreground = Brush(Txt2C), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 var row = new Border { Child = numbers(30, nm, ri?.Fps, ri?.Low, FlightPlaces.Averages(x.l), warm ? Txt3C : Txt2C, last), Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(5), ToolTip = "Open this test's page" };

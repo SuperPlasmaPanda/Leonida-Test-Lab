@@ -1,0 +1,13 @@
+{
+  "about": "Darner 27.01, 28 Dec 2026 (issue #66): DLSS was asked and Darner drew with the engine's own upscaler. The Lab's warning was right and has to stay.",
+  "kind": "settings",
+  "check": "Upscaler / RR",
+  "build": "darner-27.01",
+  "asked": "DARNER_UPSCALER=dlss",
+  "proof": [
+    "2026-12-28T18:07:53.158943Z  INFO darner_pc::render::upscaler: upscaler: the engine's own, the engine draws 0.667 of the output's width and height"
+  ],
+  "expect": {
+    "Upscaler / RR": false
+  }
+}

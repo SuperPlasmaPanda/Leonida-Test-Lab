@@ -42,7 +42,7 @@ export function board(stored, hidden = [], ours = () => true) {
   const groups = [...by.values()].map(at => {
     const pcs = at.map(i => rows[i]), runs = pcs.flatMap(r => r.all), of = k => runs.map(x => x[k]), fps = of("fps_median");
     return { rows: at, pcs: pcs.length, runs: runs.length, fps: average(fps), low_1: average(of("low_1")), low_01: average(of("low_01")), fps_min: Math.min(...fps), fps_max: Math.max(...fps),
-      limited_by: limitedBy(mean(of("cpu_busy_ms")), mean(of("gpu_busy_ms"))), ram_gb: median(pcs.map(r => r.ram_gb)), last: pcs.map(r => r.last).sort().pop(),
+      limited_by: limitedBy(mean(fps), mean(of("cpu_busy_ms")), mean(of("gpu_busy_ms"))), ram_gb: median(pcs.map(r => r.ram_gb)), last: pcs.map(r => r.last).sort().pop(),
       ...parts(runs), lab_versions: [...new Set(pcs.map(r => r.lab_version))].sort(newestFirst) };
   });
   for (const r of rows) delete r.names;

@@ -64,8 +64,12 @@ static class Pack
             if (Git("status", "--porcelain", "--", from) != "") throw new Exception(from + " has changes that are not committed: the parts were not built from it");
             if (!File.ReadAllLines(note).Contains(from + " " + Git("rev-parse", "HEAD:" + from))) throw new Exception($"{parts} was built from another version of {from} than the one here. Take it from the GitHub build of this commit");
         }
+        // No download without every reported bug's test passed on this very source (tests/reported-bugs.txt; the script notes what it passed on).
+        var passed = R("src", "bin", "reported-bugs-passed.txt"); if (!File.Exists(passed)) throw new Exception("the tests of the reported bugs have not passed yet: python3 tests/reported-bugs.py (on Linux)");
+        foreach (var line in File.ReadAllLines(passed).Select(l => l.Split(' ')))
+            if (line.Length != 2 || Git("rev-parse", "HEAD:" + line[0]) != line[1] || Git("status", "--porcelain", "--", line[0]) != "") throw new Exception($"{line[0]} has changed since the reported bugs' tests passed: python3 tests/reported-bugs.py (on Linux)");
         // (timer/build.cmd notes what it built from; the GitHub build asks the same)
-        if (Git("hash-object", "timer/cardtimer.cpp", "timer/crumbs.h", "timer/hook.h", "timer/vtable.h", "timer/details.rc", "app/ltl-cardtimer.dll").ReplaceLineEndings("\n") != File.ReadAllText(R("timer", "built-from.txt")).ReplaceLineEndings("\n").Trim())
+        if (Git("hash-object", "timer/cardtimer.cpp", "timer/crumbs.h", "timer/hook.h", "timer/picture.h", "timer/vtable.h", "timer/details.rc", "app/ltl-cardtimer.dll").ReplaceLineEndings("\n") != File.ReadAllText(R("timer", "built-from.txt")).ReplaceLineEndings("\n").Trim())
             throw new Exception("app/ltl-cardtimer.dll was not built from timer/cardtimer.cpp as it is now: build it again with timer/build.cmd");
 
         // (never a test copy, whatever was built here last)

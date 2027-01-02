@@ -424,6 +424,16 @@ namespace Ltl
             catch (Exception e) { Event("PresentMon could not be downloaded: " + e.Message); }
         }
 
+        // For a run that is to be filmed. Without it the run goes on, only without its video.
+        static void GetFfmpeg(Run r)
+        {
+            var t = Tools.Get("ffmpeg"); if (Os.Name != "Windows") { Event($"{r.Label}: no video: the Lab can only film on Windows so far"); return; }
+            if (t.Here) return;
+            try { r.Progress("Getting FFmpeg (it films the game, one time, 115 MB)", 8); Event("FFmpeg: " + Tools.Install(t, _ => { }, out _)); }
+            catch (StopRunner) { throw; }
+            catch (Exception e) { Event($"{r.Label}: no video: FFmpeg could not be downloaded: {e.Message}"); }
+        }
+
         // ---------------- the build's launcher ----------------
         // The value of the first --console in a list of arguments ("--console series-x" or "--console=series-x"), or null.
         internal static string ConsoleArg(IList<string> a)

@@ -168,6 +168,13 @@ namespace Ltl
                 var r = SettingsCheck.Run(asked, Log("NVIDIA DLSS", "0")); Must(r.Ok == true && r.Upscaler?.Kind == "dlss", r.Why);
                 var other = SettingsCheck.Run(asked, Log("AMD FSR 3", "1")); Must(other.Items.Count(i => i.Ok == false) == 2, "FSR or blur left on passed: " + other.Why);
             });
+            step("settings check: DLSS in a build whose part for it is named after FSR (EngineHook Revamped)", () =>
+            {
+                string line(string from, string what) => "   44.663 #000728  INFO [boot] enginehook_adapter::" + from + ": " + what; var asked = new[] { "ENGINEHOOK_UPSCALER=dlss" }; const string size = "render=[1706, 960] output=[2560, 1440] ";
+                var given = line("fsr4::hooks", "upscale: fsr4 inputs dispatch=1 resets=1 " + size + "optional_inputs=[] sharpness=None"); var made = line("fsr4::hooks::dlss", "DLSS feature created " + size + "model=13 effective=13");
+                var r = SettingsCheck.Run(asked, new[] { given, made, given.Replace("dispatch=1 ", "dispatch=600 ") }); Must(r.Ok == true && r.Upscaler is { Kind: "dlss", By: "dlss", Mode: "quality", Preset: "M", OutW: 2560, Changed: null }, r.Upscaler?.Kind + " " + r.Upscaler?.Preset + ": " + r.Why);
+                r = SettingsCheck.Run(asked, new[] { given }); Must(r.Ok == false && r.Upscaler?.Kind == "fsr", "FSR passed for DLSS: " + r.Why);
+            });
             step("settings check: a DLSS feature made far into a long log is still read", () => { var made = "DLSS: made for [1920, 1080] to [3840, 2160], model not chosen"; Must(SettingsCheck.Window(Enumerable.Repeat("x", 6000).Append(made).Concat(Enumerable.Repeat("x", 1000)).ToArray()).Contains(made), "left out"); });
             step("settings check: a log in colour gives the same page as a plain one", () =>
             {

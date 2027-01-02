@@ -2,6 +2,7 @@
 // shaders anywhere they are"). These folders are only read. TakeOver.cs copies from them.
 //   Own       the build's: made when the person started it without the Lab
 //   Shared    the person's own folder that builds of its family use without the Lab
+//   InLab     in a build's cache folder in the Lab, also under another name than the Lab's own
 //   Left      in the Lab's cache, of another version that is no longer in the Lab
 // Not looked for: the finished code the driver and Windows keep (DXCache, D3DSCache). The driver finds it again by itself: seen with Vodka Continued
 // 1.1.4 on an RTX 5070 Ti, 30 Dec 2026, where a copy in a new folder looked its 91,391 shaders over in 28 s; making them took 13 minutes.
@@ -33,10 +34,33 @@ namespace Ltl
             var kind = Engine.OfExe(k.Exe) ?? Engine.Victory; var bin = Path.GetDirectoryName(k.Exe); var up = Path.GetDirectoryName(bin); var dirs = new List<string>(); if (up != null && SettingsStudy.IsEveryones(up)) up = null;
             if (PlaySets.Of(k.Name).TryGetValue(kind.Env + "CACHE_DIR", out var said)) dirs.Add(said);
             foreach (var dir in new[] { bin, up }.Where(d => d != null)) dirs.AddRange(Named(dir, kind.Env));
+            dirs.AddRange(InMenu(kind));
             if (kind.OwnProgram) { dirs.Add(Path.Combine(bin, "cache")); if (up != null) dirs.Add(Path.Combine(up, "cache")); }
             try { if (LauncherSettings.Folders(SetUp.MadeFrom(k.Exe) ?? k.Exe, true)?.Cache is string its) { if (kind.OwnProgram) dirs.Add(Path.Combine(its, "native", "cache")); dirs.Add(its); } } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Text.Json.JsonException || e is ArgumentException) { Diagnostics.Skipped(e); }
             return dirs.Where(d => !string.IsNullOrEmpty(d) && Path.IsPathFullyQualified(d) && !Paths.In(d, Lab.Cache)).Distinct(StringComparer.OrdinalIgnoreCase).Where(d => kind.OwnProgram ? Pipelines(d) : Directory.Exists(d))
                 .Select(d => new Place(d, kind.OwnProgram ? Into(kind) : Path.Combine(Into(kind), "cache")));
+        }
+        // The one picked in the build's own menu, which it keeps in folders.txt in the person's folder (Darner's folders.rs): the shader folder, or the
+        // folder for all it has, with the shaders in `cache-next`.
+        static IEnumerable<string> InMenu(Engine kind)
+        {
+            if (string.IsNullOrEmpty(kind.Env)) return Enumerable.Empty<string>();
+            try
+            {
+                var file = Path.Combine(Local, Word(kind), "folders.txt"); if (!File.Exists(file)) return Enumerable.Empty<string>();
+                string of(string name) => U.Lines(file).Where(l => l.TrimStart().StartsWith(kind.Env + name + "=", StringComparison.Ordinal)).Select(l => l.Substring(l.IndexOf('=') + 1).Trim()).LastOrDefault();
+                return new[] { of("CACHE_DIR"), of("HOME") is { Length: > 0 } home ? Path.Combine(home, "cache-next") : null }.Where(d => !string.IsNullOrEmpty(d)).ToList();
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); return Enumerable.Empty<string>(); }
+        }
+        // In a folder the person picked (another copy of the build, or its shader folder): every set of this kind of build, only the shaders of it.
+        // (A folder is known by what the builds call it and have in it: other programs have a folder `shaders` too.)
+        internal static IEnumerable<Place> Picked(KnownBuild k, string folder)
+        {
+            var kind = Engine.OfExe(k.Exe) ?? Engine.Victory; var all = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var d in Directory.EnumerateDirectories(folder, "*", all).Prepend(folder))
+                if (kind.OwnProgram) { if (Directory.Exists(Path.Combine(d, "pc")) && U.Leaf(d).Equals("pipelines", StringComparison.OrdinalIgnoreCase)) yield return new Place(d, Path.Combine(Into(kind), "pipelines")); }
+                else if (U.Leaf(d).StartsWith("cache", StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(d, "shaders"))) yield return new Place(d, Path.Combine(Into(kind), "cache"));
         }
         // The folders a start file beside the build names for its shaders (Hustler 5's START.cmd: %LOCALAPPDATA%\Hustler\cache).
         static IEnumerable<string> Named(string dir, string env)
@@ -62,13 +86,22 @@ namespace Ltl
                 .Where(Pipelines).Select(d => new Place(Path.Combine(d, "pipelines"), Path.Combine(Into(kind), "pipelines")));
         }
 
+        // The sets in a cache folder of the Lab's. Hustler's kind is told by name which folder to use, so besides the Lab's there can be a finished one a test
+        // of another tool made, under a name that one chose (Tequila 0.8.1, 30 Dec 2026: 114,855 in `cache`, 259 in `hustler`).
+        internal static IEnumerable<Place> InLab(KnownBuild k, string cache, string of)
+        {
+            var kind = Engine.OfExe(k.Exe) ?? Engine.Victory; var its = new Place(Path.Combine(cache, Into(kind)), Into(kind), of);
+            if (kind.OwnProgram ? Pipelines(its.Dir) : Directory.Exists(its.Dir)) yield return its;
+            if (kind.OwnProgram && Directory.Exists(cache)) foreach (var p in Picked(k, cache)) if (!Paths.In(p.Dir, its.Dir)) yield return p with { Of = of };
+        }
+
         // known: every build in the Lab. The same rule for "a version of it" as for one that is there (TakeOver.Versions): the name before the number.
         internal static IEnumerable<Place> Left(KnownBuild k, IEnumerable<KnownBuild> known)
         {
             if (!Directory.Exists(Lab.Cache) || BuildVersion.Of(k.Name) is not { } its) return Enumerable.Empty<Place>();
-            var kind = Engine.OfExe(k.Exe) ?? Engine.Victory; var theirs = known.Append(k).Select(b => U.Leaf(GameStart.CacheOf(b, make: false))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var theirs = known.Append(k).Select(b => U.Leaf(GameStart.CacheOf(b, make: false))).ToHashSet(StringComparer.OrdinalIgnoreCase);
             return Directory.GetDirectories(Lab.Cache).Where(d => !theirs.Contains(U.Leaf(d)) && BuildVersion.Of(U.Leaf(d))?.Item1 == its.Item1)
-                .Select(d => new Place(Path.Combine(d, Into(kind)), Into(kind), U.Leaf(d))).Where(p => kind.OwnProgram ? Pipelines(p.Dir) : Directory.Exists(p.Dir));
+                .SelectMany(d => InLab(k, d, U.Leaf(d)));
         }
     }
 }

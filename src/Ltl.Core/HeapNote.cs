@@ -8,7 +8,7 @@ namespace Ltl
         // refused ("... the shader heap setting is not set ... status -137"), Suspect ("REQUIRED NVIDIA SETUP MISSING"),
         // Hustler's family ("the driver should keep more room for this program's programs, and only an administrator may say so").
         public static bool LogSaysMissing(string line) =>
-            line.Contains("shader heap: 512 MiB") || line.Contains("the shader heap setting is not set") || line.Contains("NVIDIA SETUP MISSING") || line.Contains("the driver should keep more room for this program")
+            line.Contains("shader heap: 512 MiB") || line.Contains("the shader heap setting is not set") || line.Contains("NVIDIA SETUP MISSING") || line.Contains("the driver should keep more room for this program") || (line.Contains("the driver keeps only ") && line.Contains("for this program's programs"))
             || line.Contains("error -137") || line.Contains("NVAPI_ACCESS_DENIED")
             || (line.Contains("status -137") && line.Contains("0x001abc0f"));
         // The same when it is known whether the driver has the bigger heap (driverHas). Tequila says one thing of two settings, "the shader heap /

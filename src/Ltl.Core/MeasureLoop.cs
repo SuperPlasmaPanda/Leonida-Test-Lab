@@ -10,7 +10,7 @@ namespace Ltl
     {
         readonly ITestedGame game; readonly RunFacts facts; readonly string label, tools; readonly List<string> lines;
         readonly RunWatching watch; readonly RunTiming timing; readonly RunJudging judge;
-        readonly bool presses, onTop; readonly int pressFrom; readonly HashSet<int> pictures = new HashSet<int>();
+        readonly bool presses, onTop, padOnly; readonly int pressFrom; readonly HashSet<int> pictures = new HashSet<int>();
         internal const int Unaided = 120;   // (s: a game that passes its start screens by itself and isn't in its world by then gets keys after all)
         Runner.RouteProgress flight;   // (a camera flight's, as last read; null: none)
 
@@ -18,7 +18,7 @@ namespace Ltl
         public MeasureLoop(ITestedGame game, RunFacts facts, bool flight, int pressFrom, string tools)
         {
             this.game = game; this.facts = facts; label = facts.Label; lines = facts.Lines.ToList(); this.pressFrom = pressFrom; this.tools = tools;
-            presses = !Has("PRESS=0"); onTop = !Has("ONTOP=0");
+            presses = !Has("PRESS=0"); onTop = !Has("ONTOP=0"); padOnly = Engine.OfExe(facts.Exe)?.PressPad == true;
             timing = new RunTiming(label, lines, flight);
             watch = new RunWatching(label, new GameWatch());
             judge = new RunJudging(label, lines, timing, watch);
@@ -65,7 +65,7 @@ namespace Ltl
             if (timing.Running(secs)) watch.TitleTime(game.Title(window));
             bool before = watch.Deck == null && watch.World == null && !timing.Timed;   // (not in its world yet)
             if (before && watch.Opening(game.Height(window))) timing.NotOpen(secs);
-            bool held = before && presses && watch.PressHeld(game.Height(window));
+            bool held = before && presses && watch.PressHeld(game.Height(window), padOnly);
             if (held) { if (heldAt < 0) Say($"{label}: the game draws nothing yet, only the build's own first window is up or its shaders are being made: no key is pressed until that is over"); heldAt = secs; }
             if (before && presses && !held && !(game.ByItself && secs - Math.Max(0, heldAt) < Unaided) && flight?.Started != true && watch.PressDue(secs, pressFrom, out var space, out var first))
             {
@@ -254,7 +254,7 @@ namespace Ltl
                 RunJudging.FlightOutcome(flew, watch.Touched != null, ref judge.Route, ref judge.Ms, ref judge.Why);
             }
             else { game.Picture("end"); timing.Began(secs); }
-            var refused = judge.CompiledInFlight() ?? judge.FramesLost() ?? judge.CameraStood() ?? (facts.Locked ? judge.NotTheSame(game.NotTheSame()) : null); QueueAgain(); Say(refused);
+            var refused = judge.CompiledInFlight() ?? (facts.Pictures ? null : judge.FramesLost()) ?? judge.CameraStood() ?? (facts.Locked ? judge.NotTheSame(game.NotTheSame()) : null); QueueAgain(); Say(refused);
         }
 
         // ---- the result ----
@@ -297,7 +297,7 @@ namespace Ltl
                 var (median, worst) = judge.Numbers;
                 // (generated frames are not a result: the run is kept, on a list of its own, and says why)
                 var made = game.GeneratedFrames(); if (made != null) { judge.Why += "; frame generation was on: not counted"; Say($"{label}: frame generation was on ({made}). The run is not counted among real results. build_settings_study shows how this build sets it"); RunTools.ResetCache(); }
-                facts.Eligible = made == null && Report.RunName(label) != "warm" && facts.FrameStats != null;
+                facts.Eligible = made == null && Report.RunName(label) != "warm" && !Has("VIDEO=1") && facts.FrameStats != null;
                 if (made != null) facts.Rejection = "frame generation was on";
                 if (Json.N(facts.FrameStats, "average_of_places") != null) median = 1000 / Json.N(facts.FrameStats, "fps_median").Value;
                 facts.SummaryRow = $"{label},{game.TimeOfDay},0,{U.F(Math.Round(1000 / median, 1), "0.#")},{U.F(Math.Round(median, 1), "0.#")},{U.F(Math.Round(worst, 1), "0.#")},,,,,,{judge.Why.Replace(',', ';')}";

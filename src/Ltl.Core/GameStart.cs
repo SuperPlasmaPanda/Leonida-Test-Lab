@@ -29,6 +29,7 @@ namespace Ltl
     sealed class GameStart
     {
         public string Program, Args = "", Dir, SaveDir, Fill, ShapeNote;   // (Fill: the screen the game is put on; ShapeNote: a line for the play log)
+        public List<string> LeftOut = new List<string>();   // (what this program refused at an earlier start: RefusedAtStart.cs)
         public string Cache;   // the build's cache folder; null: the player's own victory folder (HOME=user, from a preset)
         public Dictionary<string, string> Set = new Dictionary<string, string>(NameCase);   // what the Lab passes
         public Dictionary<string, string> Env;                                              // all the game gets: that over the Lab's own environment
@@ -39,6 +40,10 @@ namespace Ltl
         public bool Ours(string key) => key.StartsWith("VICTORY_", StringComparison.Ordinal) || !string.IsNullOrEmpty(Kind.Env) && key.StartsWith(Kind.Env, StringComparison.Ordinal);
         // The cache of a build (a preset keeps its own; a build the same cache as its tests). make: false only asks where it is.
         public static string CacheOf(KnownBuild k, Engine kind = null, bool make = true) => (kind ?? Engine.OfExe(k.Exe) ?? Engine.Victory).CacheDir(k.Folder == null ? k.Name : Engine.CacheName(k.Dir), make: make);
+
+        // The save folder a build plays with: My save, or the one its play settings name.
+        public static string SaveOf(KnownBuild k) => SaveOf(PlaySets.Of(k.Name), Engine.OfExe(k.Exe) ?? Engine.Victory);
+        static string SaveOf(Dictionary<string, string> mine, Engine kind) => mine.TryGetValue(kind.Env + "DATA_DIR", out var d) && d != "" ? d : Lab.MySave;
 
         // mode: the console Play starts it as (series-x). The rest is for the checks: the environment it starts from, the cog's switch, the
         // main screen's name and the kind of build, all this PC's own when left out.
@@ -52,11 +57,12 @@ namespace Ltl
             // the values in its launcher's options.ini, then its saved ones, then the player's own for this build: the later one wins, an empty one is not passed
             //  (a build whose game reads that file itself is not given it: those values are the game's to read)
             foreach (var l in (eng.OwnProgram ? LauncherSettings.Of(k, true) : PlaySets.FromLauncher(k)).Concat(k.Settings)) { var kv = l.Split(new[] { '=' }, 2); if (kv.Length == 2 && g.Ours(kv[0])) put(kv[0], kv[1]); }
+            var rules = BuildRules.For(eng, k.Exe); foreach (var l in rules.Play) { var kv = l.Split('='); put(kv[0], kv[1]); }
             foreach (var kv in g.mine) if (g.Ours(kv.Key)) put(kv.Key, kv.Value);
             if (what.GameByName) { set["VICTORY_GAME_DIR"] = Lab.GameDir; if (!string.IsNullOrEmpty(eng.Env)) set[eng.Env + "GAME_DIR"] = Lab.GameDir; }
             // The save folder under the build's own prefix too (bandaid and the other packs read LARP_DATA_DIR, not VICTORY_DATA_DIR).
             // A DATA_DIR from the build's play settings wins (e.g. a copy of the test save).
-            if (what.Save) { var own = eng.Env + "DATA_DIR"; g.SaveDir = g.mine.TryGetValue(own, out var d) && d != "" ? d : Lab.MySave; set["VICTORY_DATA_DIR"] = set[own] = g.SaveDir; }
+            if (what.Save) { g.SaveDir = SaveOf(g.mine, eng); set["VICTORY_DATA_DIR"] = set[eng.Env + "DATA_DIR"] = g.SaveDir; }
             // A build with its own switch for it skips the videos itself, whatever it calls it; one without is given the game's own argument for it, below.
             if (what.SkipIntros && (skipIntros ?? StraightIn.On)
                 && StraightIn.Switch(k.Exe, eng) is string skip) set[skip] = "1";
@@ -75,7 +81,7 @@ namespace Ltl
             else if (!k.Settings.Any(l => l.Trim().Equals("HOME=user", StringComparison.OrdinalIgnoreCase))) set["LOCALAPPDATA"] = g.Cache = CacheOf(k, eng);
             // (a fork that renamed its settings, LARP_ or VCRR_: every VICTORY_ setting is passed under its own name too, as the runner does)
             if (eng.VictoryKin) foreach (var key in set.Keys.Where(x => x.StartsWith("VICTORY_", StringComparison.Ordinal)).ToList()) { var k2 = eng.Env + key.Substring(8); if (!set.ContainsKey(k2)) set[k2] = set[key]; }
-            if (what.Save && eng.Save != "") set[eng.Save] = set["VICTORY_DATA_DIR"];   // (the save picked for Play, under the name this kind of build knows)
+            if (what.Save && eng.Save != "") set[eng.Save] = g.SaveDir;   // (the save picked for Play, under the name this kind of build knows)
             foreach (var d in eng.Defaults) { var dv = d.Split(new[] { '=' }, 2); if (dv.Length == 2 && !has(dv[0])) set[dv[0]] = dv[1]; }
             // (where the build's downloaded DLSS, FSR, XeSS and Streamline files are, as its own launcher tells the game)
             foreach (var kv in Runtimes.Folders(g.Program, eng.Env)) if (!has(kv.Key)) set[kv.Key] = kv.Value;
@@ -85,10 +91,12 @@ namespace Ltl
             // (no cap as the number every build takes: "unlimited" out of a launcher or an older pick is refused by most, which then stay at 30 fps)
             if (eng.NoCap.Length == 0 && set.TryGetValue(eng.Env + "FRAME_RATE", out var rate) && Community.NoCap(rate)) set[eng.Env + "FRAME_RATE"] = Community.Uncapped;
             // (a build with its cap in a file: Write makes the Lab's copy of it. A warm-up has no use for a cap)
+            Community.OffIsOff(eng.Env, w => ExeWords.Has(g.Program, w, true), set);
             var cap = CapFile.Give(eng.Env, w => ExeWords.Has(g.Program, w, true), set, g.Cache ?? CacheOf(k, eng), test: false); if (what.Save) g.capFile = cap;
             // (a fork that refuses the setting for the save folder plays with its own saves, where its launcher has them)
-            ForkTakes.Folders(eng, k.Exe, set, g.Cache);
+            ForkTakes.Folders(eng, k.Exe, set, g.Cache); rules.Folders(set, g.Cache);
             if (what.Shape) g.ShapeNote = PictureShape.Apply(eng, k.Exe, set, g.mine, out g.uwSize);
+            rules.Without(set);
             foreach (var kv in set) if (string.IsNullOrEmpty(kv.Value)) env.Remove(kv.Key); else env[kv.Key] = kv.Value;
 
             // One --console only, as in the runner: VIctory stops at once when given two, and a `victory play` build's saved launch
@@ -97,9 +105,10 @@ namespace Ltl
             {
                 var saved = Runner.DropConsole(k.Args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
                 if (what.SkipIntros && (skipIntros ?? StraightIn.On)) saved = StraightIn.PastVideos(eng, k.Exe, saved);
-                g.Args = eng == Engine.Victory ? $"run \"{Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" --console {mode} --execute {string.Join(" ", saved)}".Trim()
-                    : eng.Args(null, saved.Concat(ForkTakes.Console(eng, k.Exe) ? new[] { "--console", mode } : new string[0]).ToList());
+                g.Args = eng == Engine.Victory ? $"run \"{Path.Combine(Lab.GameDir, "game_scarlett_master.exe")}\" {string.Join(" ", rules.Without(new[] { "--console", mode, "--execute" }.Concat(saved)))}".Trim()
+                    : eng.Args(null, rules.Without(saved.Concat(ForkTakes.Console(eng, k.Exe) ? new[] { "--console", mode } : new string[0])));
             }
+            g.LeftOut = RefusedAtStart.For(g.Program); if (g.LeftOut.Count > 0) g.Args = RefusedAtStart.LeaveOut(g.LeftOut, g.Args, set, env);
             g.Dir = !what.ProgramFolder ? k.Dir : eng.Prepare != "" ? Lab.GameDir : Path.GetDirectoryName(k.Exe);
             return g;
         }
@@ -127,12 +136,12 @@ namespace Ltl
                     var v = mine.TryGetValue(key, out var ov) ? ov : ""; v = Regex.IsMatch(v, "^(1|on|true|yes)$", RegexOptions.IgnoreCase) ? "on" : Regex.IsMatch(v, "^(0|off|false|no)$", RegexOptions.IgnoreCase) ? "off" : v == "" ? "default" : v;
                     spec.Add(key.Substring(4).ToLowerInvariant() + " = " + v);
                 }
-                if (spec.Count > 0) Ini.Set(Path.Combine(SaveDir, "7952987A", "settings.ini"), string.Join("; ", spec), null);
+                if (spec.Count > 0) foreach (var file in Ini.InSave(SaveDir, Program)) Ini.Set(file, string.Join("; ", spec), null);
                 Lab.Set("PlayIniKeys." + build, string.Join(",", mine.Keys.Where(ini)));
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (Kind.Save != "" && SaveLayout.Make(Kind, Program, SaveDir) is string noSave) return noSave;
-            if (uwSize != null) try { PictureShape.SetUwOptions(PictureShape.UwIni(Program), uwSize); } catch (Exception ex) { ShapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
+            if (uwSize != null) try { foreach (var file in PictureShape.UwInis(Program).ToList()) PictureShape.SetUwOptions(file, uwSize); } catch (Exception ex) { ShapeNote = "Picture shape: not applied (" + ex.Message + ")"; }
             try { capFile?.Invoke(); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Diagnostics.Skipped(e); }
             Hustler.Give(Program, Env); return null;
         }

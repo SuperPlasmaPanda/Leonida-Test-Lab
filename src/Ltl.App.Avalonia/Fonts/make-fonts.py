@@ -26,7 +26,7 @@ ICONS = {
     0xEA37: ("text_bullet_list", .98), 0xE9D2: ("data_area", 1), 0xE964: ("ram", 1), 0xE950: ("developer_board", 1), 0xE90F: ("wrench", 1), 0xE8E5: ("open", 1), 0xE8D2: ("text_font", 1), 0xE8B9: ("image", 1),
     0xE8A7: ("open", .98), 0xE82F: ("lightbulb", 1), 0xE823: ("history", 1), 0xE7F8: ("laptop", 1), 0xE7C3: ("document", 1), 0xE7BC: ("reading_list", 1), 0xE7A7: ("arrow_undo", .96), 0xE787: ("calendar_ltr", 1),
     0xE735: ("star*", 1), 0xE734: ("star", 1), 0xE72D: ("share", 1), 0xE72C: ("arrow_clockwise", .96), 0xE72B: ("arrow_left", .94), 0xE713: ("settings", 1), 0xE70B: ("note_edit", 1), 0xF0E2: ("grid", .96),
-    0xE76F: ("re_order", .9), 0xE91F: ("circle*", .8), 0xE945: ("flash", .98), 0xE9CE: ("question_circle", 1),
+    0xE76F: ("re_order", .9), 0xE91F: ("circle*", .8), 0xE945: ("flash", .98), 0xE9CE: ("question_circle", 1), 0xE714: ("video", 1),
 }
 
 def bar(pen, x0, y0, x1, y1):   # a rectangle, clockwise

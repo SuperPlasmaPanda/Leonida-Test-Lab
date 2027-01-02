@@ -1,0 +1,42 @@
+{
+ "about": "Public issue 46, Lab 3.0.1: a build added as \"Nerr 6.0\" stood in the list as \"Runtime\", the folder its program lies in",
+ "lab": "3.0.1",
+ "added_with": null,
+ "builds": [
+  {
+   "folder": "1/some-build",
+   "programs": [
+    "larp"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "Some build 1"
+  },
+  {
+   "folder": "VODKA-2nd-RUN",
+   "programs": [
+    "app/vodka"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "VODKA-2nd-RUN"
+  },
+  {
+   "folder": "Nerr-6.0",
+   "programs": [
+    "runtime/larp"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "Nerr-6.0"
+  }
+ ],
+ "tests": [],
+ "was": {
+  "names": true,
+  "tests": []
+ }
+}

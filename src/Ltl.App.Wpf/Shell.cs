@@ -91,6 +91,8 @@ namespace Ltl
             for (DependencyObject up = line; up != null; up = LogicalTreeHelper.GetParent(up)) if (up is ContextMenu m) { m.IsOpen = false; break; }
             line.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         }
+        // What the pointer would be on at this place of a thing.
+        public static DependencyObject Under(FrameworkElement of, Point at, UIElement within) => within.InputHitTest(of.TranslatePoint(at, within)) as DependencyObject;
         public static string Click(FrameworkElement root, Point at)
         {
             var hit = root.InputHitTest(at); if (hit == null) return null;

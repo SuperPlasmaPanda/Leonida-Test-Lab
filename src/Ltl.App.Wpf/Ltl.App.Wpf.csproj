@@ -42,7 +42,7 @@
     <ProjectReference Include="..\Ltl.Platform.Windows\Ltl.Platform.Windows.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(Checks)' == 'false'">
-    <Compile Remove="Ui\SelfTest.cs;Ui\WindowChecks.cs;Ui\FirstTestChecks.cs;WindowsChecks.cs;WindowsLook.cs" />
+    <Compile Remove="Ui\SelfTest.cs;Ui\WindowChecks.cs;Ui\FirstTestChecks.cs;Ui\BuildPageChecks.cs;WindowsChecks.cs;WindowsLook.cs" />
   </ItemGroup>
   <!-- The fonts above are packed into the program only when a file among them is newer than the last pack: a font added to this
        list with an older date was left out without a word, and every text fell back to Segoe UI (22 Dec 2026). So the list

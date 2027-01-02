@@ -44,6 +44,7 @@ namespace Ltl
             new("LOCKED", Option, OnOff),          // =0: the older version of the deck spin or camera flight, its cars, people, wind and clouds left to the game; =1: a try where they are not known to work yet (LockedTest.cs)
             // recordings
             new("WPR", Option | Tool), new("WPR_CSV", Option, OnOff), new("RGP", Option | Tool, OnOff), new("CARDTIMES", Option), new("NVSMI", Option | Tool, OnOff), new("AFTER", Option), new("DEEP", Option | Tool),
+            new("VIDEO", Option, OnOff),           // =1: the run is filmed (Film.cs). It is made only for its video and never counts
             // marks
             new("WHY", Mark), new("FROM", Mark), new("REDO", Mark | Number), new("TOUCHED", Mark | Number), new("RETRY", Mark),
             new("WHEN", Mark, "now"),              // =now: an agent's test that doesn't wait until the person is away (Away.cs)

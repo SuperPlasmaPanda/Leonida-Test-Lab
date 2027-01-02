@@ -8,7 +8,11 @@ using System.Text.RegularExpressions;
 namespace Ltl
 {
     // One published release of the Test Lab that this system can install.
-    public sealed class LabRelease { public Version Version; public string Number, Page, Notes, Url, Sha256; }
+    public sealed class LabRelease
+    {
+        public Version Version; public string Number, Page, Notes, Url, Sha256;
+        public Version Version3 => new(Version.Major, Version.Minor, Math.Max(0, Version.Build), Math.Max(0, Version.Revision));   // (as the program itself says it: 4.1.0.0)
+    }
 
     // The releases on the Test Lab's GitHub page. All of them are looked through, never GitHub's "latest" alone:
     // that mark is set by hand and stayed on 2.0.13 until 4.0.0.
@@ -89,6 +93,7 @@ namespace Ltl
         public static List<LabRelease> Releases() => LabReleases.Get(Repo, Linux ? LabReleases.IsLinuxFile : LabReleases.IsWindowsFile);
         // The newest one if it is newer than this Lab, else null.
         public static LabRelease Newer() => Releases().FirstOrDefault() is LabRelease r && IsNewer(r.Version) ? r : null;
+        public static LabRelease Release(string number) => Releases().FirstOrDefault(r => r.Version3.ToString(3) == number);
         // Newer than this Lab. A preview has the number of the version it comes before: the finished one of that number is newer than it.
         public static bool IsNewer(Version v) => v != null && Version.TryParse(Report.Version, out var mine) && (Report.Preview ? v >= mine : v > mine);
         // This Lab as the person is told of it.

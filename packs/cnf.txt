@@ -1,0 +1,46 @@
+# Build pack: CNF (Windows). Format: see packs/README.md.
+name=cnf
+shown=CNF
+system=windows
+platform=xbox
+exe_4_1=cnf.exe
+package=
+env=CNF_
+console=0
+victory_kin=0
+press_enter=1
+press_pad=1
+run="{gamefile}"
+locked_tests=1
+home=AppData/Local/cnf
+home_copy=xma,pipelines.blobs,pipelines.index,program_names.bin,PersistentLocalStorage,T,D,gamertag.txt,game.txt,world_memory.txt
+home_needs=PersistentLocalStorage
+home_fresh=PersistentLocalStorage,T,D,running,tried_settings.ini
+home_saves=GameSave
+saves_layout=gamesave
+ini_file=settings.ini
+ini=frame_rate_cap = 120
+ini=dlss_model = m
+ini=dlss_ray_reconstruction = off
+ini=frame_generation = off
+ini=hdr = off
+ini=sharpening = off
+ini=reflex = on
+ini=[picture] anisotropic_filtering = 16
+ini=[picture] texture_mip_bias = -1
+ini=[picture] hair_look = soft
+ini=[picture] ray_traced_reflection_shadows = off
+ini=[picture] distant_tree_reflections = off
+ini=[picture] motion_blur = off
+ini=[picture] motion_blur_scale = 0
+ini=[experimental] lean_post = off
+ini=[experimental] lean_water = off
+test=CNF_RESOLUTION=2560x1440
+test=CNF_UPSCALER=dlss
+test=CNF_UPSCALE=quality
+test=CNF_NO_FRAME_GENERATION=1
+values=CNF_UPSCALER=dlss,fsr,auto
+values=CNF_UPSCALE=native,ultra_quality,quality,balanced,performance,ultra
+detect=exe:cnf.exe
+needs=
+note=CNF runs the Xbox Series files natively on Windows. Its frame cap can't be turned off: tests use its highest, 120 fps. Press Play once and go through its first screens before the first test. Tests use a folder of their own and leave your saves and settings alone.

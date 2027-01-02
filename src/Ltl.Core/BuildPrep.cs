@@ -34,6 +34,7 @@ namespace Ltl
         {
             if (Hustler.CanWarmUp(exe)) return "own:" + Hustler.WarmUp(Engine.OfExe(exe));
             if (Engine.OfExe(exe) is Engine pack && pack.Prepare != "") return "pack:" + pack.Prepare;
+            if (Engine.OfExe(exe) is { Home: not "" }) return "";   // (it takes no commands: asked about one it starts as the game, in the person's own folder, and crashes)
             var fi = new FileInfo(exe); var key = exe + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks + "|" + prefix;
             lock (prepKind) if (prepKind.TryGetValue(key, out var k0)) return k0;
             string kind = "";
@@ -131,6 +132,10 @@ namespace Ltl
         internal static string PrepArgs(string exe, string command, Dictionary<string, string> env) =>
             PrepArgs(command, U.Run(exe, command + " --help", Path.GetDirectoryName(exe), 30000) ?? "", () => PrepCacheDir(env, listed: true), GameFilesForPrep, ShaderThreads.Jobs());
 
+        // Why a preparation ended by itself with an error: in plain words where its last line says that Windows refused its DirectX (issue #92).
+        internal static string Stopped(int code, string last, Func<bool> lacksDirectX) =>
+            unchecked((uint)code) == 0x887e0003 || last.Contains("0x887E0003", StringComparison.OrdinalIgnoreCase) ? Crash.DirectXRefused(lacksDirectX()) : $"it ended with code {code}";
+
         // A command that refused its arguments, before it did anything (the words every build's command line has for it).
         internal static bool Refused(int code, string said) => code == 2 && Regex.IsMatch(said, @"^\s*error: ", RegexOptions.Multiline) && said.Contains("try '--help'");
 
@@ -217,7 +222,7 @@ namespace Ltl
             string missing = Runner.NotAllMade(outText); bool ok = !timedOut && code == 0 && missing == null && (!kind.StartsWith("preload:") || outText.Contains("preload done"));
             if (!ok)
             {
-                var why = timedOut ? $"still going after {limit} min" : code != 0 ? $"it ended with code {code}" : missing ?? "it ended without saying its preload was done";
+                var why = timedOut ? $"still going after {limit} min" : code != 0 ? Stopped(code, last, () => Runtimes.LacksDirectX(exe, wait: true)) : missing ?? "it ended without saying its preload was done";
                 if (kind == "cmd:prewarm" || kind == "cmd:prepare") { Event($"{r.Label}: {what} did not finish ({why}; see {r.Label}-prep.log): the game is started all the same, as its own launcher does, and may make shaders while it is timed"); return null; }
                 // (it didn't take how it was called and made nothing: that is no half-made cache. A run that makes shaders while it is timed isn't counted, as ever)
                 if (!timedOut && kind.StartsWith("cmd:") && Refused(code, outText)) { Event($"{r.Label}: {what} doesn't take what the Test Lab asks of it ({U.Lines(err).Concat(U.Lines(log)).FirstOrDefault(l => l.StartsWith("error:")) ?? last}; see {r.Label}-prep.log): run without it, so the game may make shaders while it is timed"); BugReport.FromPrep(r.Label, U.BuildName(r.Tree), exe, args, "it refused how the Test Lab called it"); return null; }

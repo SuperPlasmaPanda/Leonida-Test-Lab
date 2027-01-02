@@ -1,0 +1,5 @@
+# What a release never puts on public GitHub, by the beginning of its path. Our own test lists and tries on one PC: nobody else can use them.
+tools/twenty-builds/
+tools/new-builds/
+tools/comparison-video/
+tools/left-out/

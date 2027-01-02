@@ -59,9 +59,16 @@ namespace Ltl
             return GameStarter.Game(pid, own, Ltl.OwnGames.Pids().Where(p => p != pid && StartTicks(p) > since).Select(p => (p, OwnMb(p), ZWin.Largest((uint)p) != IntPtr.Zero)));
         }
         static double OwnMb(int pid) { try { using (var p = Process.GetProcessById(pid)) return p.PrivateMemorySize64 / 1048576.0; } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { return 0; } }
-        public string Lacks(string program) => null;
+        // (where Windows itself looks for a program's files: beside it, in its own folders, in PATH)
+        public string Lacks(string program) => NeedsFiles.Lacks(program, new[] { System.Environment.SystemDirectory, System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows) }.Concat((System.Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')));
         public bool IsProgram(string file) => (file ?? "").EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase);
         public Process[] Named(string name) => Process.GetProcessesByName(name);
+        public IEnumerable<(string Name, Process Program)> NamedAny(IEnumerable<string> names)
+        {
+            var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase); var found = new List<(string, Process)>();
+            foreach (var p in Process.GetProcesses()) if (set.TryGetValue(p.ProcessName, out var n)) found.Add((n, p)); else p.Dispose();
+            return found;
+        }
         public string ProgramOf(Process p) => p.MainModule.FileName;
         public string[] EnvironmentOf(int pid) => LabProcEnv.Get(pid);
         public string CommandLine(int pid) => LabProcEnv.CommandLine(pid);
@@ -92,13 +99,14 @@ namespace Ltl
         public void KeepOnTop(IntPtr window, IntPtr under) => ZWin.KeepOnTop(window, under);
         public void PressEnter(IntPtr window) => ZWin.PressEnter(window);
         public void PressKey(IntPtr window, int key, int scan) => ZWin.PressKey(window, key, scan);
-        public void Type(IntPtr window, int key, int scan) => ZWin.Type(window, key, scan);
+        public string Type(IntPtr window, int key, int scan) => ZWin.Type(window, key, scan);
         public uint LastInputTick() => ZWin.LastInputTick(); public bool TellsTouch() => true; public string InUse() => ZWin.InUse();
         public bool Locked() => false;   // (Windows is not asked: its runs are as they were)
         public void KeepAwake(bool wake = true) => ZWin.SetThreadExecutionState(3);   // (system and display required: the idle clock starts over, so nothing is left behind)
         public void LetSleep() { }
         public void FillScreen(uint pid, string screen) { }   // (asked for Linux build packs only: play)
         public int PrimaryHz() => Screens.PrimaryHz();
+        public int[] AllHz() => Screens.AllHz();
         public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error) => Shots.Save(pid, path, withoutOverlay, say, error);
         public Action KeepPicture(int pid, string png, System.Drawing.Size drawn, Func<int> moment, out string why) => Shots.Keep(pid, png, drawn, moment, out why);
         public double PictureDelay => 0.02;   // (the window's next frame, about)

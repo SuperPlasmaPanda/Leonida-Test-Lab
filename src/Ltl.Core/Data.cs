@@ -411,7 +411,7 @@ namespace Ltl
                 if (Directory.Exists(bdir))
                     foreach (var tree in Directory.GetDirectories(bdir))
                     {
-                        var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase))) continue;
+                        var bn = U.Leaf(tree); if (list.Any(b => string.Equals(b.Name, bn, StringComparison.OrdinalIgnoreCase) && (b.IsPreset || Paths.In(b.Dir, tree)))) continue;   // (one of that name that lies elsewhere is another build: BuildIds gives it a name of its own)
                         string exe; lock (exeIn) { var kinds = Engine.All; if (exeInBy != kinds) { exeIn.Clear(); exeInBy = kinds; } if (!exeIn.TryGetValue(tree, out exe) || !File.Exists(exe)) { exe = Engine.FindExe(tree); if (exe != null && Settled(tree, DateTime.UtcNow)) exeIn[tree] = exe; } }   // (kept once the folder is whole: a better one may still come; nor is one that is gone: an update can bring a program of another name)
                         if (exe == null || !File.Exists(exe)) continue;
                         // a launcher saved with no exe line (`victory play`, launch.ps1): benchmarked before, so its settings are used
@@ -423,14 +423,14 @@ namespace Ltl
                     }
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
-            // (Builds\_name: a work folder with sources and tools, not a build to play or test; Free up space keeps it too)
+            // (Builds\_name: a work folder with sources and tools, not a build to play or test; Clean up space keeps it too)
             list.RemoveAll(b => (U.BuildName(b.Dir) ?? "").StartsWith("_"));
             // two folders of one build (Builds\x\Larp\bin and Builds\x\src): the ready one keeps the name; a source tree (its exe
             // under target\) is "x (source)", listed last; any other is told apart by its own folder
             Func<KnownBuild, bool> built = b => BuildProgram.Compiled.IsMatch(b.Exe ?? "");
             foreach (var g in list.GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
             {
-                var main = g.FirstOrDefault(b => !built(b)) ?? g.First();
+                var main = g.OrderBy(built).ThenByDescending(b => Paths.In(b.Dir, Lab.Builds)).ThenBy(b => (b.Exe ?? "").Length).ThenBy(b => b.Exe, StringComparer.OrdinalIgnoreCase).First();   // (always the same one, whichever was tested last)
                 foreach (var b in g.Where(b => b != main))
                 {
                     b.Source = built(b); b.Name = b.Name + " (" + (b.Source ? "source" : b.Folder) + ")";

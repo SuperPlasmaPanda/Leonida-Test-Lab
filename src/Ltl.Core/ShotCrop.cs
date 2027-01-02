@@ -36,6 +36,32 @@ namespace Ltl
                 if (!clear.Contains(x, y)) { var c = b.Pixel(x, y); if (c.R + c.G + c.B > 6) return window; }
             return middle;
         }
+        // The size a picture has to be shown at when the window squeezes it (a 16:9 game over a whole 4:3 screen): as the game drew it, and no side
+        // smaller than in the window. Empty: it has its shape. Bars with something small on them, an fps counter, are not a squeezed picture.
+        internal static Size Unsqueezed(IPicture b, Rectangle shown, Size drawn)
+        {
+            if (drawn.IsEmpty) return Size.Empty; double want = (double)drawn.Width / drawn.Height, has = (double)shown.Width / shown.Height; if (Math.Abs(want / has - 1) < 0.02) return Size.Empty;
+            int w = want > has ? shown.Width : (int)(shown.Height * want), h = want > has ? (int)(shown.Width / want) : shown.Height; var middle = new Rectangle(shown.X + (shown.Width - w) / 2, shown.Y + (shown.Height - h) / 2, w, h); int points = 0, lit = 0;
+            for (int y = shown.Top; y < shown.Bottom; y += Math.Max(1, shown.Height / 120)) for (int x = shown.Left; x < shown.Right; x += Math.Max(1, shown.Width / 160))
+                if (!middle.Contains(x, y)) { points++; var c = b.Pixel(x, y); if (c.R + c.G + c.B > 6) lit++; }
+            if (lit * 2 < points) return Size.Empty;
+            int Even(double n) => (int)Math.Round(n / 2) * 2; return want > has ? new Size(Even(shown.Height * want), Even(shown.Height)) : new Size(Even(shown.Width), Even(shown.Width / want));
+        }
+        // Whether nothing is drawn yet: a loading screen, maybe with an fps counter on it, shows no bars that could be told from it.
+        internal static bool Dark(IPicture b, Rectangle r)
+        {
+            int points = 0, lit = 0;
+            for (int y = r.Top; y < r.Bottom; y += Math.Max(1, r.Height / 120)) for (int x = r.Left; x < r.Right; x += Math.Max(1, r.Width / 160)) { points++; var c = b.Pixel(x, y); if (c.R + c.G + c.B > 6) lit++; }
+            return lit * 4 < points;
+        }
+        // How a film of a whole window becomes one of the game's picture: what is kept of it, and the size that is shown at. Null: as it is.
+        // Even numbers, for a video's colors are kept for two by two points.
+        internal static (Rectangle Keep, Size As)? Shape(IPicture b, Size drawn)
+        {
+            var whole = new Rectangle(0, 0, b.Width, b.Height); if (drawn.IsEmpty || whole.Size == drawn) return null; var shown = Shown(b, whole, drawn);
+            if (shown != whole) { int x = (shown.X + 1) & ~1, y = (shown.Y + 1) & ~1; var keep = new Rectangle(x, y, (shown.Right - x) & ~1, (shown.Bottom - y) & ~1); return (keep, keep.Size); }
+            var size = Unsqueezed(b, whole, drawn); return size.IsEmpty ? null : (whole, size);
+        }
         // What to leave out at the top when comparing a stored shot: 0.04 for one taken before 13 Dec 2026 (a title bar:
         // its top row one flat colour), 0 for one cut to the game.
         public static double TopOf(string path)

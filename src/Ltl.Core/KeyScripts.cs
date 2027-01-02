@@ -22,6 +22,17 @@ namespace Ltl
         };
         const double HeldToTheEnd = 36000;   // (a stick no later line lets go: ten hours, longer than any test)
 
+        // Some builds take keys only while their window is in front, so the Lab's Enter is lost as soon as a person works in another one (Engine Hook
+        // Enhanced 3.3 stood at its account page for it). One that names <PREFIX>KEYS_FILE reads presses from a file as it grows, in front or not:
+        // it gets one, and the Lab writes each press there too. A line: the key, seconds held, seconds from now.
+        internal const string KeysFile = "KEYS_FILE";
+        internal static bool GiveFile(string exe, string prefix, string file, Dictionary<string, string> env)
+        {
+            if (string.IsNullOrEmpty(prefix) || env.ContainsKey(prefix + KeysFile) || !ExeWords.Names(exe, prefix + KeysFile, true)) return false;
+            File.WriteAllText(file, ""); env[prefix + KeysFile] = file; return true;
+        }
+        internal static void Press(string file) => File.AppendAllText(file, "Enter 0.12 0\n");
+
         // The script's file named in env, turned into what this kind of build reads. Nothing for a build that reads the file.
         internal static void ForBuild(Engine eng, Dictionary<string, string> env)
         {

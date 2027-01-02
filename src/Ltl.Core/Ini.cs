@@ -9,6 +9,12 @@ namespace Ltl
 {
     public static class Ini
     {
+        // The settings files this program reads in a save's folder: settings.ini, and settings-native.ini where it names that one (VOID's Native
+        // engine reads nothing else, so motion blur stayed on in it, 31 Dec 2026).
+        public const string Native = "settings-native.ini";
+        public static List<string> InSave(string save, string exe) =>
+            new[] { "settings.ini", !string.IsNullOrEmpty(exe) && File.Exists(exe) && ExeWords.Has(exe, Native, true) ? Native : null }.Where(f => f != null).Select(f => Path.Combine(save, "7952987A", f)).ToList();
+
         // spec: "key = value; key = value". An existing key keeps its place (and its section); a new one goes at the end.
         public static void Set(string file, string spec, Action<string> say)
         {

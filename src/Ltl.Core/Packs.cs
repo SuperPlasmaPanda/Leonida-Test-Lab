@@ -2,10 +2,16 @@
 // GitHub repo (packs\<name>.txt, listed in packs\index.txt) and downloaded only when wanted.
 //
 // A pack file is lines of key=value:
-//   name, shown, platform (xbox | ps5), exe (names, comma), package (the Rust package to compile; none: a ready exe is needed),
+//   name, shown, platform (xbox | ps5), exe (names, comma; exe_4_1: the same, for a pack that a Lab before 4.1 would start wrongly and so must not read), package (the Rust package to compile; none: a ready exe is needed),
 //   env (its settings' prefix), console (1: takes --console), victory_kin (1: a VIctory fork with renamed settings),
 //   cache_outside_game (1: it treats the game's folder as read-only, so its own files cannot live inside it),
 //   press_enter (1: it has no scripted key presses; Enter is sent to its window, and only to that window, through the start screens),
+//   press_pad (1: its start screens take a controller alone; a pad that nobody holds presses A for each of those Enters),
+//   home: the folder under the person's own where the build keeps everything (AppData/Local/<name>): a test gives it a home of its own
+//     (OwnHome.cs), with home_copy (names, comma: copied there once from the person's), home_needs (names a start can't do without),
+//     home_fresh (names put back as they first were before each start), home_saves (the folder of its saves in there),
+//   saves_layout: the name of that folder's layout, where the Lab can write it (SaveLayout.Writers),
+//   ini_file, ini (any number): its settings file in that folder, and what a test writes into it, [section] key = value,
 //   set (any number): a setting of its own it is always started with, NAME=value (a test's own line wins),
 //   run (its arguments), detect (rules, comma: package:<name>, exe:<file>), needs (tools, comma: rust, git), size, note,
 //   system (linux | windows): only read on that system; a linux pack names its programs without .exe, and one may be a script,
@@ -53,24 +59,35 @@ namespace Ltl
         // anySystem: read a pack of the other system too (a Lab folder Windows and Linux share: Refresh)
         public static Engine Parse(string text, bool anySystem = false)
         {
-            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); var own = new List<string>(); var play = new List<string>(); var values = new List<string>(); string system = "";
+            var e = new Engine(); var steps = new List<string>(); var sets = new List<string>(); var nocap = new List<string>(); var tests = new List<string>(); var own = new List<string>(); var play = new List<string>(); var values = new List<string>(); var ini = new List<string>(); string system = "";
             foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
             {
                 var l = raw.Trim(); if (l == "" || l.StartsWith("#")) continue;
                 var kv = l.Split(new[] { '=' }, 2); if (kv.Length != 2) continue; var v = kv[1].Trim();
+                // (names in a folder: plain ones only)
+                Func<string[]> names = () => v.Split(',').Select(x => x.Trim()).Where(OwnHome.Plain).ToArray();
                 Func<string[]> list = () => v.Split(',').Select(x => x.Trim()).Where(x => x != "").ToArray();
                 switch (kv[0].Trim().ToLowerInvariant())
                 {
                     case "name": e.Name = v.ToLowerInvariant(); break;
                     case "shown": e.Shown = v; break;
                     case "platform": e.Ps5 = v.ToLowerInvariant() == "ps5"; break;
-                    case "exe": e.Exes = list(); e.Exe = e.Exes.FirstOrDefault() ?? ""; break;
+                    case "exe": case "exe_4_1": e.Exes = list(); e.Exe = e.Exes.FirstOrDefault() ?? ""; break;
                     case "package": e.Package = v == "" ? null : v; break;
                     case "env": e.Env = v; break;
                     case "console": e.Console = v == "1"; break;
                     case "victory_kin": e.VictoryKin = v == "1"; break;
                     case "cache_outside_game": e.CacheOutside = v == "1"; break;
                     case "press_enter": e.PressEnter = v == "1"; break;
+                    case "press_pad": e.PressPad = v == "1"; break;
+                    case "home": if (Inside(v)) e.Home = v; break;
+                    case "home_copy": e.HomeCopy = names(); break;
+                    case "home_fresh": e.HomeFresh = names(); break;
+                    case "home_needs": e.HomeNeeds = names(); break;
+                    case "home_saves": if (OwnHome.Plain(v)) e.HomeSaves = v; break;
+                    case "saves_layout": e.SavesLayout = v; break;
+                    case "ini_file": if (OwnHome.Plain(v)) e.IniFile = v; break;
+                    case "ini": if (OwnHome.Line(v) != null) ini.Add(v); break;
                     case "set": if (Regex.IsMatch(v, @"^[A-Z][A-Z0-9_]*=[^\r\n]*$")) sets.Add(v); break;
                     case "run": e.Run = v; break;
                     case "system": system = v.ToLowerInvariant(); break;
@@ -99,7 +116,7 @@ namespace Ltl
                     case "step": steps.Add(v); break;
                 }
             }
-            e.Steps = steps.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
+            e.Steps = steps.ToArray(); e.Ini = ini.ToArray(); e.Defaults = sets.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();   // (only its own settings)
             e.InPlay = play.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
             e.Values = values.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.Own = own.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();
             e.InTests = tests.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray(); e.NoCap = nocap.Where(x => e.Env != "" && x.StartsWith(e.Env)).ToArray();

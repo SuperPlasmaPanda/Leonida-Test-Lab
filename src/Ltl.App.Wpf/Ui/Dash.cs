@@ -82,29 +82,19 @@ namespace Ltl
         }
         static string G(double? v) => v != null ? v.Value.ToString("0.0", U.Inv) : "–";
 
-        // ---------- what holds it back: the card's busy share of each frame (PresentMon GPU busy / frame time) ----------
-        static string BoundOf(RunFrames f, out double gpuPct)
+        // ---------- what holds it back (Frames.Limit), and the card's busy share of each frame ----------
+        static string BoundOfRun(string label, out double gpuPct)
         {
-            gpuPct = 0; var gpu = StatOf(f, "gpu_busy_ms_median"); var ft = StatOf(f, "frametime_median_ms") ?? (StatOf(f, "fps_median") is double fm && fm > 0 ? 1000 / fm : (double?)null);
-            if (gpu == null || ft == null || ft <= 0) return null;
-            gpuPct = Math.Min(1, gpu.Value / ft.Value);
-            return gpuPct >= 0.9 ? "GPU" : gpuPct < 0.75 ? "CPU" : "Mixed";
+            gpuPct = 0; var f = Data.FramesOf(label); double? cpu = StatOf(f, "cpu_busy_ms_median"), gpu = StatOf(f, "gpu_busy_ms_median"), ft = StatOf(f, "frametime_median_ms") ?? (StatOf(f, "fps_median") is double fm && fm > 0 ? 1000 / fm : null);
+            var by = Frames.Limit(ft, cpu, gpu); if (by != null) gpuPct = Math.Min(1, gpu.Value / ft.Value); return by;
         }
-        string BoundOfRow(BoardRow r) { var l = MiddleRun(r); return l == null ? null : BoundOfRun(l, out _); }
-        // the verdict, sharpened by PresentMon's waits where it has them: a card that waits a fifth of each frame for the CPU is CPU-bound
-        string BoundOfRun(string label, out double gpuPct)
-        {
-            var b = BoundOf(Data.FramesOf(label), out gpuPct); var d = DeepView.DeepOf(label);
-            if (b != null && d?.GpuWaitMs != null && d.FrameMs > 0) { double w = d.GpuWaitMs.Value / d.FrameMs.Value; if (w >= 0.2 && b != "CPU") b = gpuPct >= 0.9 ? "Mixed" : "CPU"; else if (w < 0.05 && b == "Mixed" && gpuPct >= 0.85) b = "GPU"; }
-            return b;
-        }
-        static string BoundTip(string b, double pct) => b == null ? "No GPU busy time for this run" :
-            $"The card is busy {pct * 100:0}% of each frame" + (b == "GPU" ? ": the card holds it back (GPU-bound)" : b == "CPU" ? ": the card waits for work, so the CPU side (the game or the layer) holds it back (CPU-bound)" : ": both take turns holding it back (mixed)");
+        static string BoundTip(string b, double pct) => b == null ? "No CPU and GPU busy times for this run" :
+            $"The card is busy {pct * 100:0}% of each frame" + (b == "GPU" ? ": the card holds it back (GPU-bound)" : b == "CPU" ? ": the card waits for work, so the CPU side (the game or the layer) holds it back (CPU-bound)" : b == "cap" ? " and the CPU has time left too: a frame limit holds it back" : ": the card and the CPU both hold it back");
 
         FrameworkElement BoundChip(string b, double pct)
         {
             if (b == null) { var n = Num("–", 13, Txt3C); n.Margin = new Thickness(0, 0, 8, 0); n.ToolTip = BoundTip(null, 0); return n; }
-            var c = Chip(b, b == "GPU" ? ColB : b == "CPU" ? "#C6A7FF" : Txt2C, b == "GPU" ? "#123331" : b == "CPU" ? "#2A2140" : RaisedC);
+            var c = Chip(b == "both" ? "Both" : b == "cap" ? "Limit" : b, b == "GPU" ? ColB : b == "CPU" ? "#C6A7FF" : Txt2C, b == "GPU" ? "#123331" : b == "CPU" ? "#2A2140" : RaisedC);
             c.HorizontalAlignment = HorizontalAlignment.Right; c.VerticalAlignment = VerticalAlignment.Center; c.Margin = new Thickness(0, 0, 8, 0); c.ToolTip = BoundTip(b, pct); return c;
         }
         // ---------- the test's conditions ----------
@@ -324,7 +314,7 @@ namespace Ltl
             var f = Data.FramesOf(sel); var b = BoundOfRun(sel, out var pct); if (b == null) return Tx(OrReading($"No GPU busy time for this run ({SystemWords.Of(sel).Timer}'s GPU columns are missing)."), 13, Txt3C);
             var sp = new StackPanel();
             var line = new TextBlock { FontSize = 13, Foreground = Brush(Txt2C), TextWrapping = TextWrapping.Wrap };
-            line.Inlines.Add(new Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : "Mixed") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
+            line.Inlines.Add(new Run(b == "GPU" ? "GPU-bound" : b == "CPU" ? "CPU-bound" : b == "cap" ? "Frame limit" : "Both") { FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brush(TxtC) });
             sp.Children.Add(line);
             var ft = StatOf(f, "frametime_median_ms") ?? 0;
             var bar = new Grid { Height = 14, Margin = new Thickness(0, 10, 0, 4) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, pct), GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 1 - pct), GridUnitType.Star) });
@@ -332,7 +322,7 @@ namespace Ltl
             var idle = new Border { Background = Brush("#3A3346"), CornerRadius = new CornerRadius(0, 4, 4, 0) }; Grid.SetColumn(idle, 1); bar.Children.Add(idle);
             sp.Children.Add(bar);
             var lg = new DockPanel(); var r = Tx($"waiting {(1 - pct) * 100:0}%", 11, Txt3C); DockPanel.SetDock(r, Dock.Right); lg.Children.Add(r); lg.Children.Add(Tx($"GPU busy {pct * 100:0}% of each {ft:0.0} ms frame", 11, Txt2C)); sp.Children.Add(lg);
-            var why = Tx(b == "GPU" ? "The card is the limit: a lighter picture (render scale, upscaler) or a faster card path helps most." : b == "CPU" ? "The card waits for work: the CPU side (game threads, translation, submission) is the limit." : "Neither side is the clear limit: the card is busy most of the frame but waits some of it.", 13, Txt2C);
+            var why = Tx(b == "GPU" ? "The card is the limit: a lighter picture (render scale, upscaler) or a faster card path helps most." : b == "CPU" ? "The card waits for work: the CPU side (game threads, translation, submission) is the limit." : b == "cap" ? "The card and the CPU both have time left in each frame: a frame limit (or vertical sync) sets the fps." : "Neither side is the clear limit: the card is busy most of the frame but waits some of it.", 13, Txt2C);
             why.TextWrapping = TextWrapping.Wrap; why.TextTrimming = TextTrimming.None; why.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(why);
             var dk = DeepView.DeepOf(sel);
             if (dk?.GpuWaitMs != null || dk?.CpuWaitMs != null) { var wl = Tx($"Each frame: the card waited {F1(dk.GpuWaitMs)} ms for the CPU · the CPU waited {F1(dk.CpuWaitMs)} ms for the card", 11, Txt3C); wl.Margin = new Thickness(0, 6, 0, 0); wl.ToolTip = "PresentMon's GPU wait and CPU wait (medians): the side that waits is not the limit"; sp.Children.Add(wl); }

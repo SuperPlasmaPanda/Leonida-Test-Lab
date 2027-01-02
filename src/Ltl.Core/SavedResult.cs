@@ -67,6 +67,12 @@ namespace Ltl
 
         internal static Dictionary<string, object> StatsFor(string label, Func<Dictionary<string, object>> legacy)
         {
+            var stats = Kept(label, legacy); if (stats == null || stats.ContainsKey("cpu_total_ms")) return stats;
+            var own = Lab.R(label + "-telemetry.csv"); Ltl.Frames.CpuTotal(stats, U.Csv(File.Exists(own) ? own : Path.Combine(Lab.Export, Report.BuildName(label), Report.RunName(label), "pc-activity.csv")));
+            return stats;
+        }
+        static Dictionary<string, object> Kept(string label, Func<Dictionary<string, object>> legacy)
+        {
             var report = ReadReport(label);
             var stats = Json.At(report, "frames") as Dictionary<string, object>;
             if (stats == null) return Json.S(report, "result_schema") == "1" ? null : legacy();

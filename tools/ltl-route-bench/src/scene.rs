@@ -7,6 +7,7 @@
 use super::bench::{SHOWN, f, v3};
 use super::{call, log};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 /// Only for our own tests: the Lab others get is built without it, and `watch` in a route is an error there.
@@ -194,6 +195,13 @@ unsafe extern "C" {
     fn ltl_junctions(seconds: f32, out: *mut [u32; 3], most: i32) -> i32;
     fn ltl_same(on: i32, seed: u32) -> i32;
     fn ltl_same_tick(waiting: i32, making: i32);
+    fn ltl_same_leaves(what: i32);
+    fn ltl_waves(out: *mut f32) -> i32;
+    fn ltl_noise(on: i32) -> i32;
+    fn ltl_poses(on: i32) -> i32;
+    fn ltl_places_guarded(on: i32) -> i32;
+    fn ltl_poses_told(out: *mut i32) -> i32;
+    fn ltl_person_pose(id: *const Entity, name: *mut u32) -> i32;
     fn ltl_frame(seconds: f32) -> i32;
     fn ltl_frame_number() -> i64;
     fn ltl_display(on: i32) -> i32;
@@ -222,6 +230,7 @@ unsafe extern "C" {
     fn ltl_vehicle_has_roof(id: *const Entity) -> i32;
     fn ltl_person_has_height(id: *const Entity) -> i32;
     fn ltl_vehicles_move(ids: *const Entity, n: i32, marked: *mut i32) -> i32;
+    fn ltl_things(near: *const f32, radius: f32, out: *mut Thing, most: i32) -> i32;
     fn ltl_own_numbers(people: i32, ids: *const Entity, numbers: *const u16, n: i32) -> i32;
 }
 
@@ -275,16 +284,107 @@ const GET_PED_HEIGHT: u64 = 0x8DEE_048B_E2B6_E330;
 
 /// The words for the parts of [`ltl_same`] this game's code has not got.
 fn unknown(known: i32) -> Vec<&'static str> {
-    let parts = ["the first maker of people", "the second maker of people", "the gusts", "the main generator of chance", "the wind's generator", "the clouds", "the finer clouds", "the sea", "the third maker of people", "the number of gusts", "the wind's unrest", "the wind's finer unrest", "the wind's strength", "the groups of people", "the other generators of chance", "the generator of the other kind", "the clouds' other layers", "the sea's second drift", "the length of a frame", "the other clocks"];
+    let parts = ["the first maker of people", "the second maker of people", "the gusts", "the main generator of chance", "the wind's generator", "the clouds", "the finer clouds", "the sea", "the third maker of people", "the number of gusts", "the wind's unrest", "the wind's finer unrest", "the wind's strength", "the groups of people", "the other generators of chance", "the generator of the other kind", "the clouds' other layers", "the sea's second drift", "the length of a frame", "the other clocks", "the game's ready-made scenes", "the shore waves"];
     parts.into_iter().enumerate().filter(|(i, _)| known & (1 << i) == 0).map(|(_, p)| p).collect()
+}
+
+/// What can be left as it was before we held it, a bit each: the game's ready-made scenes, the shore waves, how walkers are held to
+/// their way, that the birds begin together, the noise of the last picture step, which poses people take at their activities, and
+/// that those who walk close to each other don't bump.
+const LEAVES: [&str; 7] = ["scenes", "waves", "walkers", "birds", "noise", "poses", "bumps"];
+const WALKERS: u32 = 4;
+const TOGETHER: u32 = 8;
+const APART: u32 = 64;
+static LEFT: AtomicU32 = AtomicU32::new(0);
+
+/// Those of [`LEAVES`] that `what` names: for our own tests (LARP_BENCH_LEAVE=scenes,waves), to compare.
+fn leave(what: &str) -> Vec<&'static str> {
+    let named = |part: &str| what.split(',').any(|w| w.trim() == part);
+    let bits = LEAVES.iter().enumerate().filter(|(_, part)| named(part)).map(|(i, _)| 1 << i).sum();
+    LEFT.store(bits, Relaxed);
+    unsafe { ltl_same_leaves(bits as i32) };
+    LEAVES.into_iter().filter(|part| named(part)).collect()
+}
+
+/// Is this one of [`LEAVES`] held by us?
+fn holds(part: u32) -> bool {
+    LEFT.load(Relaxed) & part == 0
+}
+
+/// (): every effect made of particles ends; what the map and the things in it make begins anew by itself (read in the code, not seen).
+const REMOVE_PARTICLE_FX_GLOBALLY: u64 = 0x4660_FB5C_5161_0A71;
+/// Our own try (LARP_BENCH_TRY=steam): the steam and spray of a place begin together too.
+fn steam() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_BENCH_TRY").is_ok_and(|v| v.split(',').any(|w| w.trim() == "steam")))
+}
+
+/// For the log: how far the waves at the shore are, `t` seconds after the timing began.
+fn waves(t: f32) -> Option<String> {
+    let mut far = [0.0; 4];
+    (unsafe { ltl_waves(far.as_mut_ptr()) } == 1).then(|| format!("bench route: the shore waves at {t:.3} s: {:.4} {:.4} {:.4} {:.4}", far[0], far[1], far[2], far[3]))
 }
 
 /// Once, before the game's own are cleared away: what it does by chance stopped or begun from `seed`.
 pub(super) fn same(seed: u32) {
+    let left = leave(&std::env::var("LARP_BENCH_LEAVE").unwrap_or_default());
+    if !left.is_empty() {
+        log(&format!("bench route: left as the game has them: {}", left.join(", ")));
+    }
     let _ = call(PAUSE_ALL_PERSCHAR_SPAWNING, &[]);
     let _ = call(OVERRIDE_OCEAN_BEAUFORT_SCALE, &[SEA as u64, 1]);
     let not = unknown(chance(seed));
     log(&if not.is_empty() { String::from("bench route: what the game does by chance is held") } else { format!("bench route: what the game does by chance is held, but not: {}", not.join(", ")) });
+    // (said on its own: a run counts without it, for it is a grain of the picture that costs no time)
+    if unsafe { ltl_noise(1) } == 0 && !left.contains(&"noise") {
+        log("bench route: the noise of the last picture step is the game's own");
+    }
+    if unsafe { ltl_poses(1) } == 0 && !left.contains(&"poses") {
+        log("bench route: the poses at activities are the game's own");
+    }
+    // (no chance, but a crash now and then as the first people are made: see there)
+    if unsafe { ltl_places_guarded(1) } == 0 {
+        log("bench route: places for activities are made without the game's lock");
+    }
+}
+
+/// As the first place begins to load behind the loading screen: none of the game's own from here on. What came to that place before [`same`]
+/// and [`clear`] was taken away again, but not the things it had with it: a shopping cart stood downtown in 4 films of 11.
+/// Only for our own tests (LARP_BENCH_TRY=early): CNF stayed behind its loading screen for good with it, and flew without (1 Jan 2027). Which
+/// of the three steps below the game waits for is not known.
+pub(super) fn hold_back(seed: u32) {
+    if !std::env::var("LARP_BENCH_TRY").is_ok_and(|v| v.split(',').any(|w| w.trim() == "early")) {
+        return;
+    }
+    leave(&std::env::var("LARP_BENCH_LEAVE").unwrap_or_default());
+    let _ = call(PAUSE_ALL_PERSCHAR_SPAWNING, &[]);
+    chance(seed);
+    clear();
+    log("bench route: none of the game's own cars and people come while the first place loads");
+}
+
+/// A loose thing of the game's (game_cars.cpp): a cart, a bin, a box. Where it comes from is a number of the game's, its meaning not known.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Thing {
+    id: Entity,
+    origin: u32,
+    at: [f32; 3],
+}
+
+/// For our own tests (LARP_BENCH_TRY=things): all loose things within 120 m, for places/things.py.
+pub(super) fn things(when: &str, near: [f32; 3]) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("LARP_BENCH_TRY").is_ok_and(|v| v.split(',').any(|w| w.trim() == "things"))) {
+        return;
+    }
+    let mut all = vec![Thing::default(); 6000];
+    let n = unsafe { ltl_things(near.as_ptr(), 120.0, all.as_mut_ptr(), all.len() as i32) };
+    log(&format!("bench route: things {when}: {n} within 120 m"));
+    all.truncate(n.max(0) as usize);
+    let model = |id: Entity| if id == [0, 0] { 0 } else { call(GET_ENTITY_MODEL, &id).map_or(0, |r| r[0]) };
+    let said: Vec<String> = all.iter().map(|x| format!(" {:x}/{}/{:.2},{:.2},{:.2}", model(x.id), x.origin, x.at[0], x.at[1], x.at[2])).collect();
+    said.chunks(40).for_each(|some| log(&format!("bench route: things {when}:{}", some.concat())));
 }
 
 /// The same numbers of chance from here on. Other threads of the game may draw at this moment, so it is done some ticks in a row.
@@ -339,6 +439,17 @@ pub(super) enum Way {
 /// Each tick of a zone's wait, `rest` seconds of the game's clock before it is timed: a step on the way, when it is time for one.
 pub(super) fn approach(way: Way, seed: u32, rest: f32, player: Entity, fleet: Option<&mut Fleet>) -> Way {
     if way == Way::Far && rest > APPROACH + 1.0 && rest <= APPROACH + LEAD {
+        if let Some(fleet) = fleet.filter(|_| holds(TOGETHER)) {
+            chance(seed);
+            let n = fleet.wings_anew();
+            if n > 0 {
+                log(&format!("bench route: {n} birds on the wing begin to fly anew {rest:.3} s before the timing"));
+            }
+        }
+        if steam() {
+            let done = call(REMOVE_PARTICLE_FX_GLOBALLY, &[]).is_some();
+            log(&format!("bench route: the effects begin anew {rest:.3} s before the timing: {}", if done { "told" } else { "this game can't" }));
+        }
         let number = unsafe { ltl_frame_number() };
         let left = rest - APPROACH;
         let n = lead_frames(left, number.max(0));
@@ -438,6 +549,9 @@ pub(super) fn not_same() {
     unsafe { ltl_message_sounds(1) };
     let _ = call(ALLOW_PERSCHAR_GLOBAL_SPAWNING, &[]);
     let _ = call(OVERRIDE_OCEAN_BEAUFORT_SCALE, &[-1i32 as u32 as u64, 1]);
+    unsafe { ltl_noise(0) };
+    unsafe { ltl_poses(0) };
+    unsafe { ltl_places_guarded(0) };
     unsafe { ltl_same(0, 0) };
 }
 
@@ -1114,6 +1228,25 @@ struct Led {
     by: [f32; 2],
     at: f32,
     walks: bool,
+    /// How far off they were left; none: not led yet.
+    off: Option<f32>,
+}
+
+/// (entity, entity, whether only until they are apart): those two go through each other. The game keeps 20 of them for each, and nobody on our
+/// route meets more than seven.
+const SET_ENTITY_NO_COLLISION_ENTITY: u64 = 0x7DDC_3C72_1FC8_40F9;
+/// Metres: who is on their way so close to another doesn't bump into them. Where they went when they were recorded is where they had gone round
+/// each other already; bumping anew, one of five who walk in a group was held between two others in some runs and got past them in others.
+const BESIDE: f32 = 1.5;
+
+/// Of people (where they are, whether they walk): which two are that close, one of them walking.
+fn close(people: &[([f32; 3], bool)]) -> Vec<(usize, usize)> {
+    let mut all = Vec::new();
+    for (i, (a, walks)) in people.iter().enumerate().filter(|(_, p)| p.1) {
+        // (two who walk are found from the first of them)
+        all.extend(people.iter().enumerate().filter(|&(j, (b, too))| *walks && j != i && (j > i || !too) && apart(*a, *b) < BESIDE).map(|(j, _)| (i, j)));
+    }
+    all
 }
 
 /// Did they walk by themselves this quarter of a second, by 0.4 m/s and more? (`by`: what they were led.) Who stands is not to glide.
@@ -1121,7 +1254,28 @@ fn walks(from: [f32; 3], here: [f32; 3], by: [f32; 2]) -> bool {
     (0.1..2.0).contains(&(here[0] - from[0] - by[0]).hypot(here[1] - from[1] - by[1]))
 }
 
-/// How far somebody at `here` is led to `way` in `after` seconds: the farther off, the faster, 0.4 m/s at most, and not over the last 5 cm.
+/// Metres a second: so fast somebody gets back to their way, and so much of what the game leads them off it is taken back at once.
+const BACK: f32 = 0.4;
+const PULL: f32 = 1.5;
+
+/// How far somebody at `here` is moved to be on `way`, and how far off they are then. They were `was` metres off it, `after` seconds ago:
+/// what the game added since is taken back, for that is where two runs differ (they make way for each other in other frames), and of the
+/// rest a little. So they go as fast as recorded, and are as far off as in the last run. Moves of 3 mm are left for the next frame.
+fn held_to(here: [f32; 3], way: [f32; 3], was: Option<f32>, after: f32) -> ([f32; 2], f32) {
+    let (x, y) = (way[0] - here[0], way[1] - here[1]);
+    let off = x.hypot(y);
+    if off >= LOST || !(0.0..0.1).contains(&after) {
+        return ([0.0; 2], off);
+    }
+    let to = (was.unwrap_or(off).min(off) - BACK * after).max(0.0);
+    let by = (off - to).min(PULL * after);
+    if by < 0.003 {
+        return ([0.0; 2], off);
+    }
+    ([x * by / off, y * by / off], off - by)
+}
+
+/// The same as it was before [`WALKERS`]: the farther off, the faster, 0.4 m/s at most, and not over the last 5 cm.
 fn leads(here: [f32; 3], way: [f32; 3], after: f32) -> [f32; 2] {
     let (x, y) = (way[0] - here[0], way[1] - here[1]);
     let off = x.hypot(y);
@@ -1758,9 +1912,16 @@ impl Placed {
     fn led_back(&mut self, t: f32, way: [f32; 3]) {
         let after = t - std::mem::replace(&mut self.led.at, t);
         if !self.led.walks {
+            self.led.off = None;
             return;
         }
-        let by = leads(place_of(self.id), way, after);
+        let by = if holds(WALKERS) {
+            let (by, off) = held_to(place_of(self.id), way, self.led.off, after);
+            self.led.off = Some(off);
+            by
+        } else {
+            leads(place_of(self.id), way, after)
+        };
         if by != [0.0; 2] && unsafe { ltl_thing_place(1, &self.id, [by[0], by[1], 0.0, 0.0, 0.0, 0.0].as_ptr(), &mut self.kept, 2) } == 1 {
             self.led.by = [self.led.by[0] + by[0], self.led.by[1] + by[1]];
         }
@@ -1803,7 +1964,7 @@ impl Placed {
         self.step_told = Some(step);
         let mut here = place_of(self.id);
         // (who was told to walk and gets nowhere has something in the way that the game's own had not: led on, their legs go already)
-        self.led = Led { walks: walks(self.led.from, here, self.led.by) || self.going.is_some(), from: here, by: [0.0; 2], at: t };
+        self.led = Led { walks: walks(self.led.from, here, self.led.by) || self.going.is_some(), from: here, by: [0.0; 2], at: t, off: self.led.off };
         let soon = self.car.soon(t, 1.0);
         if apart(here, pose.0) > astray((soon[0] - pose.0[0]).hypot(soon[1] - pose.0[1])) {
             self.put(pose);
@@ -1811,6 +1972,7 @@ impl Placed {
             self.live(true);
             self.step_told = Some(step);
             self.back += 1;
+            self.led.off = None;
             here = pose.0;
         } else if self.put_down < PUT_DOWN && here[2] - pose.0[2] > TOO_HIGH {
             self.put_down += 1;
@@ -1864,6 +2026,8 @@ fn turning(car: &Car) -> Option<wheels::Wheels> {
 
 /// (s) So long after the timing began it is written down whether the wheels turn.
 const WHEELS_AFTER: f32 = 0.8;
+/// (s) So often the poses are written down.
+const POSES_EACH: f32 = 5.0;
 /// (model): one that flies.
 const AIRCRAFT: [u64; 2] = [IS_THIS_MODEL_A_HELI, 0x5350_7852_9427_C5E3];
 /// (entity 2 slots, on).
@@ -2060,6 +2224,12 @@ pub(super) struct Fleet {
     quick: [Quick; 2],
     /// When it is written down whether the wheels turn.
     wheels_at: Option<f32>,
+    /// So many pairs of people were beside each other in the last frame.
+    beside: usize,
+    /// Those who were told to pass through each other.
+    through: std::collections::HashSet<[Entity; 2]>,
+    /// When the poses are written down next.
+    poses_at: f32,
     /// Frames with the camera: whose wheels are due ([`wheels::due`]).
     frames: usize,
     /// The Lab looks where all are in every second (our own tests, to prove runs the same).
@@ -2224,7 +2394,7 @@ impl Fleet {
         let later = !old.is_empty() || !kept.is_empty();
         let patience = if later { ASK_AGAIN_LATER } else { ASK_AGAIN };
         let lead = cars.iter().filter_map(|c| c.car.keys.first()).fold(0.0, |lead: f32, k| lead.max(-k[0]));
-        Fleet { lead, dry: None, later, patience, came: [None; 2], uncounted: true, full: [0; 4], full_at: None, cars, old, kept, view, ours, again: 0, twice: 0, simple: 0, refusals: [0; 2], fell: 0.0, early: 0, slipped: 0, slip: 0.0, over: [start[0], start[1], start[2] + 120.0], until: now + Duration::from_secs(90) + longer, tick: now, gently, sized, next: now, ordered: 0, emptying: Some(now), remove_at: 0.0, away: Vec::new(), engines_at: 0.0, left: (usize::MAX, 0.0), looks: 0, looking: Duration::ZERO, seen: Vec::new(), most: [0; 2], taken: Vec::new(), born: now, sweeping: Duration::ZERO, sweeps: 0, known: Default::default(), drivers, driver_came: 0.0, moving: Moving::default(), quick: Default::default(), wheels_at: None, frames: 0, looks_each: false }
+        Fleet { lead, dry: None, later, patience, came: [None; 2], uncounted: true, full: [0; 4], full_at: None, cars, old, kept, view, ours, again: 0, twice: 0, simple: 0, refusals: [0; 2], fell: 0.0, early: 0, slipped: 0, slip: 0.0, over: [start[0], start[1], start[2] + 120.0], until: now + Duration::from_secs(90) + longer, tick: now, gently, sized, next: now, ordered: 0, emptying: Some(now), remove_at: 0.0, away: Vec::new(), engines_at: 0.0, left: (usize::MAX, 0.0), looks: 0, looking: Duration::ZERO, seen: Vec::new(), most: [0; 2], taken: Vec::new(), born: now, sweeping: Duration::ZERO, sweeps: 0, known: Default::default(), drivers, driver_came: 0.0, moving: Moving::default(), quick: Default::default(), wheels_at: None, poses_at: f32::MIN, beside: 0, through: Default::default(), frames: 0, looks_each: false }
     }
 
     /// Ours that fly: how many the game calls dead or burning, or that are gone, and how many fell while the picture was black.
@@ -2692,6 +2862,18 @@ impl Fleet {
         }
     }
 
+    /// The birds that fly begin to anew, each of them in the same frame: they were told as they were made, at another moment in each run,
+    /// and beat their wings from there. How many.
+    fn wings_anew(&mut self) -> usize {
+        let mut n = 0;
+        for c in self.cars.iter_mut().filter(|c| c.wing.is_some() && c.id != [0, 0]) {
+            let _ = call(CLEAR_PED_TASKS_IMMEDIATELY, &[c.id[0], c.id[1], 0, 0]);
+            c.wing = None;
+            n += 1;
+        }
+        n
+    }
+
     /// Our people leave what they are about and begin to stand anew, all at this moment, each at their place. Not the birds on the
     /// wing: they would stand in the air, and told to fly again they first stand there and spread their wings.
     fn begin_anew(&mut self) {
@@ -2833,6 +3015,16 @@ impl Fleet {
                 c.rests = c.car.nothing_until(t);
             }
         }
+        if camera.is_some() && holds(APART) {
+            let up = |c: &&Placed| c.car.kind == Kind::Person && c.id != [0, 0] && !c.rides && (c.alive || c.point.is_some());
+            let (ids, people): (Vec<_>, Vec<_>) = self.cars.iter().filter(up).filter_map(|c| c.pose.filter(|p| p.0[2] > HIDDEN).map(|p| (c.id, (p.0, c.going.is_some())))).unzip();
+            let pairs = close(&people);
+            self.beside = pairs.len();
+            // (each pair once: the game keeps it, and has some work with every word)
+            for (a, b) in pairs.into_iter().filter(|&(a, b)| self.through.insert([ids[a], ids[b]])) {
+                let _ = call(SET_ENTITY_NO_COLLISION_ENTITY, &[ids[a][0], ids[a][1], ids[b][0], ids[b][1], 0]);
+            }
+        }
         if let Some(camera) = camera {
             self.frames += 1;
             for (i, c) in self.cars.iter_mut().enumerate().filter(|(_, c)| c.car.kind == Kind::Car && c.loose.is_none() && c.id != [0, 0]) {
@@ -2844,6 +3036,13 @@ impl Fleet {
         if camera.is_some() && rest <= 0.0 && t >= *self.wheels_at.get_or_insert(t + WHEELS_AFTER) {
             self.wheels_at = Some(f32::INFINITY);
             log(&self.wheels_line());
+            waves(t).inspect(|line| log(line));
+        }
+        if self.looks_each && camera.is_some() && rest <= 0.0 && t >= self.poses_at {
+            self.poses_at = t + POSES_EACH;
+            log(&self.poses_line(t));
+            waves(t).inspect(|line| log(line));
+            log(&self.birds_line(t));
         }
         let step = ((t - rest) * 4.0).floor() as i32;
         if camera.is_some() && self.moving.step != Some(step) {
@@ -2878,6 +3077,24 @@ impl Fleet {
             let under_way: Vec<Entity> = self.cars.iter().filter(|c| c.rolls && c.id != [0, 0] && c.car.under_way(t)).map(|c| c.id).collect();
             self.moving = Moving::tell(step, &under_way);
         }
+    }
+
+    /// How far the birds on the wing are from their place on the route, and how many of ours go through somebody beside them.
+    fn birds_line(&self, t: f32) -> String {
+        let off: Vec<f32> = self.cars.iter().filter(|c| c.wing.is_some() && there(c.id)).filter_map(|c| c.pose.map(|p| apart(place_of(c.id), p.0))).collect();
+        format!("bench route: birds at {t:.1} s: {} on the wing, at most {:.2} m from their place; {} pairs of people pass through each other, {} were told", off.len(), off.iter().fold(0.0f32, |a, b| a.max(*b)), self.beside, self.through.len())
+    }
+
+    /// Which pose each of our people at an activity has, for our own tests: the game picks one of several.
+    fn poses_line(&self, t: f32) -> String {
+        let pose = |id: &Entity| { let mut name = 0; (unsafe { ltl_person_pose(id, &mut name) } >= 0).then_some(name) };
+        let all: Vec<String> = self.cars.iter().enumerate().filter(|(_, c)| c.car.kind == Kind::Person && c.id != [0, 0] && (c.about.is_some() || c.point.is_some()))
+            .filter_map(|(i, c)| pose(&c.id).map(|name| format!("p{} {name:08x}", i + 1))).collect();
+        let mut told = [0i32; 3 + 6 * 64];
+        let n = unsafe { ltl_poses_told(told.as_mut_ptr()) } as usize;
+        let who = |own: i32| (0..self.cars.len()).find(|&i| i32::from(own_number(i)) == own).map_or(format!("{own}"), |i| format!("p{}", i + 1));
+        let picks: Vec<String> = told[3..][..6 * n].chunks(6).map(|k| format!("{} {:08x} of {} at {} from {:x} by {}", who(k[0]), k[1], k[2], k[3], k[4], k[5])).collect();
+        format!("bench route: poses at {t:.1} s, {}: {} ({} ways to a pose led, {} set, {} left to chance); picks: {}", all.len(), all.join(", "), told[0], told[1], told[2], picks.join(", "))
     }
 
     /// Whether the wheels of ours in the picture turn, as they were drawn and not as they were told to.
@@ -3391,6 +3608,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_the_game_adds_is_taken_back_and_the_way_back_is_as_slow_as_before() {
+        let held = |off: f32, was, after| { let (by, left) = held_to([10.0, 5.0, 0.0], [10.0 + off, 5.0, 0.0], was, after); (by[0], left) };
+        let is = |(by, left): (f32, f32), want: (f32, f32)| assert!((by - want.0).abs() < 1e-5 && (left - want.1).abs() < 1e-5, "{by} {left}, not {want:?}");
+        // (seen for the first time: back to the way at 0.4 m/s, wherever it is)
+        is(held(1.0, None, 0.02), (0.008, 0.992));
+        is(held(-1.0, None, 0.02), (-0.008, 0.992));
+        // (they were on it, and the game led them 2 cm off: on it again)
+        is(held(0.02, Some(0.0), 0.02), (0.02, 0.0));
+        // (a push of 10 m/s is not taken back at once)
+        is(held(0.2, Some(0.0), 0.02), (0.03, 0.17));
+        is(held(0.002, Some(0.0), 0.02), (0.0, 0.002));
+        is(held(3.0, Some(0.0), 0.02), (0.0, 3.0));
+        is(held(1.0, Some(0.5), 0.5), (0.0, 1.0));
+        // Two runs with other frames, and pushed otherwise: at the same second they are at the same place.
+        let run = |frame: f32, push: f32| {
+            let (mut x, mut y, mut off, mut t) = (0.6f32, 0.0f32, None, 0.0f32);
+            while t < 3.0 {
+                t += frame;
+                x += 1.3 * frame;
+                y += if (1.0..1.5).contains(&t) { push * frame } else { 0.0 };
+                let (by, left) = held_to([x, y, 0.0], [1.4 * t, 0.0, 0.0], off, frame);
+                (x, y, off) = (x + by[0], y + by[1], Some(left));
+            }
+            (x - 1.4 * t).hypot(y)
+        };
+        assert!(run(0.02, 0.9) < 0.01 && run(0.013, -0.3) < 0.01 && run(0.031, 0.0) < 0.01);
+    }
+
+    #[test]
     fn who_comes_up_is_drawn_from_farther_and_farther_away() {
         let first = |away, draws, animal| drawn_at_first(away, draws, animal, away < CLOSE);
         assert_eq!([(120.0, false), (60.0, false), (43.0, false), (10.0, false), (120.0, true), (40.0, true), (24.0, true), (8.0, true)].map(|(away, animal)| first(away, 1.0, animal)), [102.5, 52.5, 25.5, 2.5, 99.5, 20.0, 18.5, 5.0]);
@@ -3612,7 +3858,139 @@ pub(crate) mod tests {
     /// Where the made-up program keeps pointers that look like generators from afar, in its data.
     const POINTERS: [usize; 3] = [0x218, 0x2C0, 0x2C8];
 
+    /// Where its data has the pointer to the ready-made scenes, and the shore waves (behind them the number they begin at).
+    const SCENES: usize = 0x1C0;
+    const WAVES: usize = 0x1D0;
+
     /// A made-up program with the places of `ltl_same` in its code: (it, where its data begins).
+    const BORROWS: usize = 0x1900;
+    const RAND: usize = BORROWS + 0xA8;
+
+    /// After [`what_the_game_does_by_chance_is_held_and_let_go`] has the made-up program: the picture's grain goes by the frame.
+    fn the_noise_of_a_picture_is_the_same_in_the_same_frame(base: usize, data: usize) {
+        let slot = || unsafe { ((base + RAND) as *const u64).read_volatile() };
+        let frame = |n: u32| unsafe { ((base + data + 0x2A4) as *mut u32).write_volatile(n) };
+        let ask = || unsafe { std::mem::transmute::<u64, extern "win64" fn() -> i32>(slot())() };
+        chance(5);
+        leave("noise");
+        assert_eq!((unsafe { ltl_noise(1) }, slot()), (1, 0x1234_5678), "left to the game");
+        leave("");
+        assert_eq!(unsafe { ltl_noise(1) }, 1);
+        assert!(slot() != 0x1234_5678);
+        // (two runs whose timing begins at another frame)
+        let run = |from: u32| {
+            frame(from);
+            same_tick(true, false);
+            (0..40).map(|n| { frame(from + n); (ask(), ask()) }).collect::<Vec<_>>()
+        };
+        let (one, other) = (run(6400), run(128));
+        assert_eq!(one, other);
+        assert!(one.iter().all(|&(a, b)| a != b && (0..=0x7FFF).contains(&a) && (0..=0x7FFF).contains(&b)));
+        assert!(one.windows(2).all(|w| w[0] != w[1]), "each frame has its own grain");
+        assert_eq!((unsafe { ltl_noise(0) }, slot()), (1, 0x1234_5678));
+        assert_eq!(unsafe { ltl_noise(0) }, 1);
+        unsafe { ltl_same(0, 0) };
+    }
+
+    /// The two known calls that pick somebody's pose, and what they call.
+    const PICKS: [usize; 2] = [0x1682, 0x16C0];
+    /// One more call of it, with nothing around it that is known.
+    const PICKS_TOO: usize = 0x16E6;
+    /// Where it asks who is close by, and what it asks then.
+    const PICKS_NEAR: usize = 0x1710;
+    const NEAR: usize = 0x1740;
+    /// Its draw of chance, and the function that draws (this one says 7).
+    const PICKS_DRAW: usize = 0x1760;
+    const DRAW: usize = 0x1780;
+    const PICKER: usize = 0x1700;
+
+    /// The same made-up program: a person's pose is drawn from their own number, wherever the game's generator is.
+    #[cfg(target_os = "linux")]
+    fn poses_go_by_the_person_and_the_time(base: usize, data: usize) {
+        unsafe extern "C" {
+            fn mprotect(at: *mut u8, size: usize, how: i32) -> i32;
+            fn ltl_poses(on: i32) -> i32;
+        }
+        assert_eq!(unsafe { mprotect(base as *mut u8, 0x2000, 7) }, 0);
+        let calls = [PICKS[0] + 14, PICKS[1] + 10, PICKS_TOO, PICKS_NEAR + 22, PICKS_DRAW + 9].map(|at| base + at);
+        let leads = || calls.map(|call| (call as i64 + 5 + i64::from(unsafe { ((call + 1) as *const i32).read_unaligned() })) as usize);
+        let draw = |v: u64| unsafe { ((base + data + 8) as *mut u64).write_volatile(v) };
+        let clock = |ms: u32| unsafe { ((base + data + 88) as *mut u32).write_volatile(ms) };
+        let (names, was) = ([0xAB_CDEFu32; 2], [base + PICKER, base + PICKER, base + PICKER, base + NEAR, base + DRAW]);
+        let list = [names.as_ptr() as u64];
+        let poses = [0u64, list.as_ptr() as u64, 1];
+        chance(5);
+        leave("poses");
+        assert_eq!((unsafe { ltl_poses(1) }, leads()), (1, was), "left to the game");
+        leave("");
+        assert_eq!(unsafe { ltl_poses(1) }, 1);
+        let ours = leads();
+        assert!(ours[0] == ours[1] && ours[1] == ours[2] && ours[3] != was[3]);
+        let close_by = |at: usize| unsafe { std::mem::transmute::<usize, extern "win64" fn() -> i32>(at)() };
+        assert_eq!((close_by(was[3]), close_by(ours[3])), (4, 0), "nobody's own pose is left out");
+        let drawn = |to: f32| unsafe { std::mem::transmute::<usize, extern "win64" fn(f32, f32) -> f32>(ours[4])(0.0, to) };
+        let pick = |own: u16| {
+            let mut person = [0u8; 0x100];
+            person[0x30] = 3;
+            person[0xF8..0xFA].copy_from_slice(&own.to_le_bytes());
+            let about = [0, 0, 0, 0, person.as_ptr() as u64];
+            draw(0x77);
+            unsafe { std::mem::transmute::<usize, extern "win64" fn(*const u64, *const u64) -> u64>(ours[0])(about.as_ptr(), poses.as_ptr()) }
+        };
+        clock(1000);
+        same_tick(true, false);
+        let waits = pick(20);
+        assert!(waits != 0x77 && waits == pick(20) && waits != pick(21));
+        let own = |n: u16| { pick(n); draw(0x1234_5678); drawn(4.0) };
+        assert!((0.0..4.0).contains(&own(20)) && own(20) == own(20) && own(20) != own(21), "whatever else draws in between");
+        assert_eq!(drawn(4.0), 7.0, "each number is for one pick");
+        assert_eq!(pick(0x8000), 0x77, "one whose number is not known is left to the game");
+        assert_eq!(drawn(4.0), 7.0);
+        // (two runs that begin at another time)
+        let run = |from: u32| {
+            clock(from);
+            same_tick(false, false);
+            let all = [0, 9_000, 10_000, 25_000].map(|ms| { clock(from + ms); pick(20) });
+            same_tick(true, false);
+            all
+        };
+        let one = run(40_000);
+        assert_eq!(one, run(123_456));
+        assert!(one[0] == one[1] && one[1] != one[2] && one[2] != one[3], "another pose now and then");
+        assert_eq!((unsafe { ltl_poses(0) }, leads()), (1, was));
+        assert_eq!(unsafe { ltl_poses(0) }, 1);
+        unsafe { ltl_same(0, 0) };
+    }
+
+    /// Where a script's place is made, what makes it, and the lock.
+    const PLACE_MADE: usize = 0x14D0;
+    const MAKER: usize = 0x1570;
+    const LOCK: usize = 0x2D0;
+
+    /// The same made-up program: a script's place is made while the lock is held, and only then.
+    #[cfg(target_os = "linux")]
+    fn a_place_is_made_under_the_lock(base: usize, data: usize) {
+        let call = base + PLACE_MADE + 10;
+        let make = || {
+            let to = (call as i64 + 5 + i64::from(unsafe { ((call + 1) as *const i32).read_unaligned() })) as usize;
+            unsafe { std::mem::transmute::<usize, extern "win64" fn(u64, u64) -> u64>(to)(0x100, 0x20) }
+        };
+        let held = || unsafe { ((base + data + LOCK) as *const u32).read_volatile() };
+        assert_eq!(make(), 0x120, "the game's own way has no lock");
+        assert_eq!((unsafe { ltl_places_guarded(1) }, make(), held()), (1, 0x121, 0));
+        assert_eq!((unsafe { ltl_places_guarded(1) }, make(), held()), (1, 0x121, 0));
+        assert_eq!((unsafe { ltl_places_guarded(0) }, make()), (1, 0x120));
+    }
+
+    #[test]
+    fn who_walks_beside_somebody_goes_through_them() {
+        let at = |x: f32| [x, 0.0, 0.0];
+        let people = [(at(0.0), true), (at(1.0), true), (at(1.9), false), (at(2.2), false), (at(9.0), true)];
+        assert_eq!(close(&people), [(0, 1), (1, 2), (1, 3)]);
+        assert_eq!(close(&[(at(0.0), false), (at(0.5), true)]), [(1, 0)]);
+        assert!(close(&[]).is_empty());
+    }
+
     fn program() -> (&'static mut [u8], usize) {
         const CODE: usize = 0x200;
         const DATA: usize = 0x800;
@@ -3624,14 +4002,29 @@ pub(crate) mod tests {
         word(b, 0x3C, 0x40);
         // (three parts, whose headers follow the 24 bytes at once: code, data, more code)
         b[0x46] = 3;
-        for (i, (size, at, what)) in [(0x600, CODE, 0x2000_0000), (0x300, DATA, 0xC000_0000), (0x800, 0x1000, 0x2000_0000)].into_iter().enumerate() {
+        for (i, (size, at, what)) in [(0x600, CODE, 0x2000_0000), (0x380, DATA, 0xC000_0000), (0x800, 0x1000, 0x2000_0000)].into_iter().enumerate() {
             word(b, 0x58 + i * 40 + 8, size);
             word(b, 0x58 + i * 40 + 12, at as u32);
             word(b, 0x58 + i * 40 + 36, what);
         }
+        // The functions it borrows: two lists of them, and the second one's second is rand.
+        for (at, v) in [(0, 0x5A4D), (0x40, 0x4550), (0x58, 0x20B), (0x90, 0x2000), (0xD0, BORROWS as u32)] {
+            word(b, at, v);
+        }
+        for (i, (names, slots)) in [(0x40, 0x60), (0x80, 0xA0)].into_iter().enumerate() {
+            word(b, BORROWS + i * 20, (BORROWS + names) as u32);
+            word(b, BORROWS + i * 20 + 16, (BORROWS + slots) as u32);
+        }
+        word(b, BORROWS + 0x40, (BORROWS + 0xC0) as u32);
+        word(b, BORROWS + 0x80, 7);
+        word(b, BORROWS + 0x84, 0x8000_0000);
+        word(b, BORROWS + 0x88, (BORROWS + 0xD0) as u32);
+        b[BORROWS + 0xC2..][..6].copy_from_slice(b"srand\0");
+        b[BORROWS + 0xD2..][..5].copy_from_slice(b"rand\0");
+        b[RAND..RAND + 8].copy_from_slice(&0x1234_5678u64.to_le_bytes());
         // Each place: where, its bytes, and what each number in them leads to: (at, the end it counts from, target).
         let seed = 0x700;
-        let places: [(usize, &str, &[(usize, usize, usize)]); 22] = [
+        let places: [(usize, &str, &[(usize, usize, usize)]); 37] = [
             (0x200, "80 3D 0 0 0 0 01 0F 85 98 00 00 00 8B 05 0 0 0 0 3B 05 0 0 0 0 0F 8D 86 00 00 00", &[(2, 7, DATA)]),
             (0x280, "80 3D 0 0 0 0 01 75 DA B9 14 00 00 00 31 D2 41 B0 01 41 B1 01 E8 0 0 0 0", &[(2, 7, DATA + 1)]),
             (0x300, "C5 FA 10 05 0 0 0 0 C5 F8 2E 05 0 0 0 0 76 CB 48 8B 0D 0 0 0 0 C5 FA 10 15", &[(12, 16, DATA + 4)]),
@@ -3657,6 +4050,23 @@ pub(crate) mod tests {
             (0x1098, "48 8D 0D 0 0 0 0 48 8D 0D 0 0 0 0 48 8D 0D 0 0 0 0 48 8D 0D 0 0 0 0 8B 05 0 0 0 0", &[(3, 7, DATA + 88), (10, 14, DATA + 0x280), (17, 21, DATA + 0x2A0), (24, 28, DATA + 0x280), (30, 34, DATA + 0x2A4)]),
             // (the wind's is set through a function that only calls it, as in the game)
             (0x740, "56 48 83 EC 20 48 89 CE E8 0 0 0 0 48 89 F0 48 83 C4 20 5E C3", &[(9, 13, seed)]),
+            (0x760, "84 C0 74 0F 48 8B 05 0 0 0 0 8A 80 50 01 00 00 EB 02 31 C0 48 83 C4 28 C3", &[(7, 11, DATA + SCENES)]),
+            (0x780, "74 31 C4 E2 79 18 05 0 0 0 0 C5 F8 11 05 0 0 0 0 E8 0 0 0 0 48 8D 15 0 0 0 0 B9 FD 01 00 00", &[(7, 11, DATA + WAVES + 16), (15, 19, DATA + WAVES)]),
+            // (somebody's pose is picked: is it still right, and as they begin; the picker here gives back the main generator)
+            (PICKS[0], "45 31 C9 4D 89 E0 41 C7 04 24 FF FF FF FF E8 0 0 0 0 41 8B 2C 24 41 BF FF FF FF FF", &[(15, 19, PICKER)]),
+            (PICKS[1], "45 31 C9 41 C7 00 FF FF FF FF E8 0 0 0 0 84 C0 74 3F 48 89 3E 48 8D 0D 0 0 0 0", &[(11, 15, PICKER)]),
+            (PICKS_TOO, "E8 0 0 0 0", &[(1, 5, PICKER)]),
+            (PICKS_NEAR, "48 89 44 24 28 C6 44 24 38 01 C7 44 24 20 04 00 00 00 C5 F8 29 02 E8 0 0 0 0 85 C0 0F 8F", &[(23, 27, NEAR)]),
+            (NEAR, "B8 04 00 00 00 C3", &[]),
+            (PICKS_DRAW, "C4 C1 7A 10 8F 04 04 00 00 E8 0 0 0 0 48 8B 44 24 70", &[(10, 14, DRAW)]),
+            (DRAW, "B8 00 00 E0 40 C5 F9 6E C0 C3", &[]),
+            (PICKER, "48 8B 05 0 0 0 0 C3", &[(3, 7, DATA + 8)]),
+            // (a place that a script makes, one that the game adds, and what they call; the lock is 1 while somebody has it, and a place made is what it is then)
+            (PLACE_MADE, "44 89 C5 49 89 CE C5 F8 29 02 E8 0 0 0 0 48 85 C0 0F 84", &[(11, 15, MAKER)]),
+            (0x1480, "4C 8D 3D 0 0 0 0 4C 8D 74 24 40 4C 89 F9 C4 C1 78 29 0E C4 C1 78 29 46 10 E8 0 0 0 0 48 8B 4B 38 4C 89 F2 49 89 F8 E8 0 0 0 0 4C 89 F9 48 89 C7 E8 0 0 0 0", &[(3, 7, DATA + LOCK), (27, 31, 0x1580), (53, 57, 0x1590)]),
+            (MAKER, "48 8B 05 0 0 0 0 48 01 C8 48 01 D0 C3", &[(3, 7, DATA + LOCK)]),
+            (0x1580, "C7 01 01 00 00 00 C3", &[]),
+            (0x1590, "C7 01 00 00 00 00 C3", &[]),
         ];
         for (at, bytes, numbers) in places {
             for (i, x) in bytes.split(' ').enumerate() {
@@ -3693,6 +4103,7 @@ pub(crate) mod tests {
             &[(3, DATA + POINTERS[1]), (55, DATA + POINTERS[1]), (62, main)]);
         put(0x1600, "48 8B 0D 0 0 0 0 48 39 C8 0F 94 C0 48 85 C9 0F 95 C1 84 C8 75 43 48 8B 05 0 0 0 0 89 C1 48 C1 E8 20 48 69 C9 A7 FA DC 5C 48 01 C1 48 89 0D 0 0 0 0 81 E1 FF 7F 00 00 E8 35 00 00 00 66 B9 01 00 E8 EC 4A 2E FC 48 83 3D 54 CE E7 01 00 75 07 48 83 C4 28 5F 5E C3 31 C0 48 89 05 0 0 0 0",
             &[(3, DATA + POINTERS[2]), (26, main), (49, main), (95, DATA + POINTERS[2])]);
+        b[DATA + WAVES + 16..][..4].copy_from_slice(&2048.0f32.to_le_bytes());
         b[DATA] = 1;
         b[DATA + 1] = 1;
         b[DATA + 4..DATA + 8].copy_from_slice(&77.0f32.to_le_bytes());
@@ -3881,12 +4292,26 @@ pub(crate) mod tests {
     fn what_the_game_does_by_chance_is_held_and_let_go() {
         let _turn = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
         let (b, data) = program();
+        // (the times the game keeps of its update and its wait for the drawing, and the code that writes and reads them, where nothing else is)
+        let free = |b: &[u8], from: usize, to: usize, n: usize| (from..to - n).rev().find(|&at| at % 16 == 0 && b[at - 16..at + n].iter().all(|&x| x == 0)).expect("no room left");
+        let (at, kept) = (free(b, 0x1010, 0x1800, 80), free(b, data + 0x310, data + 0x380, 64));
+        for (i, x) in "48 8D 05 0 0 0 0 8B 00 B9 CD CC CC CC 4C 8B 05 0 0 0 0 4C 2B 05 0 0 0 0 48 8D 15 0 0 0 0 48 0F AF C8 48 C1 E9 22 0 0 0 0 48 8B 06 48 8D 0D 0 0 0 0 48 89 04 F9 48 83 C4 28 5F 5E C3".split(' ').enumerate() {
+            b[at + i] = u8::from_str_radix(x, 16).unwrap();
+        }
+        for (from, to) in [(3, 16), (17, 8), (24, 0), (53, 24)] {
+            b[at + from..][..4].copy_from_slice(&((kept + to) as i32 - (at + from + 4) as i32).to_le_bytes());
+        }
+        for (i, x) in [(0, 70), (8, 90), (16, 7), (24, 60), (32, 61), (40, 95), (48, 63), (56, 64)] {
+            b[kept + i] = x;
+        }
         let base = b.as_ptr() as u64;
         let read = |n: usize| unsafe { ((base as usize + data + n) as *const u64).read_volatile() };
         unsafe { ltl_game_at(base) };
         // (known from the first question on: the wait is made shorter before anything is held)
         assert_eq!(unsafe { ltl_clocks_on(0) }, 0);
         assert_eq!(unknown(chance(5)), Vec::<&str>::new());
+        let times = super::super::chain::Times { waited: [70, 90], which: 2, updates: [60, 61, 95, 63, 64] };
+        assert_eq!(super::super::chain::times(), Some(times), "the game's own times of its update");
         assert_eq!(read(0) as u16, 0, "the makers of people go on");
         assert_eq!(f32::from_bits((read(0) >> 32) as u32), 1e9);
         // (what the game's own function makes of 5)
@@ -3992,13 +4417,64 @@ pub(crate) mod tests {
         assert!(frame_length(Some(0.0125)));
         let now = read(0x1085 + 11 - 0x800).to_le_bytes();
         assert_eq!(now[..4], [0xC5, 0xFA, 0x10, 0x3D]);
-        assert_eq!(0x1085 + 19 + i32::from_le_bytes(now[4..].try_into().unwrap()), 0xB00);
-        assert_eq!(f32::from_bits(read(0x300) as u32), 0.0125);
-        assert!(frame_length(Some(0.02)) && f32::from_bits(read(0x300) as u32) == 0.02);
+        assert_eq!(0x1085 + 19 + i32::from_le_bytes(now[4..].try_into().unwrap()), 0xB80);
+        assert_eq!(f32::from_bits(read(0x380) as u32), 0.0125);
+        assert!(frame_length(Some(0.02)) && f32::from_bits(read(0x380) as u32) == 0.02);
         assert!(frame_length(None) && read(0x1085 + 11 - 0x800) == was);
         assert!(frame_length(Some(0.02)));
         unsafe { ltl_same(0, 0) };
         assert_eq!(read(0x1085 + 11 - 0x800), was, "every frame stays of one length after it was let go");
+        the_ready_made_scenes_stay_out_and_the_shore_waves_begin_at_one_place(base as usize, data);
+        the_noise_of_a_picture_is_the_same_in_the_same_frame(base as usize, data);
+        #[cfg(target_os = "linux")]
+        poses_go_by_the_person_and_the_time(base as usize, data);
+        #[cfg(target_os = "linux")]
+        a_place_is_made_under_the_lock(base as usize, data);
+    }
+
+    /// (part of the test before it: where all of this stands is looked for once, in the first game)
+    fn the_ready_made_scenes_stay_out_and_the_shore_waves_begin_at_one_place(base: usize, data: usize) {
+        let put = |at: usize, v: u64| unsafe { ((base + data + at) as *mut u64).write_volatile(v) };
+        let waves = || [0, 4, 8, 12].map(|i| unsafe { ((base + data + WAVES + i) as *const f32).read_volatile() });
+        let on = |makers: &[u8]| makers[0x150];
+        let new = || { let mut it = vec![0u8; 0x178]; it[0x150] = 1; it[0x14F] = 7; it[0x151] = 7; it };
+        let (mut first, mut second) = (new(), new());
+        const BEGIN: [f32; 4] = [2048.0; 4];
+
+        // (the game may have none yet as the flight begins)
+        assert_eq!(unknown(chance(5)), Vec::<&str>::new());
+        assert_eq!(waves(), BEGIN);
+        put(SCENES, first.as_mut_ptr() as u64);
+        put(WAVES, 0x4500_1000_4500_2000);
+        same_tick(true, false);
+        assert_eq!((on(&first), waves()), (0, BEGIN));
+        assert_eq!([first[0x14F], first[0x151]], [7, 7], "what stands beside it is touched");
+        // (the timed part: no scenes, and the waves run)
+        first[0x150] = 1;
+        put(WAVES, 0x4500_1000_4500_2000);
+        same_tick(false, false);
+        assert_eq!(on(&first), 0);
+        assert!(waves() != BEGIN, "the shore waves stand still in the timed part");
+        // (the game made them anew: those have scenes again after the flight, as it had them)
+        put(SCENES, second.as_mut_ptr() as u64);
+        same_tick(false, false);
+        assert_eq!(on(&second), 0);
+        unsafe { ltl_same(0, 0) };
+        assert_eq!(on(&second), 1, "the game has no scenes after the flight");
+
+        // Each left to the game on its own.
+        for (left, want) in [("scenes", (1, true)), ("waves", (0, false)), ("scenes, waves", (1, false)), ("walkers,birds", (0, true)), ("", (0, true))] {
+            leave(left);
+            assert_eq!([holds(WALKERS), holds(TOGETHER), holds(APART)], [!left.contains("walkers"), !left.contains("birds"), true]);
+            put(WAVES, 0x4500_1000_4500_2000);
+            assert_eq!(unknown(chance(5)), Vec::<&str>::new(), "{left}: what is left on purpose is not unknown");
+            same_tick(true, false);
+            assert_eq!((on(&second), waves() == BEGIN), want, "{left}");
+            unsafe { ltl_same(0, 0) };
+            assert_eq!(on(&second), 1, "{left}");
+        }
+        // (they go now, and what comes after this writes where the game says they are)
+        put(SCENES, 0);
     }
 
     #[test]
@@ -4046,6 +4522,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_loose_things_near_a_place_are_found() {
+        unsafe extern "C" {
+            fn ltl_things_in(pool: *const u64, handle: *const (), near: *const f32, radius: f32, out: *mut Thing, most: i32) -> i32;
+        }
+        const SIZE: usize = 0x100;
+        let mut all = vec![0u8; 3 * SIZE];
+        // The second is far away, the third still being made.
+        for (i, (x, made)) in [(10.0f32, 1u8), (900.0, 1), (11.0, 0)].into_iter().enumerate() {
+            let v = &mut all[i * SIZE..][..SIZE];
+            v[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+            v[0x20] = made;
+            v[0x70..0x74].copy_from_slice(&x.to_le_bytes());
+            v[0x7C..0x7E].copy_from_slice(&(-1i16).to_le_bytes());
+            v[0xB4] = 0x45;
+        }
+        let flags = [0x1_FFFFu32; 3];
+        let pool = [all.as_ptr() as u64, SIZE as u64 | 3 << 32, 3, 0, 0, flags.as_ptr() as u64, 0x1_FFFF];
+        let mut out = [Thing::default(); 3];
+        let n = unsafe { ltl_things_in(pool.as_ptr(), its_number as *const (), [0.0f32; 3].as_ptr(), 50.0, out.as_mut_ptr(), 3) };
+        assert_eq!((n, out[0]), (1, Thing { id: [1, 0], origin: 2, at: [-22.0, 0.0, 0.0] }));
+    }
+
+    #[test]
     fn the_line_of_a_second_is_as_the_lab_reads_it() {
         let sky = Sky { hour: 10, minute: 0, from: 7, to: 7, rain: 0.0, puddles: 0.0, wind: 0.9 };
         assert_eq!(second_line(3, 3.0084, Some(153011), [1.0, -2.5, 7.6, 0.0, 170.0], [160, 100], [0, 2], Some(&sky)),
@@ -4060,8 +4559,8 @@ pub(crate) mod tests {
 
     #[test]
     fn what_this_game_has_not_got_is_named() {
-        assert_eq!(unknown(0xF_FFFF - 4), ["the gusts"]);
-        assert_eq!(unknown(0).len(), 20);
+        assert_eq!(unknown(0x3F_FFFF - 4), ["the gusts"]);
+        assert_eq!(unknown(0).len(), 22);
     }
 
     #[test]

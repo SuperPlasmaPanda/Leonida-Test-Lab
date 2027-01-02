@@ -162,7 +162,7 @@ namespace Ltl
             {
                 if (newer == null) { Box($"This is the newest version ({Updates.Mine}).", "Updates", owner: owner); return; }
                 if (!Box($"Version {newer} is out (this is {Updates.Mine}).\n\nUpdate now downloads it, checks it and restarts the Test Lab. Your builds, results and settings stay.", "Updates", "Update now", owner: owner)) return;
-                if (owner != null && owner != win) owner.Close(); win.Dispatcher.BeginInvoke(new Action(UpdateLab));   // (its steps show in a window of their own)
+                if (owner != null && owner != win) owner.Close(); win.Dispatcher.BeginInvoke(new Action(() => UpdateLab()));   // (its steps show in a window of their own)
             }
             else
             {
@@ -276,6 +276,7 @@ namespace Ltl
             foreach (var box in overlayParts.Children.OfType<CheckBox>()) box.Click += (s, e) => countParts(); countParts();
             partsBtn.Click += (s, e) => { bool open = overlayParts.Visibility != Visibility.Visible; overlayParts.Visibility = open ? Visibility.Visible : Visibility.Collapsed; partsBtn.Content = open ? "Close" : "Choose…"; };
             var compBox = (CheckBox)d.FindName("Comp"); compBox.IsChecked = Lab.Get("Compile", "0") == "1";
+            var rules = (CheckBox)d.FindName("Rules"); rules.IsChecked = BuildRules.On; rules.Click += (s, e) => BuildRules.Turn(rules.IsChecked == true);
             var keepDl = (CheckBox)d.FindName("KeepDl"); keepDl.IsChecked = KeptDownloads.On; keepDl.Click += (s, e) => Lab.Set("KeepDownloads", keepDl.IsChecked == true ? "1" : "0");
             ((TextBlock)d.FindName("KeptState")).Text = KeptDownloads.Status();
             ((Button)d.FindName("KeptOpen")).Click += (s, e) => { Directory.CreateDirectory(KeptDownloads.Folder); Os.Desktop.OpenFolder(KeptDownloads.Folder); };

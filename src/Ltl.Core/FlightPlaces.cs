@@ -52,6 +52,24 @@ namespace Ltl
             stats["average_of_places"] = places.Count; return stats;
         }
 
+        // How long the game's own update of a frame took, without its wait for the drawing (update_ms): a part's average, and over several
+        // parts their average. The flight add-on reads the times the game itself writes down (tools/ltl-route-bench/src/chain.rs) and logs them
+        // at each part's end. Nothing rather than a wrong number where a build changed the game's frame loop: every part must have its line, and
+        // the updates in it must be as many, and with the wait and the time between two updates as long, as the frames the frame timer saw.
+        static readonly Regex update = new Regex(@"bench route: zone (\d+) .+: update ([\d.]+) ms average, .+; waits ([\d.]+) ms average, .+; ([\d.]+) ms average between two updates; (\d+) frames, ");
+        internal static void UpdateTime(Dictionary<string, object> stats, List<object> places, IEnumerable<string> routeLog)
+        {
+            if (stats == null) return;
+            var parts = places ?? new List<object> { stats };
+            var told = routeLog.Select(l => update.Match(l)).Where(m => m.Success).GroupBy(m => int.Parse(m.Groups[1].Value)).ToDictionary(g => g.Key, g => g.Last().Groups.Cast<Group>().Skip(2).Select(v => U.D(v.Value)).ToArray());
+            bool same(double a, double b) => Math.Abs(a - b) <= 0.05 * b;
+            bool fits(double[] t, object part) => Json.N(part, "frames") is double n && n > 0 && Json.N(part, "seconds") is double s && t[0] > 0 && same(t[3], n) && same(t[0] + t[1] + t[2], 1000 * s / n);
+            if (told.Count != parts.Count || !parts.Select((p, i) => told.TryGetValue(i + 1, out var t) && fits(t, p)).All(ok => ok)) return;
+            for (int i = 0; i < parts.Count; i++) ((Dictionary<string, object>)parts[i])["update_ms"] = Math.Round(told[i + 1][0], 1);
+            stats["update_ms"] = Math.Round(told.Values.Average(t => t[0]), 1);
+        }
+        public const string UpdateSays = "How long the game's own update of a frame takes (people, cars, physics, scripts), without its wait for the drawing.\nClose to the whole frame time: the update holds the fps back, and a faster graphics card won't help. Lower is better.\nA wait for the graphics card inside a build's own code counts as update. Compare it only between tests on the same PC.";
+
         // The part of a benchmark that has no numbers of its own, or null.
         internal static string Missing(IDictionary<string, object> stats) => stats != null && stats.ContainsKey("average_of_places") && !stats.ContainsKey("fps_median") ? "a part of the benchmark has almost no frames" : null;
 

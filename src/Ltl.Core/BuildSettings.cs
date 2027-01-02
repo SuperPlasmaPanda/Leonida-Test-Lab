@@ -46,8 +46,8 @@ namespace Ltl
     public static class FrameGenOff
     {
         // A setting that turns frame generation on: FRAME_GENERATION, FRAME_GEN, DLSS_FG, XESS_FG... under any prefix.
-        // (not one about something else while frames are generated: THANOS_ANTILAG2_FG is Anti-Lag's)
-        public static bool Key(string key) => Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*?_(FRAME_?GEN(ERATION)?|(DLSS|FSR|XESS|MOTION|MV)_?FG|FG)$") && !Regex.IsMatch(key, "ANTI_?LAG|REFLEX|LATENCY");
+        // (not one about something else while frames are generated: THANOS_ANTILAG2_FG is Anti-Lag's; nor one that turns it off: CNF_NO_FRAME_GENERATION)
+        public static bool Key(string key) => Regex.IsMatch(key ?? "", @"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*?_(FRAME_?GEN(ERATION)?|(DLSS|FSR|XESS|MOTION|MV)_?FG|FG)$") && !Regex.IsMatch(key, "ANTI_?LAG|REFLEX|LATENCY|_NO_");
         public static bool Off(string value) => Regex.IsMatch((value ?? "").Trim(), "^(0|off|false|no|none)?$", RegexOptions.IgnoreCase);
 
         // Whether a line of a test asks for generated frames itself: by the setting, in the build's settings file (INI=) or as an argument.

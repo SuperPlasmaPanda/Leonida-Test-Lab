@@ -170,6 +170,7 @@ namespace Ltl
             if (frames?.HasTimes == true) { var n = PerSecond.Count(frames.Times()); for (int s = 0; s < n.Length - 1; s++) Put(r, Fps, s, n[s]); }   // (the last second is not a whole one)
             foreach (var kv in Setups.SettingsOf(new Setup { Labels = label })) r.Setup["setting " + kv.Key] = kv.Value;
             foreach (var (name, value) in Setups.LabSide(label)) r.Setup[name] = value;
+            if (RulesHere.PrintOf(report) is { Length: > 0 } rules) r.Setup["the Lab's rules for this build"] = rules;
             foreach (var (name, value) in new[] { ("build", Json.S(report, "benchmark_build")), ("game file", Json.S(report, "game_file")), ("Test Lab version", Json.S(report, "test_lab_version")), ("capture tools", RunTools.Shown(RunTools.Of(label))), ("save", Json.S(report, "save_fingerprint")),
                 ("route file", Json.S(Json.At(report, "measurement"), "route_sha256")), ("add-on", Json.S(Json.At(report, "trial"), "addon_sha256")), ("seconds timed", Json.S(Json.At(report, "measurement"), "requested_seconds")) })
                 if (!string.IsNullOrEmpty(value)) r.Setup[name] = value;

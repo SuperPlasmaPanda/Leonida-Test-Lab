@@ -1,5 +1,74 @@
 # Changes
 
+## 4.1.0
+
+- The Lab backs up your save by itself, before a game starts and after it closes. "Saves" on the Play page lists the last versions and goes back to one of them. The save you have then is copied first, so you can always return. Benchmarks never use or change these saves
+- The Lab checks itself. After a game closes, it compares what was asked for with what really happened: fps stuck at a limit nobody chose, a setting the build ignored, shaders made again although the finished ones were there. It tells you only when it's sure and it matters to you. Everything it noticed is in the session's log and in a bug report you send
+- If a build closes at its start because it doesn't know an option or setting from the Lab, the Lab leaves that one out and starts it again, once. It remembers this for that version of the build. A benchmark doesn't count if the setting matters for it, and says why. The folder with your saves is never left out
+- The record of a played session goes on when a build starts itself anew, as Suspect does after its start screens. Before, it ended there, half a minute into the game. On Windows the fps of the new start are not in it
+- When a build closed right after you pressed Play, the Lab could miss it: no message, and its Play log didn't say how it ended
+- Picture quality (More menu): the game goes to fixed spots in one start and takes a 4K picture of each, with the same cars, people, hour and weather in every build. Two builds are laid over each other with a line to drag and zoom, and "Show changes" colours only what differs. Nothing is timed and there is no score. "Show changes" is in Compare's pictures too
+- "Film one more run" in the Benchmark window: after the counted runs the game is started once more and filmed, only its window and without sound. The video plays on the build's page and in Compare, and lies in Data\Videos. That run never counts, because filming costs some fps. Windows only so far, and tried on NVIDIA cards only
+- Each build has a page of its own: click "Open page" on the leaderboard, or "Open its page" in the build's menu. It shows the newest film, the fps of every version you tested with the same settings, and the fps through the benchmark with a picture of each part. Click a stutter on that graph and the film plays from a second before it. A build without a film has the same page without one
+- "Make a video" in Compare: one finished video of two filmed builds side by side at the same second of the test, with the fps and a graph on each side. A short one stays under 25 MB for a chat, the other shows the whole test. The fps are from counted runs where both builds have them. Windows only so far
+- Click a stutter in a graph and the film of that build opens one second before it. Under every film there is now a graph of its own frame times, with its stutters to click
+- Cars and people are the same in every run in every build the Lab supports, also in Linux builds other than nativ64 and PengVIn. Before, the Lab only did this in builds on a list. Now each run shows by its own log that all of them were there. A run that can't isn't counted and says why
+- If the Lab's part never gets a build into the world, twice in a row, the Lab stops trying and says so until that build is updated
+- Sabre on Linux: tests start from the benchmark save, motion blur is off, and the game fills the screen you test on
+- Four places can be picked in every build on Linux
+- A run's settings page says what the build left out of the picture, such as heat haze, depth of field, light in water, or shaders switched off by their number, and whether it only did so because of the card's driver. It reads this from the settings and the build's own log. A build that doesn't say it can't be seen through, so "Nothing found" is no promise that everything was drawn
+- The same page shows how many draws a frame the build counted while timed, and how many were missing because their shaders were still being made
+- New number: "CPU total". It is the CPU work for one frame, added up over all threads of the game, and lower means the build needs less CPU. A run's page, Compare, the analysis and results.csv show it, also for tests you already made. The Detailed overlay shows it live. Compare it only between tests on the same PC
+- New number: "Game update". It is how long the game's own update of a frame takes (people, cars, physics, scripts). When it is nearly as long as the whole frame, it holds the fps back, and a faster graphics card won't help. New benchmarks show it on a run's page, in Compare, the analysis and results.csv. It stays away where a build changed the game so much that the number could be wrong
+- While nothing is running, the Lab needs less of the processor to look for an open game: it reads the list of running programs once, not once for every game program it knows
+- What holds the fps back is worked out the same way on every page of the Lab, in the overlay and on the website: by how much of each frame the graphics card is busy. Before, the leaderboard could say "GPU" and the website "Both" for the same runs
+- The overlay no longer moves up and down while you play. The line under its graph that names what caused a stutter has a fixed room now
+- The leaderboard in the Lab ranks a build only against builds with the same resolution, upscaler mode and Ray Reconstruction setting. If yours differ, each setting has its own heading and its own places. The shared picture shows them the same way
+- Website: the leaderboard only ranks results with the same resolution, upscaler mode and Ray Reconstruction setting. "Picture settings" above it picks which, or shows a table for each. Before, a 1440p result could stand above a 4K one. The pages of a graphics card and a processor have a table for each setting too
+- Holding Esc for 2 seconds now stops a test from inside the game. On Linux it works in games that draw with X11 only; for the others there is "Stop" in the Lab
+- Picture shape in Play offers 4:3 and wider in more builds. The Lab reads from the build's own program which sizes the game really draws in that shape, and shows only those. Before, only builds with the ultrawide add-on had the choice, and builds that draw such sizes themselves said "16:9 only". Builds that can't still say so. Benchmarks stay at 16:9
+- On a 4:3 screen, Resolution in Play lists the game's 16:9 sizes. Before, it listed 4:3 sizes there for every build, also where the picture was then stretched or got black bars
+- A build that comes without NVIDIA's DLSS file, like Suspect Native, now uses the one from another build in the Lab. The file is only used if NVIDIA signed it, and nothing is copied or downloaded. If no build has one, the Lab says so before you play or test. A build that keeps the file in another folder than its program, like VOID, is told where it is
+- Engine Hook Enhanced no longer stays on its account page in a test while you use another window. It takes keys only while its own window is in front, so the Lab now hands it the key presses in a file it reads
+- When a build can't prepare its shaders before a test because its DirectX file is missing or of the wrong version, the test now says so and what to do. Before, it only gave a code
+- Motion blur off, and other options for the game's settings file, now reach VOID's Native engine too. It reads another file than other builds (settings-native.ini), so blur stayed on in it in Play and in tests
+- A test that asked for DLSS and ran without it now shows the build's own reason, also for builds that say it as "not to be had"
+- EngineHook Revamped with DLSS is shown as DLSS in results. Before, the Lab took it for FSR, because the build's own log calls that part "fsr4"
+- A flight whose frame timer lost more than 1% of the frames doesn't count any more when it happens in its second run too. It was kept with a 1% low that was far too low. The Lab now says so, and that other open programs may be the reason
+- Xiaohu Native 4.3.0 starts in tests and Play. It wants its saves apart from those of its older engine, and the Lab gave both the same folder. The camera flight also gets in, its file was left out as a mod tool
+- Engine Hook Enhanced gets its settings from the Lab. The Lab took the mod loader inside it for the game itself, so its tests ran with the 60 fps cap and without DLSS
+- A test no longer closes a build after 5 minutes while a second program of that build is still preparing its shaders
+- An AI agent can give a benchmark any setting of a build's own, also one whose name the Lab doesn't know, such as SHADDER_NATIVE_ONLY
+- Suspect 3.3.0's tests no longer stop because a third of the cars has no room. In some starts the Lab was a moment too late to make the game's own lists longer, now it does that first
+- With the mouse resting on the lower edge of a build's card, the card jumped up and down without an end. That kept two processor cores busy, and the Lab stopped updating its window. Fixed
+- With Windows set to 125% or 175% size, the Lab's window could keep redrawing its title bar without an end. It looked normal but kept two processor cores busy, and tests could fail to start. Fixed
+- An update can be taken back. The Lab keeps the version before it in its own folder. If the new one doesn't open, the Lab asks whether to go back, even when the new program can't start at all. "Go back to ..." in the "..." menu does it any other time. Builds, settings and results stay. After an update from 4.0.2 or older that version is downloaded again instead, because those kept nothing
+- When you add another version of a build you already have, newer or older, the Lab offers to copy the shaders from the one you have, so only the missing ones have to be made. How many can be used again depends on the build. Your common Play settings and your note come along if the new one has none. The other version keeps all of its own, and shaders are still only made when you press Warm up, play or test. Once the new version has worked, the Lab asks whether the other one can go
+- Shaders a build already has in another part of its own folder in the Lab's cache are used too. Before, Tequila could make all of them again although a full set was there
+- If the Lab finds no shaders for a build when you press Play, Warm up or start a test, it asks: select the folder they are in, such as another copy of the build, or start from scratch. "Use shaders from another folder…" in the Shaders menu does the same later. The Lab also finds the shader folder you picked in Darner's own menu
+- "Clean up space" (before: "Free up space") lists each build with what its folder, shaders, videos and kept download take, also shaders of builds that are no longer in the Lab. You pick what goes. Results and saves always stay, and so does a build in a folder of yours
+- "Clear shader cache" and "Free up space" no longer delete saves, settings or screenshots that a build keeps beside its shaders
+- A fix for one build no longer needs a new version of the Lab. When it opens, the Lab reads a small text file with settings for single builds from its own GitHub page, such as how a build's fps cap is lifted. The file can't hold or start a program, and nothing about you is sent. Results say which of these settings they used, and runs from before and after a change are not averaged together. You can turn it off in Settings, Advanced
+- Renaming a build or moving its folder no longer loses its results, settings and shaders. Every build has an ID of its own that never changes
+- Two builds can't end up with the same name any more. A name that is taken is refused when you rename a build
+- A Windows build that lacks a file it needs to start says which one, before a test
+- Every way a test can fail has a short code, such as E11. It's shown with the reason and in the bug report, so you can just tell us the code
+- When a test fails, "Send this report" sends the report about that one test. It also works with automatic reports turned off, and nothing is sent until you press it
+- After an update, the Lab tells you if a problem you reported is fixed in it
+- When a full drive keeps the Lab from saving something, it says so. Before, a note or setting was lost without a word
+- The window fits on the screen again after you change to a smaller one. Before, its right side with the close button could be out of reach
+- A test with a warm-up asks once whether something may be downloaded. Before, a No was followed by the same question for the test behind it
+- Going straight into the city could stop at the start screens in a game with more than one window. The key now goes to the window that has the keyboard, and the Play log says when one could not be pressed and why
+- Linux: if the graphics card's driver never answers for one frame, only that frame has no card times. Before, every later frame of the test was without them too
+- Builds that let DLSS smooth the picture first and enlarge it afterwards, such as Water, are no longer reported as "DLAA" or as showing a smaller picture than you picked
+- CNF works in the Lab: it's recognized, gets past its start screens by itself and runs every test. Press Play once first and go through its first screens. Tests use a folder of their own inside the Lab, so your CNF saves and settings are never touched. CNF always has an fps limit, so tests use its highest, 120
+- The box "The Test Lab is open. Close it first" of the version kept to go back to kept the Lab from opening as long as it was up
+- VCRR 0.7 has two engines in one folder. The Lab now takes the one its launcher made ready, before it always took the old one
+- Vodka Continued's tests said the DLSS preset didn't apply although it did: the Lab read the one of ray reconstruction, which was off
+- Frame cap "Off" in Play means off in LarpSandwich 0.2.3 too. It kept a second limit of its own, just below the refresh rate of the screen
+- A stutter caused by a slow drive was called "CPU spike", and files the game read were called "memory paged in" with plenty of RAM free. Both are told right now
+- "Top findings" in Analysis named sums over many frames, such as 45635 ms of a 18.4 ms frame. Only the steps of one frame count now
+
 ## 4.0.7
 
 - Benchmarks of Mandy and LarpCity are no longer held at 30 fps. They refused the word the Lab used for no fps cap. The Lab now asks every build with a number, 1000, which all builds we know take. "Off" for the frame cap on the Play page does the same

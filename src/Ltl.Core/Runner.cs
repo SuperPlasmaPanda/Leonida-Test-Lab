@@ -88,10 +88,13 @@ namespace Ltl
             try { Os.OwnGames.Keep(Lab.R("runner-games.txt")); } catch { one.Dispose(); throw; }   // (games of an earlier window's run that still run are the runner's)
             thread = new Thread(() => { try { Loop(); } catch (StopRunner) { } catch (Exception e) { Err("runner: " + e); Event("the test runner stopped on an error and starts again: " + e.Message); BugReport.FromLabError(e.ToString()); } finally { Current = null; one.Dispose(); } }) { IsBackground = true, Name = "runner", CurrentCulture = System.Globalization.CultureInfo.InvariantCulture };   // (numbers and times as the Lab reads them back, whatever Windows' language: "3.4 GB", "14:05", not "3,4 GB", "14.05")
             thread.Start();
-            if (scanTimer == null) scanTimer = new Timer(_ => { if (!stop) ScanQueue(); }, null, 3000, 3000);
+            if (scanTimer == null) scanTimer = new Timer(_ => { if (stop) return; ScanQueue(); BuildRules.Settle(Idle, Event); }, null, 3000, 3000);
+            BuildRules.Refresh(Event);
             new Thread(() => { try { Packs.Refresh(Event); } catch (Exception e) { Event("build packs: not checked for a newer copy: " + e.Message); } }) { IsBackground = true, Name = "packs" }.Start();   // (the packs agreed to: GitHub's newer copy)
             return true;
         }
+        // Nothing runs, waits to run or is being played.
+        static bool Idle() => Current == null && !File.Exists(Lab.R("current-run.txt")) && Lab.QueueFiles(Lab.Queue).Length == 0 && GameHold() == null;
         static string CutNote => Lab.R("cut-off.txt");
         public static void Stop() { stop = true; var going = Current; if (going != null) { RunRecovery.Closed(CutNote, going); U.KillGame(); } try { File.Delete(Lab.R("runner-waiting.txt")); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }
 
@@ -154,11 +157,11 @@ namespace Ltl
         // being written is left alone) is checked; the runner checks a file again when it takes it. A refused file
         // goes to queue-refused\ with an event line and "not run: queue file refused: ..." as its status.
         internal static readonly object admitLock = new object();
-        internal static volatile bool Cleaning; internal static volatile string CleaningFor = "Free up space";   // (or "the update": while it puts its files in place)
+        internal static volatile bool Cleaning; internal static volatile string CleaningFor = "Clean up space";   // (or "the update": while it puts its files in place)
 
         // Reserve the runner between queue claims. The current file covers the short
         // interval between moving a queue item and publishing Current.
-        internal static bool BeginCleanup(string what = "Free up space")
+        internal static bool BeginCleanup(string what = "Clean up space")
         {
             if (!Monitor.TryEnter(admitLock)) return false;
             try
@@ -369,7 +372,9 @@ namespace Ltl
 
         class Run
         {
-            public string Label, Status, Tree; public List<string> Lines; public DateTime Start = DateTime.Now; public CompileProgress.View Shaders;   // (Shaders: what its preparation made, as last seen; null: it had none)
+            public (string Args, List<string> Settings) Given = ("", new List<string>());   // (what the game was started with: RefusedAtStart.cs)
+            public string Label, Status, Tree; public List<string> Lines; public DateTime Start = DateTime.Now, Queued = DateTime.UtcNow;   // (Queued: when its queue file was written)
+            public CompileProgress.View Shaders;   // (Shaders: what its preparation made, as last seen; null: it had none)
             readonly double begun = Clock; public TimeSpan Took => TimeSpan.FromSeconds(Clock - begun);
             readonly long skips = Interlocked.Read(ref skipAsked); public bool Skipped => Interlocked.Read(ref skipAsked) != skips;   // (Skip pressed since the test was taken)
             public bool Has(string l) => Lines.Contains(l);
@@ -522,7 +527,7 @@ namespace Ltl
                 }
                 if (lines == null) { if (wait) Sleep(2000); continue; }
                 if (lines.Count == 0) { DropCur(cur); continue; }
-                var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt");
+                var r = new Run { Label = lines[0], Lines = lines }; r.Status = Lab.R(r.Label + "-status.txt"); try { r.Queued = File.GetLastWriteTimeUtc(cur); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                 CurrentBuild = U.BuildName(r.Key("REPO") ?? "") ?? ""; CurrentMode = (r.Key("ARGS") ?? "").Contains("series-s") ? "S" : "X"; CurrentWhy = r.Key("WHY") ?? ""; touchedAt = Away.LastTouch(); ForAway = Away.Waits(lines); Current = r.Label;
                 RunFacts facts = null; RunLifetime run = null; over = null;
                 try

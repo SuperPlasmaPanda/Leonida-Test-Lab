@@ -37,7 +37,7 @@ namespace Ltl
                 new[] { "1% low", r.Low }, new[] { "0.1% low", Num(m("0.1% low fps"), "0.0") }, new[] { "average fps", Num(m("fps (average)"), "0.0") },
                 new[] { "frame time", Num(m("frame time median ms"), "0.0") + " ms" }, new[] { "99% of frames under", Num(m("frame time 99% ms"), "0") + " ms" }, new[] { "stutters per run", Num(m("stutters per run"), "0") },
                 new[] { "CPU per frame", Num(cb, "0.0") + " ms" }, new[] { "GPU per frame", Num(gb, "0.0") + " ms" },
-                new[] { "limited by", cb == null || gb == null ? "-" : cb > gb * 1.15 ? "CPU" : gb > cb * 1.15 ? "GPU" : "both" },
+                new[] { "limited by", Frames.Limit(m("frame time median ms"), cb, gb) switch { null => "-", "cap" => "a frame limit", var by => by } },
                 new[] { "GPU use", Num(m("GPU 3D use %"), "0") + "%" }, new[] { "video memory", m("game video memory MB") == null ? "-" : Num(m("game video memory MB") / 1024, "0.0") + " GB" }, new[] { "game memory", m("game memory MB") == null ? "-" : Num(m("game memory MB") / 1024, "0.0") + " GB" } };
             return all ? l : l.Where(x => !x[1].StartsWith("-")).ToList();
         }
@@ -283,7 +283,7 @@ namespace Ltl
             page.Children.Add(T("GTA VI builds on my PC", 27, TxtC, FontWeights.SemiBold, 16));
             if (join(shared.Take(BoardFacts.OfPc)) is { Length: > 0 } pc) page.Children.Add(wrapped(pc, 16, 2));
             var head = ruled(row(Tx("#", 13, Txt2C, FontWeights.SemiBold), Tx("BUILD", 13, Txt2C, FontWeights.SemiBold), Num("FPS", 13, Txt2C, FontWeights.SemiBold), Num("1% LOW", 13, Txt2C, FontWeights.SemiBold)), 0, 6); head.Margin = new Thickness(0, 18, 0, 0); page.Children.Add(head);
-            bool sameRuns = lines.Select(l => l.Runs).Distinct().Count() == 1, places = true;
+            bool sameRuns = lines.Select(l => l.Runs).Distinct().Count() == 1, places = true, pictures = all.Select(l => l.Picture).Distinct().Count() > 1;
             for (int i = 0; i < lines.Count; i++)
             {
                 var ln = lines[i]; var color = ln.Rank == 1 ? AccC : TxtC; var p = U.Pretty(ln.Build); var name = Tx("", 21, TxtC);
@@ -298,10 +298,11 @@ namespace Ltl
                 }
                 var said = join(new[] { ln.Best.Older ? ln.Best.Spin.Flight && !ln.Best.Spin.Locked ? "cars differ every run" : "older version of the test" : null, sameRuns ? null : ln.Runs == 1 ? "1 run" : ln.Runs + " runs" }.Concat(own[i]));
                 if (said != "") { var note = wrapped(said, 14, 6); note.Margin = new Thickness(30, 6, 0, 0); body.Children.Add(note); }
+                if (pictures && (i == 0 || lines[i - 1].Picture != ln.Picture)) page.Children.Add(ruled(T(ln.Picture, 16, TxtC, FontWeights.SemiBold), i == 0 ? 12 : 22, 8));
                 page.Children.Add(ruled(body, 12, 12));
             }
             var foot = new List<string>();
-            if (all.Count > lines.Count) foot.Add($"The best {lines.Count} of {all.Count} builds.");
+            if (all.Count > lines.Count) foot.Add($"{(pictures ? "" : "The best ")}{lines.Count} of {all.Count} builds.");
             if (places) foot.Add("FPS is the average of the five places in the benchmark.");
             foot.Add(join(shared.Skip(BoardFacts.OfPc).SkipLast(1).Append(series == "S" ? "Xbox Series S mode" : null).Append(!sameRuns ? "average of each build's runs" : lines[0].Runs == 1 ? "1 run each" : $"average of {lines[0].Runs} runs each")));
             foot.Add(join(new[] { shared[^1], IsBenchmarkBoard(set) ? "benchmark" : IsFlightBoard(set) ? "camera flight" : "deck spin", DateTime.Now.ToString("d MMM yyyy", U.Inv), new Uri(CommunitySite).Host }));

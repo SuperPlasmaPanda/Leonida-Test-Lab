@@ -1,6 +1,6 @@
 // What a game did while it was played: one line a second in the session's record (PlayRecord: <build>-<time>\timeline.csv),
 // so a crash or a slow evening can be looked at afterwards.
-//   Start    records until the game is gone. Every line is on the disk at once: it is there too when the whole PC stops.
+//   Start    records until the game is gone, through a build that starts itself anew (StartedAnew). Every line is on the disk at once: it is there too when the whole PC stops.
 //   Rows     the lines, read back
 //   Said     the session, or its last two minutes, in one sentence
 //   Lines    its last two minutes as a small table, for crash.txt
@@ -30,23 +30,32 @@ namespace Ltl
             static string N(double v, string f = "0") => double.IsNaN(v) ? "" : U.F(v, f);
         }
 
-        public static void Start(int pid, string dir)
+        // next: the program the game goes on in after the one with this id ended; null: none, it is over.
+        public static Thread Start(int pid, string dir, Func<int, int?> next = null)
         {
-            var t = new Thread(() => { try { Record(pid, dir); } catch (Exception e) { Diagnostics.Log("play timeline", e); } }) { IsBackground = true, Name = "play timeline", Priority = ThreadPriority.BelowNormal };
-            t.Start();
+            var t = new Thread(() => { try { Record(pid, dir, next); } catch (Exception e) { Diagnostics.Log("play timeline", e); } }) { IsBackground = true, Name = "play timeline", Priority = ThreadPriority.BelowNormal };
+            t.Start(); return t;
         }
-        static void Record(int pid, string dir)
+        static void Record(int pid, string dir, Func<int, int?> goesOnIn)
         {
             Directory.CreateDirectory(dir); var clock = Stopwatch.StartNew(); HookReader frames = null; ICardReader card = null; bool cardAsked = false; System.Threading.Tasks.Task first = null;
-            using (var game = Process.GetProcessById(pid)) using (var meter = Os.Counters.Meter())
+            var game = Process.GetProcessById(pid); using (var meter = Os.Counters.Meter())
             using (var o = new StreamWriter(new FileStream(FileOf(dir), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true })
             try
             {
                 // (the first reading of Windows' counters can take seconds: the lines don't wait for it)
                 first = System.Threading.Tasks.Task.Run(() => { try { meter.VramMb(pid); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } });
                 o.WriteLine(Head); double ms = 0, slowest = 0, longestS = 1; long presents = 0; var next = TimeSpan.FromSeconds(1);
-                while (!game.WaitForExit(250))
+                while (true)
                 {
+                    if (game.WaitForExit(250))
+                    {
+                        // (Suspect 3.0.0, 30 Dec 2026: it started itself anew after 27 s, and the record ended there. On Windows the new program has no card timer of
+                        //  the Lab's, so its fps stay empty; its memory and the card are read on)
+                        if (goesOnIn?.Invoke(pid) is not int now) break;
+                        Process then; try { then = Process.GetProcessById(now); } catch (ArgumentException) { break; }
+                        game.Dispose(); game = then; pid = now; frames?.Dispose(); frames = null; ms = slowest = 0; presents = 0; continue;
+                    }
                     // (the block holds a quarter of a second at a time: asked for that often, so no frame is missed)
                     if (frames?.Read() is HookSnapshot f && f.PeriodMs > 0) { ms += f.PeriodMs; presents += f.Presents; slowest = Math.Max(slowest, f.FrameMsMax); }
                     if (clock.Elapsed < next) continue;
@@ -65,11 +74,11 @@ namespace Ltl
                     try { if (card?.Now() is CardReading r) { s.CardVram = r.MemUsedMb ?? double.NaN; s.Temp = r.Temp ?? double.NaN; s.Mhz = r.CoreMhz ?? double.NaN; s.Busy = r.Busy ?? double.NaN; s.Slowed = ((r.Throttle ?? 0) & 0x6C) != 0; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); } Took("the card's reading");
                     try { if (Os.Pc.Memory(out var used, out var limit, out var free)) { s.Committed = used; s.Limit = limit; s.RamFree = free; } } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
                     Took("the PC's memory"); if (longest != null) Diagnostics.Missing($"play timeline: {longest} took {U.F(longestS, "0.0")} s at second {s.At}");
-                    if (game.HasExited) break;   // (read while it was closing: its memory was half given back)
+                    if (game.HasExited) continue;   // (read while it was closing: its memory was half given back)
                     o.WriteLine(s.Line());
                 }
             }
-            finally { frames?.Dispose(); card?.Dispose(); first?.Wait(); }
+            finally { game.Dispose(); frames?.Dispose(); card?.Dispose(); first?.Wait(); }
         }
         static double Known(double v) => v > 0 ? v : double.NaN;
 
@@ -128,6 +137,7 @@ namespace Ltl
         {
             var dir = PlayRecord.DirOf(logFile); var o = new List<string>(); var rows = Rows(dir); var crash = Path.Combine(dir, "crash.txt");
             if (File.Exists(crash)) o.AddRange(U.Lines(crash).Where(l => l.StartsWith("likely cause: ")).Select(l => "Likely cause of the crash: " + l.Substring(14)));
+            foreach (var f in Noticed.Read(dir)) o.Add((f.Sure ? "The Lab noticed: " : "Maybe: ") + f.Words + (f.Proof == "" ? "" : " (" + f.Proof + ")"));
             if (Said(rows) is string all) { o.Add("The whole session: " + all + "."); if (rows.Count > LastSeconds) o.Add("The last two minutes: " + Said(Last(rows)) + "."); o.Add(""); o.AddRange(Lines(rows)); o.Add(""); o.Add("Every second: " + FileOf(dir)); }
             return string.Join("\n", o);
         }

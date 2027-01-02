@@ -25,6 +25,13 @@ namespace Ltl
                 lock (trail) { trail.Enqueue($"{DateTime.Now:HH:mm:ss} {name}"); while (trail.Count > 20) trail.Dequeue(); }
             }), true);
         }
+        // Something could not be saved because the drive is full: no mistake of the Lab's, and the person has to know. Said once a minute.
+        DateTime fullSaid;
+        internal bool FullDrive(Exception e)
+        {
+            if (!DiskRoom.Full(e)) return false; if (DateTime.UtcNow - fullSaid < TimeSpan.FromMinutes(1)) return true;
+            fullSaid = DateTime.UtcNow; Toast("The drive is full", "The Test Lab can't save its settings, notes or results until there is room. Click to clean up space", BadC, () => CleanupDialog(null), 30); return true;
+        }
         internal static void WindowError(string what)
         {
             U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " " + what + (Trail() != "" ? "\r\n    last buttons: " + Trail() : ""));
@@ -52,7 +59,7 @@ namespace Ltl
             {
                 Community.LookForWaiting(); Community.SendPending(); BugReport.SendPending(); Stats.SendPending(); BugReport.Refresh();
                 foreach (var i in BugReport.FixedNews())
-                    win.Dispatcher.BeginInvoke(new Action(() => Toast("A bug you reported was fixed" + (i.FixedIn != null ? " in " + i.FixedIn : ""), i.Title, GoodC, () => U.Open($"https://github.com/{BugReport.Repo}/issues/{i.Number}", ""))));
+                    win.Dispatcher.BeginInvoke(new Action(() => Toast(BugReport.FixedWords(i).Head, BugReport.FixedWords(i).Text, GoodC, () => U.Open($"https://github.com/{BugReport.Repo}/issues/{i.Number}", ""), 60)));
                 win.Dispatcher.BeginInvoke(new Action(() => { cardsSig = null; SafeRefresh(); }));   // (a build with a confirmed bug gets its card's tag)
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }

@@ -96,7 +96,7 @@ namespace Ltl
         static double? SlowerThan(IEnumerable<Row> runs, Row run)
         {
             if (run.Board == null || run.Test == null) return null;
-            var before = runs.TakeWhile(o => o.Label != run.Label).Where(o => o.Build == run.Build && o.Test == run.Test && o.Fps > 0 && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList(); if (before.Count == 0) return null;
+            var before = runs.TakeWhile(o => o.Label != run.Label).Where(o => o.Build == run.Build && o.Test == run.Test && o.Spin.Rules == run.Spin.Rules && o.Fps > 0 && !o.Label.EndsWith("-warm")).Select(o => o.Fps).ToList(); if (before.Count == 0) return null;
             double best = before.Max(), spread = before.Count > 1 ? (best - before.Min()) / 2 : best * 0.02;
             return run.Fps < best * 0.97 && best - run.Fps > spread ? best : null;
         }
@@ -189,7 +189,7 @@ namespace Ltl
         string buildsStamp; bool buildsIn; DateTime buildsAt, arrivedAt;
         string buildsReadIn; int buildsWaiting; bool buildsAsked;   // (the test the builds were last read in; new ones still being copied; the refresh button was pressed)
         // (a build that is new here, or updated, has its settings read)
-        static (List<KnownBuild> All, int Waiting) ReadBuilds(List<KnownBuild> listed) { var all = Data.WholeBuilds(Data.KnownBuilds(), listed, out var waiting); BuildSettings.Notice(all); return (all, waiting); }
+        static (List<KnownBuild> All, int Waiting) ReadBuilds(List<KnownBuild> listed) { if (Runner.Current == null) BuildIds.Settle(); var all = Data.WholeBuilds(Data.KnownBuilds(), listed, out var waiting); BuildSettings.Notice(all); return (all, waiting); }
         // The refresh button: every folder is looked through again, now.
         void LookForBuilds()
         {

@@ -16,7 +16,7 @@ namespace Ltl
 {
     static class MixedUp
     {
-        static readonly string[] Lists = { "display-names.txt", "build-names.txt", "hidden-builds.txt", "archived.txt" };
+        static readonly string[] Lists = { "display-names.txt", "build-names.txt", "hidden-builds.txt", "archived.txt", "build-ids.json", "selected-build.txt" };
         static string Saved => Lab.R("before-repair");
         internal static string Done => Lab.R("builds-put-right.txt");   // (what it did, for a bug report)
         static string Records => Lab.R("launchers");
@@ -37,10 +37,11 @@ namespace Ltl
         }
         static string Letters(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
         // Did the Lab ever keep something under this name? (No version called every build by each of the names it might have had.)
-        static bool Used(string name) => U.Names().ContainsKey(name) || HiddenBuild.Has(HiddenBuild.All(), name) || File.Exists(PlaySets.FileOf(name)) || PerBuild.Any(k => Lab.Get(k + name, "") != "") || Directory.Exists(Path.Combine(Lab.Cache, name)) || U.Lines(Lab.R("runner-events.txt")).Any(l => l.Contains("added: " + name + " (", StringComparison.OrdinalIgnoreCase));
-        static readonly string[] PerBuild = { "PlayIniKeys.", "Note:", "ShaderWarm:", "NvFix:" };
+        static bool Used(string name) => U.Names().ContainsKey(name) || HiddenBuild.Has(HiddenBuild.All(), name) || File.Exists(PlaySets.FileOf(name)) || BuildCarry.PerBuild.Any(k => Lab.Get(k + name, "") != "") || Directory.Exists(Path.Combine(Lab.Cache, name)) || U.Lines(Lab.R("runner-events.txt")).Any(l => l.Contains("added: " + name + " (", StringComparison.OrdinalIgnoreCase));
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+        // When the Lab opens: the names of before put right once, then every time what has changed since (BuildIds.cs).
+        internal static void AtStart() { Once(); BuildIds.Settle(atStart: true); }
         // Answers what it did, for the events. Nothing to put right: nothing is copied or written.
         internal static List<string> Once()
         {
@@ -51,7 +52,7 @@ namespace Ltl
         }
         internal static void Repair(List<string> did)
         {
-            var all = Entries(); bool kept = false; void Keep() { if (!kept) Copy(); kept = true; }
+            var all = Entries(); bool kept = false; void Keep() { if (!kept && !Directory.Exists(Saved)) CopyLists(Saved); kept = true; }
 
             // 0. a build whose record was written over by another's: "fork 2" and "fork\2" had one file until 4.0.1. What was found when it was added is in builds-found.txt
             foreach (var exe in U.Lines(Lab.R("builds-found.txt")).Select(l => Regex.Match(l, @": program (.+?), [^,]+, launcher ")).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -86,7 +87,7 @@ namespace Ltl
                     if (shown != null && !U.Names().ContainsKey(had[0]) && !Same(shown, had[0])) U.SetName(had[0], shown);
                     HiddenBuild.Renamed(g.Key, had[0]);
                     if (File.Exists(plays) && !File.Exists(PlaySets.FileOf(had[0]))) File.Copy(plays, PlaySets.FileOf(had[0]));
-                    foreach (var key in PerBuild) if (Lab.Get(key + g.Key, "") is { Length: > 0 } its && Lab.Get(key + had[0], "") == "") Lab.Set(key + had[0], its);
+                    foreach (var key in BuildCarry.PerBuild) if (Lab.Get(key + g.Key, "") is { Length: > 0 } its && Lab.Get(key + had[0], "") == "") Lab.Set(key + had[0], its);
                     continue;
                 }
                 // (the name shown for all of them was the one typed for one: known where that build's own name has it in it. The line of before stays, and names nothing now)
@@ -118,13 +119,13 @@ namespace Ltl
             { var to = Path.Combine(Saved, "launchers"); Directory.CreateDirectory(to); File.Move(f, Path.Combine(to, Path.GetFileName(f)), true); }
         }
 
-        // (once: a second repair that was cut short keeps the first copy, which is the Lab as it was)
-        static void Copy()
+        // (the repair makes its copy once: one that was cut short keeps the first, which is the Lab as it was)
+        internal static void CopyLists(string to)
         {
-            if (Directory.Exists(Saved)) return; var tmp = Saved + ".new"; if (Directory.Exists(tmp)) Directory.Delete(tmp, true); Directory.CreateDirectory(Path.Combine(tmp, "launchers"));
+            var tmp = to + ".new"; if (Directory.Exists(tmp)) Directory.Delete(tmp, true); Directory.CreateDirectory(Path.Combine(tmp, "launchers"));
             foreach (var f in Lists.Select(Lab.R).Append(Lab.CfgFile).Where(File.Exists)) File.Copy(f, Path.Combine(tmp, Path.GetFileName(f)));
-            foreach (var f in Directory.GetFiles(Records)) File.Copy(f, Path.Combine(tmp, "launchers", Path.GetFileName(f)));
-            Directory.Move(tmp, Saved);
+            if (Directory.Exists(Records)) foreach (var f in Directory.GetFiles(Records)) File.Copy(f, Path.Combine(tmp, "launchers", Path.GetFileName(f)));
+            if (Directory.Exists(to)) Directory.Delete(to, true); Directory.Move(tmp, to);
         }
     }
 }

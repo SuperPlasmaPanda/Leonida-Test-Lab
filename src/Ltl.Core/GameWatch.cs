@@ -23,7 +23,7 @@ namespace Ltl
 {
     class GameSample
     {
-        public double T, Cpu = -1, Threads = Environment.ProcessorCount, Gpu, Vram = -1, Write = -1, Read = -1, Shader = -1;   // seconds; % of the whole PC; %; MB; MB/s written and read, and written to the shader caches (-1: not known)
+        public double T, Cpu = -1, Threads = Environment.ProcessorCount, Gpu, Vram = -1, Write = -1, Read = -1, Shader = -1, Others;   // seconds; % of the whole PC; %; MB; MB/s written and read, and written to the shader caches (-1: not known); CPU threads the game's other programs keep busy (read until it draws)
         public bool Alive = true, Window, Hung, Beside;   // (Beside: shaders are made before the game draws, by GameWatch.Add)
         public double Cores => Cpu < 0 ? -1 : Cpu * Threads / 100;   // CPU threads kept busy (Cpu is % of the whole PC; Threads: its logical processors)
         public double Change = -1, Flat = -1;   // the newest screenshot against the one before (0-255), and how flat it is; -1: none yet
@@ -141,8 +141,10 @@ namespace Ltl
         // Little can be written meanwhile, where the driver keeps the shaders in one big file made at once (Nerr 7.2, 27 Dec 2026: 0.0003 to 0.003 MB/s of a
         // list that grew at every reading, for 100 s; the key that came after a quiet minute ended it at 43%). So a cache that keeps growing counts as well.
         const int GrowingOf = 10, Growing = 5;
+        // And none may be written at all until the end: Engine Hook Enhanced 3.3 (1 Jan 2027) prepares in a second program of its own, 10 threads busy for over 5 min
+        // while its first did nothing, and was closed for it. So another program of the same start at work counts too.
         static bool MadeBeside(GameSample s) => s.Beside;
-        bool IsMadeBeside(GameSample s) => !StartWindow.Drawn(s.Vram) && (s.Shader >= ShadersWhileTimed || s.Shader > 0 && seen.Skip(seen.Count - GrowingOf).Count(x => x.Shader > 0) >= Growing);
+        bool IsMadeBeside(GameSample s) => !StartWindow.Drawn(s.Vram) && (s.Others >= LoadingCores || s.Shader >= ShadersWhileTimed || s.Shader > 0 && seen.Skip(seen.Count - GrowingOf).Count(x => x.Shader > 0) >= Growing);
         public bool ShadersMadeBeside(double seconds) => seen.Any(s => s.T > Last.T - seconds && MadeBeside(s));
         public double QuietFor() => For(s => s.Alive && !MadeBeside(s) && s.Cpu >= 0 && s.Cpu < QuietCpu && s.Gpu < WorldGpu && s.Write < CompileWrite && s.Read < QuietRead && s.Change < MovingMin);
         // Dead: the window does not answer and the program uses no CPU (a game busy compiling can stop answering, but it works).
@@ -181,10 +183,19 @@ namespace Ltl
                     long sb = ShaderBytes?.Invoke() ?? -1; if (sb >= 0 && shader0 >= 0 && cpu0 >= 0 && dt > 0.2) s.Shader = (sb - shader0) / 1048576.0 / dt; shader0 = sb;
                     cpu0 = use.CpuTicks; write0 = use.WriteBytes; read0 = use.ReadBytes; at0 = now;
                 }
+                if (!light && !StartWindow.Drawn(Last?.Vram ?? 0)) s.Others = OthersBusy(pid, dt);
                 if (light) { s.Gpu = Last?.Gpu ?? 0; s.Vram = Last?.Vram ?? 0; }
                 else try { s.Gpu = CleanGpu(meter.GpuBusy(pid), Last); s.Vram = meter.VramMb(pid); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
             return Add(s);
+        }
+        // The CPU threads kept busy, since the reading before, by what else runs of the Lab's own starts: the game's second programs.
+        Dictionary<int, long> others = new Dictionary<int, long>();
+        double OthersBusy(int pid, double dt)
+        {
+            var now = new Dictionary<int, long>(); double busy = 0;
+            foreach (var p in Os.OwnGames.Pids()) if (p != pid && meter.Used(p, out var use)) { now[p] = use.CpuTicks; if (dt > 0.2 && others.TryGetValue(p, out var before)) busy += (use.CpuTicks - before) / 1e7 / dt; }
+            others = now; return busy;
         }
         // (Windows' counter now and then gives a huge number for one reading, 1e13 seen: the reading before is used)
         public static double CleanGpu(double v, GameSample before) => v > 200 || double.IsNaN(v) ? (before?.Gpu ?? 0) : Math.Min(100, Math.Max(0, v));

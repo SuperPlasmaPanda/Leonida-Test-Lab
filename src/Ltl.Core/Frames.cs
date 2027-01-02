@@ -136,16 +136,18 @@ namespace Ltl
     public static class Frames
     {
         public static double? Pct(double[] sorted, double q) => sorted == null || sorted.Length == 0 ? (double?)null : sorted[Math.Min(sorted.Length - 1, (int)Math.Floor(sorted.Length * q))];
+        const double RoomyMb = 4096;   // (free RAM with which no game is short of it)
         // The likely cause of one long frame, from that second of pc-activity.csv against the run's usual second. The first
         // that fits: shaders compiled (the game wrote to disk, its shader caches too where they are known), video memory spilling
-        // into shared memory, memory paged in from disk, loading from disk, else whichever of CPU and card was busier.
-        public static string StutterCause(double? cpuMs, double? gpuMs, double write, double read, double usualRead, double pagesIn, double usualPagesIn, double sharedGrowthMb, double shader = -1)
+        // into shared memory, memory paged in from disk (with RAM to spare: files of the game), loading from disk, a drive kept busy, else whichever of CPU and card was busier.
+        public static string StutterCause(double? cpuMs, double? gpuMs, double write, double read, double usualRead, double pagesIn, double usualPagesIn, double sharedGrowthMb, double shader = -1, double ramFreeMb = -1, double diskBusy = -1, double usualDiskBusy = 0)
         {
             // (any shader file made in that second: one pipeline is enough for one long frame)
             if (write >= GameWatch.CompileWrite && shader != 0) return "shaders compiled";
             if (sharedGrowthMb >= 100) return "video memory full";
-            if (pagesIn >= 500 && pagesIn >= 3 * usualPagesIn) return "memory paged in";
+            if (pagesIn >= 500 && pagesIn >= 3 * usualPagesIn) return ramFreeMb >= RoomyMb ? "loading from disk" : "memory paged in";   // (Windows counts a game's own files here too, those it reads as memory)
             if (read >= 50 && read >= 3 * usualRead) return "loading from disk";
+            if (cpuMs > gpuMs && diskBusy >= 30 && diskBusy >= 3 * usualDiskBusy) return "a busy drive";   // (a thread that waits for the drive counts as a busy CPU)
             return cpuMs == null || gpuMs == null ? "unknown" : cpuMs >= gpuMs ? "CPU spike" : "graphics card";
         }
         // Whether the game's window was covered or the screen off while timed: over half the frames never reached the screen, and those that
@@ -182,10 +184,10 @@ namespace Ltl
             if (compiling >= 20) return new[] { "Shaders still being compiled", $"the game wrote to disk in {compiling:0}% of the timed seconds (a warmed-up game writes nothing, unless this build writes a log all the time). The fps is below the build's real speed. {ev}" };
             if (spilled >= 300 && cardFull) return new[] { "Video memory full", $"{spilled:0} MB went over into shared (slow) memory while timed. {ev}" };
             if (double.IsNaN(cpu) || double.IsNaN(gpu)) return double.IsNaN(g3) ? null : new[] { g3 >= 93 ? "The graphics card" : g3 < 70 ? "The CPU" : "Not clear", ev + " (no per-frame CPU and card times in this run)" };
-            double wait = n("gpu_wait_ms_median");   // (a card that never waits for the CPU is the limit, whatever the CPU time says)
-            if (gpu > cpu * 1.15 || (g3 >= 93 && cpu <= gpu * 1.15) || (wait < 0.05 * ft && cpu <= gpu * 1.15)) return new[] { "The graphics card", ev + (double.IsNaN(wait) ? "" : $", the card waited {wait:0.0} ms a frame for the CPU") };
-            if (cpu > gpu * 1.15) return new[] { threadPct >= 80 ? "The CPU, one thread" : "The CPU, work on many threads", ev + (thread != null ? $", busiest thread {thread} at {threadPct:0}% of one core" : "") };
-            return new[] { "The CPU and the card about equally", ev };
+            double wait = n("gpu_wait_ms_median"); var by = LimitOf(fr);
+            if (by == "GPU") return new[] { "The graphics card", ev + (double.IsNaN(wait) ? "" : $", the card waited {wait:0.0} ms a frame for the CPU") };
+            if (by == "CPU") return new[] { threadPct >= 80 ? "The CPU, one thread" : "The CPU, work on many threads", ev + (thread != null ? $", busiest thread {thread} at {threadPct:0}% of one core" : "") };
+            return new[] { by == "cap" ? "A frame limit" : "The CPU and the card about equally", ev };
         }
         public static string F1(double? v) => v == null ? "" : v.Value.ToString("0.0", U.Inv);
         public static string F2(double? v) => v == null ? "" : v.Value.ToString("0.00", U.Inv);
@@ -268,12 +270,35 @@ namespace Ltl
             if (t.Has("PresentMode")) { var g = Enumerable.Range(0, t.Count).GroupBy(i => t.S(i, "PresentMode")).OrderByDescending(x => x.Count()).FirstOrDefault(); if (g != null) st["present_mode"] = g.Key; }
             LimitedBy(st); return st;
         }
-        internal static void LimitedBy(Dictionary<string, object> st)
+        // What the game's program took of the processor for one frame, all its threads added up (cpu_total_ms): its use over the timed seconds
+        // (pc-activity.csv) by the frames made in them. Worked out from the once-a-second readings every run has anyway, so older runs have it
+        // too. Not to be mixed up with CPU busy, the time of the drawing thread alone. Left out where the readings are not those of the timed
+        // seconds: a tenth missing, or a tenth too many (not cut to the flight).
+        internal static void CpuTotal(Dictionary<string, object> st, IEnumerable<Dictionary<string, string>> activity)
         {
-            if (!st.ContainsKey("cpu_busy_ms_median") || !st.ContainsKey("gpu_busy_ms_median")) return;
-            double cb = (double)st["cpu_busy_ms_median"], gb = (double)st["gpu_busy_ms_median"];
-            st["limited_by"] = cb > gb * 1.15 ? "CPU" : gb > cb * 1.15 ? "GPU" : "both about equal";
+            if (st == null || st.ContainsKey("cpu_total_ms") || !(Json.N(st, "seconds") is double s && s > 0) || !(Json.N(st, "frames") is double n && n > 0)) return;
+            var use = activity.Select(r => U.TryD(r.Get("game_cpu_pct_of_one_core"), out var v) ? v : (double?)null).Where(v => v != null).ToList();   // (% of one core: 100 is 1000 ms a second)
+            if (use.Count > 0 && use.Count >= 0.9 * s && use.Count <= 1.1 * s + 2) st["cpu_total_ms"] = Math.Round(use.Average().Value * 10 * s / n, 1);
         }
+        public const string CpuTotalSays = "CPU work for one frame, all threads of the game added up. Lower means the build needs less CPU.\nCompare it only between tests on the same PC. Threads that wait by spinning, and shaders made during the test, count as work. A helper program of the build doesn't count.";
+        internal static void LimitedBy(Dictionary<string, object> st) { if (LimitOf(st) is string by) st["limited_by"] = by; }
+        // What holds the frame rate back, the one rule for every page, the overlay, the leaderboard and the website (limitedBy in
+        // tools/report-relay/results.js and site/index.html, same numbers): how much of each frame the card is busy. The two busy times
+        // are not compared with each other: a game's CPU time runs from one Present to the next, so it fills most of the frame also
+        // where the card is the limit.
+        //   GPU   the card is busy 95% of the frame or more, or 80% where the CPU is not
+        //   CPU   the card is busy under 80% of it, and the CPU is not
+        //   both  between those
+        //   cap   neither is busy 80% of it: a frame limit
+        public const double CardFull = 0.95, Loose = 0.8;
+        public static string Limit(double? frameMs, double? cpuMs, double? gpuMs)
+        {
+            if (!(frameMs > 0) || !(cpuMs >= 0) || !(gpuMs >= 0)) return null;
+            double card = gpuMs.Value / frameMs.Value, cpu = cpuMs.Value / frameMs.Value;
+            return card >= CardFull || card >= Loose && cpu < Loose ? "GPU" : card >= Loose ? "both" : cpu >= Loose ? "CPU" : "cap";
+        }
+        // The same from a run's numbers (run.json "frames"), so that a run timed by an older Lab is judged by today's rule too.
+        public static string LimitOf(object stats) => stats == null ? null : Limit(Json.N(stats, "frametime_median_ms") ?? (Json.N(stats, "fps_median") is double f && f > 0 ? 1000 / f : null), Json.N(stats, "cpu_busy_ms_median"), Json.N(stats, "gpu_busy_ms_median"));
 
         static readonly Dictionary<string, string> Meaning = new Dictionary<string, string> {
             { "MsBetweenPresents", "time between two frames handed to {system} (the usual 'frame time')" },

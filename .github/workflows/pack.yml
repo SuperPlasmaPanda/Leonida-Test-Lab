@@ -1,0 +1,98 @@
+# Packs both downloads of a release from one commit, for tools/release/release.py, which starts this and fetches the files. It puts nothing online.
+# Works for any commit, also one from before this file. The full checks are build.yml's: release.py has them run beside this.
+name: Pack
+run-name: Pack ${{ inputs.version || github.ref_name }} ${{ inputs.mark }}
+on:
+  workflow_dispatch:
+    inputs:
+      version: { required: true, description: "The version to pack, as in src/Directory.Build.props" }
+      commit: { required: true, description: "The commit to pack" }
+      before: { required: true, description: "The public version before it" }
+      mark: { required: false, description: "How release.py finds its own run again" }
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PUBLIC: SuperPlasmaPanda/Leonida-Test-Lab
+  BEFORE: ${{ inputs.before }}
+
+jobs:
+  # (the add-on for the camera flight and the picture tool come out with other bytes each time they are built. While their source is the
+  # released one's, the released files are taken: the same timing, and files the virus scanners know)
+  look:
+    if: github.event.repository.private && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
+      - id: parts
+        run: |
+          git fetch -q --depth=1 "https://github.com/$PUBLIC" "refs/tags/v$BEFORE"
+          parts=released
+          for d in tools/ltl-route-bench tools/ltl-capture; do [ "$(git rev-parse "HEAD:$d")" = "$(git rev-parse "FETCH_HEAD:$d")" ] || parts=new; done
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+  parts:
+    needs: look
+    if: needs.look.outputs.parts == 'new'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
+      - shell: pwsh
+        run: |
+          ./tools/ltl-capture/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+          ./tools/ltl-route-bench/stage.ps1 -Into "$env:RUNNER_TEMP/App"
+          "tools/ltl-route-bench", "tools/ltl-capture" | ForEach-Object {
+            $id = git rev-parse "HEAD:$_"; if ($LASTEXITCODE -ne 0) { throw "git does not know $_" }
+            "$_ $id"
+          } | Set-Content -Encoding ascii "$env:RUNNER_TEMP/App/built-from.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: parts, retention-days: 1, path: "${{ runner.temp }}/App", if-no-files-found: error }
+  pack:
+    needs: [look, parts]
+    if: ${{ !failure() && !cancelled() && needs.look.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.commit }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4 xvfb > /dev/null
+      # (neither download can be packed without this; versions before 4.1 have the self-checks alone)
+      - name: Run every check, and each reported bug's
+        env: { LTL_FLIGHT_CHECK: 1 }
+        run: |
+          if [ -f tests/reported-bugs.py ]; then python3 tests/reported-bugs.py
+          else dotnet publish src/Ltl.Cli -c Release && src/bin/ltl/ltl selftest; fi
+      - name: Pack the Linux download
+        run: sh ./build-linux.sh
+      - name: Get the released zip before it
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/before.zip" "https://github.com/$PUBLIC/releases/download/v$BEFORE/Leonida-Test-Lab-$BEFORE.zip"
+          sum=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$PUBLIC/releases/tags/v$BEFORE" | jq -r --arg n "Leonida-Test-Lab-$BEFORE.zip" '.assets[] | select(.name == $n) | .digest' | cut -d: -f2)
+          echo "$sum  $RUNNER_TEMP/before.zip" | sha256sum -c
+      - if: needs.look.outputs.parts == 'new'
+        uses: actions/download-artifact@v4
+        with: { name: parts, path: "${{ runner.temp }}/App" }
+      - if: needs.look.outputs.parts == 'released'
+        run: |
+          unzip -q "$RUNNER_TEMP/before.zip" 'Leonida Test Lab/Data/App/RouteBench/*' 'Leonida Test Lab/Data/App/Capture/*' -d "$RUNNER_TEMP/old"
+          mv "$RUNNER_TEMP/old/Leonida Test Lab/Data/App" "$RUNNER_TEMP/App"
+          for d in tools/ltl-route-bench tools/ltl-capture; do echo "$d $(git rev-parse "HEAD:$d")"; done > "$RUNNER_TEMP/App/built-from.txt"
+      - name: Pack the Windows download
+        run: dotnet run --project tools/pack-windows -- "$RUNNER_TEMP/before.zip" "$RUNNER_TEMP/App"
+      - name: Their sums
+        env: { VERSION: "${{ inputs.version }}" }
+        run: |
+          mkdir out; cp "src/bin/Leonida-Test-Lab-$VERSION.zip" "src/bin/leonida-test-lab-$VERSION-linux-x64.tar.gz" out/
+          cd out; sha256sum *.zip *.tar.gz | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: downloads, retention-days: 3, compression-level: 0, path: out, if-no-files-found: error }

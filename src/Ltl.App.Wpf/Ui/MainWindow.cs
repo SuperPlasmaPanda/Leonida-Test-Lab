@@ -108,7 +108,7 @@ namespace Ltl
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             try { app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Res("Menus.xaml"))); } catch (Exception ex) { U.Log(Lab.R("window-errors.txt"), DateTime.Now.ToString("s") + " menus: " + ex.Message); }
             // A mistake in the window is written down (Results\Internal\window-errors.txt) and the window carries on.
-            app.DispatcherUnhandledException += (s, e) => { WindowError(e.Exception.ToString()); e.Handled = true; };
+            app.DispatcherUnhandledException += (s, e) => { if (!FullDrive(e.Exception)) WindowError(e.Exception.ToString()); e.Handled = true; };
             AppDomain.CurrentDomain.UnhandledException += (s, e) => WindowError("(fatal) " + e.ExceptionObject);
             TrackClicks();
             Outside(); app.Run(win); Outside(); try { Shell.Untag(); } catch (Exception ex) { Diagnostics.Log("take the Lab out of the menus", ex); }
@@ -209,6 +209,7 @@ namespace Ltl
 
         void Tick()
         {
+            WayBack.Opened();
             StandstillWatch.Doing = "requests"; try { DoAgentRequests(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             if (restarting) return;
             StandstillWatch.Doing = "Play, before the refresh"; PlayRequests(); ContinueToast(); PlayMemoryCheck(); PlayPicture();
@@ -252,6 +253,7 @@ namespace Ltl
                 if (!Box($"{U.Pretty(warming)[0]}'s shaders are being warmed up. Close the Test Lab and stop the warm-up?\n\nThe shaders made so far are kept: the next warm-up goes on from there.", "Leonida Test Lab", "Close and stop it", true)) { e.Cancel = true; return; }
                 try { System.Diagnostics.Process.GetProcessById(warmPid).Kill(); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             }
+            WayBack.Opened();   // (closed by the person before the first tick)
             bool testing = Runner.Current != null; Runner.Stop(); LinesBack();
             // (its clean-up takes the Lab's stand-in files out of the build again: given a moment, or they stay until the next start)
             StandstillWatch.While("closing: a test is being put away", () => { for (int i = 0; testing && i < 50 && Runner.Running; i++) System.Threading.Thread.Sleep(100); });
@@ -393,19 +395,22 @@ namespace Ltl
         // this changes the left part), and a part comes back only with a few pixels to spare: no swinging. Both modes are
         // fitted as Benchmark needs (its tools' width is kept, also in Settings.txt for the next start), so the name and the
         // Play/Benchmark switch stay in the same place when the mode changes.
-        bool headFitQueued; double headWordW, headRightPlay, headRightBench;
+        internal int headFits; bool headFitQueued;   // (headFits: how often it was fitted, for the self-check)
+        double headWordW, headRightPlay, headRightBench;
         void FitHeader()
         {
             if (headFitQueued) return; headFitQueued = true;
             win.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                headFitQueued = false;
+                headFitQueued = false; headFits++;
                 var bar = (Panel)win.FindName("HeadBar"); var left = (Panel)win.FindName("HeadLeft"); var search = (FrameworkElement)win.FindName("HeadSearchBox"); var word = (FrameworkElement)win.FindName("HeadWord");
                 if (bar.ActualWidth <= 0 || !left.IsVisible) return;
                 // Read from the last layout (the right part is docked first and gets what it asks: these are its real needs).
                 const double searchFull = 170, searchMin = 110;
                 double right = 0; foreach (UIElement c in bar.Children) if (!ReferenceEquals(c, left)) right += c.DesiredSize.Width;
-                double rightFull = right + (searchFull - search.Width);   // (the right part with the full search box)
+                // (less the room the search box really took: with Windows at 125% it gets 142.4 for 142, and counting with the 142 the box
+                // changed between two widths forever)
+                double rightFull = right + (search.IsVisible ? searchFull + search.Margin.Right - search.DesiredSize.Width : 0);   // (the right part with the full search box)
                 if (playMode) headRightPlay = rightFull; else headRightBench = rightFull;
                 bool wordOn = word.Visibility == Visibility.Visible; if (wordOn && word.DesiredSize.Width > 0) headWordW = word.DesiredSize.Width;
                 double leftNeed = left.Margin.Left + left.Margin.Right; foreach (UIElement c in left.Children) leftNeed += c.DesiredSize.Width;
@@ -414,7 +419,7 @@ namespace Ltl
                 bool showWord = leftFull + (wordOn ? 0 : 6) <= room;   // (6 px to spare to bring the name back)
                 double width = Math.Max(searchMin, Math.Min(searchFull, Math.Floor(searchFull - ((showWord ? leftFull : leftBare) - room))));
                 if (wordOn != showWord) word.Visibility = showWord ? Visibility.Visible : Visibility.Collapsed;
-                if (search.Width != width) search.Width = width;
+                if (width < search.Width || width >= search.Width + 2) search.Width = width;   // (wider only with a pixel to spare: no swinging between two widths)
                 // the window no narrower than the title bar at its smallest, in either mode (name gone, search box at its narrowest)
                 double minW = Math.Max(980, Math.Ceiling(win.ActualWidth - bar.ActualWidth + Math.Max(headRightPlay, headRightBench) - (searchFull - searchMin) + leftBare));
                 if (win.MinWidth != minW) win.MinWidth = minW;
@@ -456,11 +461,14 @@ namespace Ltl
                 if (k == null) { Msg("No build yet: benchmark one first (the Test Lab learns how it is started).", "Play"); return; }
                 if (playProc != null && !playProc.HasExited && Environment.TickCount64 - playAt < 5000) return;   // (a double click: it is starting)
                 if (warming == null && U.GameRunning()) { Msg("The game is already running (a benchmark run, or a game you started). Wait for the run to finish, or Skip it, then press Play.", "Play"); return; }
-                try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
-                catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
+                AskShaders(k, () =>
+                {
+                    try { StartPlay(k, E<RadioButton>("PlayS").IsChecked == true ? "series-s" : "series-x"); SafeRefresh(); }
+                    catch (Exception ex) { Msg($"Could not start {k.Name}: {ex.Message}", "Play"); }
+                });
             };
             E<Button>("BtnNewBuild").Click += (s, e) => AddBuildDialog();
-            menu0().Items.OfType<MenuItem>().Last().Click += (s, e) => CleanupDialog();   // (Free up space: in the Results menu)
+            menu0().Items.OfType<MenuItem>().Last().Click += (s, e) => CleanupDialog();   // (Clean up space: in the Results menu)
             // One leaderboard at a time: the X/S switch in the title bar picks it (and the series Play starts).
             E<RadioButton>("PlayX").Checked += (s, e) => ShowSeries(); E<RadioButton>("PlayS").Checked += (s, e) => ShowSeries();
             E<ComboBox>("BuildBox").SelectionChanged += (s, e) => ShowBest();

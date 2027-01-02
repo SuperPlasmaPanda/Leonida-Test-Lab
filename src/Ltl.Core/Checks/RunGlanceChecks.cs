@@ -53,6 +53,8 @@ namespace Ltl
                     foreach (var at in new[] { "60", "105", "150", "165", "180", "195" }) File.WriteAllText(Path.Combine(dir, $"screenshot-at-{at}s.jpg"), ""); File.WriteAllText(Path.Combine(dir, "screenshot-end.jpg"), "");
                     string Pics(params string[] timed) => string.Join(" ", RunGlance.TimedPictures(dir, timed).Select(f => Path.GetFileNameWithoutExtension(f).Substring(11)));
                     Is(Pics("seconds=44", "from_s=146"), "at-150s at-165s at-180s", "of the timed seconds"); Is(Pics("seconds=20", "from_s=146"), "at-150s", "only two in time"); Is(Pics(), "end", "not told when it was timed");
+                    string Each(params string[] timed) => string.Join(" ", RunGlance.PictureOfEachPart(dir, timed).Select(f => f == null ? "none" : Path.GetFileNameWithoutExtension(f).Substring(11)));
+                    Is(Each("seconds=60", "from_s=146", "zones=0-21 21-30 30-60"), "at-150s none at-195s", "one of each part"); Is(Each("seconds=44", "from_s=146"), "", "a test of one part");
                 }
                 finally { Directory.Delete(dir, true); }
             });

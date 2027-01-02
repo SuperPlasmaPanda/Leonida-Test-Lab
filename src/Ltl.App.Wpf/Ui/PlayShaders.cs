@@ -38,28 +38,35 @@ namespace Ltl
             Action<string, Action, bool, string> add = (h, a, on, tip) => { var i = new MenuItem { Header = h, IsEnabled = on, ToolTip = tip }; i.Click += (s, e) => a(); m.Items.Add(i); };
             bool canWarm = WarmCmd(k.Exe, () => { }) != null && warming == null;   // (not known yet: asked on a worker, never on the window's thread)
             bool busy = Runner.Current != null || (playProc != null && !playProc.HasExited) || warming != null;
-            add("Warm up shaders", () => WarmShaders(k), canWarm && !busy, warming != null && warming != k.Name ? $"{U.Pretty(warming)[0]}'s shaders are being made: wait until they are done" : WarmAsked(k.Exe) ? "The build is being asked whether it can: open this menu again in a moment" : canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
+            add("Warm up shaders", () => AskShaders(k, () => WarmShaders(k)), canWarm && !busy, warming != null && warming != k.Name ? $"{U.Pretty(warming)[0]}'s shaders are being made: wait until they are done" : WarmAsked(k.Exe) ? "The build is being asked whether it can: open this menu again in a moment" : canWarm ? "Builds every shader and pipeline now with no window (the benchmark's preload step), so the first minutes of play don't stutter" : "This build has no preload command");
             if (Runtimes.ScriptOf(k.Exe) != null) add("Get runtimes (D3D12 / upscaler / SDL3)", () => FetchRuntimes(k), !busy, "Downloads or repairs this build's DirectX 12, FSR/DLSS and SDL3 files using its own verified script");
+            if (TakeOver.MayPick(k)) add("Use shaders from another folder…", () => ShadersFrom(k), !busy, "For shaders the Lab didn't find by itself, such as those of another copy of this build. They are copied, and nothing in that folder is changed");
             add("Clear shader cache…", () =>
             {
                 string dir = CacheOf(k);
                 if (!Box($"Delete the shader cache of {U.Pretty(k.Name)[0]}?\n\n{dir}\n\nThe game builds it again as you play (expect stutters at first). Saves are not touched.", "Clear shader cache", "Clear", true)) return;
-                if (!Runner.BeginCleanup("clearing the shader cache")) { Toast("Not now", "The Test Lab is busy. Try again in a moment.", Txt2C, null); return; }   // (no game starts in a folder that is being emptied)
-                // (thousands of files: deleted on a worker, the window answers meanwhile; no cache yet is nothing to delete)
-                Toast("Clearing the shader cache…", U.Pretty(k.Name)[0], Txt2C, null);
-                System.Threading.Tasks.Task.Run(() =>
-                {
-                    string err = null;
-                    try { if (Directory.Exists(dir)) { foreach (var f in Directory.GetFiles(dir)) File.Delete(f); foreach (var d in Directory.GetDirectories(dir)) Directory.Delete(d, true); } TakeOver.Told(k.Name, null, "done"); } catch (Exception ex) { err = ex.Message; } finally { Runner.Cleaning = false; }
-                    win.Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        if (err != null) Msg("Some files could not be deleted: " + err, "Clear shader cache"); else Toast("Shader cache cleared", U.Pretty(k.Name)[0], Txt2C, null);
-                        shaderAt.Remove(k.Name); ShaderSizeLater(k);
-                    }));
-                });
+                ClearShaders(k.Name, dir);
             }, !busy, "Deletes it after asking. Never done on its own");
             add("Open its folder", () => { var d = CacheOf(k); Directory.CreateDirectory(d); Os.Desktop.OpenFolder(d); }, true, null);
             Shell.OpenMenu(m);
+        }
+        // (asked for by the person: nothing else calls it)
+        void ClearShaders(string build, string dir, List<KnownBuild> known = null)
+        {
+            if (!Runner.BeginCleanup("clearing the shader cache")) { Toast("Not now", "The Test Lab is busy. Try again in a moment.", Txt2C, null); return; }   // (no game starts in a folder that is being emptied)
+            // (thousands of files: deleted on a worker, the window answers meanwhile; no cache yet is nothing to delete)
+            Toast("Clearing the shader cache…", U.Pretty(build)[0], Txt2C, null);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string err = null; var all = known ?? allBuilds ?? new List<KnownBuild>();
+                try { if (Directory.Exists(dir)) SavePlaces.ClearShaders(dir, all); if (known == null || TakeOver.Of(build) != null) TakeOver.Told(build, TakeOver.Of(build)?.From, "done");   // (cleared by the person: not copied again by itself)
+                } catch (Exception ex) { err = ex.Message; } finally { Runner.Cleaning = false; }
+                win.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (err != null) Msg("Some files could not be deleted: " + err, "Clear shader cache"); else Toast("Shader cache cleared", U.Pretty(build)[0], Txt2C, null);
+                    shaderAt.Remove(build); if (FindBuild(build) is { } k) ShaderSizeLater(k);
+                }));
+            });
         }
         // Warm-ups of builds in Builds\ still going with no Test Lab following them (the Lab was closed, crashed or
         // updated): stopped. A warm-up runs only while the Test Lab that started it is open.
@@ -99,6 +106,7 @@ namespace Ltl
                 if (!File.Exists(exe)) return null;
                 if (Hustler.Library(exe) != null) return Hustler.CanWarmUp(exe) ? "" : null;   // (no command: the setting GameStart gives it)
                 if (Engine.OfExe(exe) is Engine pack && pack.Prepare != "") return pack.Args(pack.Prepare, null);   // (its pack says how)
+                if (Engine.OfExe(exe) is { Home: not "" }) return null;   // (it takes no commands: asked for help it starts as the game, in the person's own folder)
                 var key = "WarmCmd:" + exe + "|" + File.GetLastWriteTimeUtc(exe).Ticks;
                 string cmds; lock (warmCmds) if (!warmCmds.TryGetValue(key, out cmds)) { cmds = Lab.Get(key, null); if (cmds != null) warmCmds[key] = cmds; }
                 if (cmds == null && later != null)
@@ -199,7 +207,7 @@ namespace Ltl
                     else if (!string.IsNullOrEmpty(lastErr)) whyFail = lastErr.Length > 90 ? lastErr.Substring(0, 90) + "…" : lastErr;
                 }
                 Stats.Warmup(k.Name, (DateTime.Now - t0).TotalSeconds, ok ? "done" : warmStopped ? "stopped" : "failed", whyFail);   // (only when the person turned anonymous stats on)
-                win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; bool pause = line && linePaused; if (line) LineEnded(k.Name, ok, warmStopped, whyFail, (DateTime.Now - t0).TotalMinutes); if (!pause) Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", whyFail, ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", fullLog)); FillPlayMore(FindBuild(playPick), playPick); }));
+                win.Dispatcher.BeginInvoke(new Action(() => { warming = null; shaderAt.Remove(k.Name); playMoreSig = null; bool pause = line && linePaused; if (line) LineEnded(k.Name, ok, warmStopped, whyFail, (DateTime.Now - t0).TotalMinutes); if (!pause) Toast(ok ? $"Shaders warmed: {U.Pretty(k.Name)[0]}" : warmStopped ? "Warm-up stopped: what it made is kept" : "Shader warm-up failed", whyFail, ok ? GoodC : warmStopped ? Txt2C : BadC, () => ShowLabText("Preload log", fullLog)); if (!ok && !warmStopped) CopiedAndFailed(k); FillPlayMore(FindBuild(playPick), playPick); }));
             });
         }
 

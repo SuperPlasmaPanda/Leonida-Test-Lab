@@ -24,7 +24,10 @@ namespace Ltl
         public DateTime Started;
         public string Save;   // (the save it started from: Community.SaveFingerprint)
         public string LaunchFrom, LaunchArgs; public string[] LaunchLines = new string[0];
+        internal RulesHere Rules;
+        public bool Pictures;   // (a picture test: PictureTest.cs)
         public bool Locked, LockedTry; public string NotTheSame;   // (a locked test, and why it was not as in every other run after all: LockedTest.cs)
+        public List<string> LeftOut = new List<string>();   // (options and settings the build refused at an earlier start, left out of this one: RefusedAtStart.cs)
         public string ShaderHeap;   // (NVIDIA's, as the driver has it for this program: HeapNote.SizeIn)
         public string Blur; public bool BlurSeen;   // (motion blur, "on" or "off"; Seen: the game said so, else it is what the test asked for: TestBlur.cs)
         public string ToolSet = ""; public string[] ToolLines = new string[0];   // (RunTools: the run's capture tools and each tool's state)
@@ -75,7 +78,7 @@ namespace Ltl
 
     public static class Report
     {
-        public const string Version = "4.0.7";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
+        public const string Version = "4.1.0";   // (the relay takes plain numbers alone. Before its release 3.0 was 2.99.0, older than 3.0.0, so its testers are offered this)
         // A test copy (built with -p:TestCopy=true, never by the release scripts; Program sets this first): opens beside the Test
         // Lab in use, sends nothing (BugReport.RelayOk, which all sending asks first) and offers no update.
         public static bool TestCopy;
@@ -87,10 +90,10 @@ namespace Ltl
         internal static readonly Regex Ansi = new Regex("\u001b\\[[0-9;]*m");
 
 
-        public static string BuildName(string label) => Regex.Replace(label, "-(warm|r\\d+)$", "");
+        public static string BuildName(string label) => Regex.Replace(label, "-(warm|video|r\\d+)$", "");
         // The folder a run was exported to; null: not exported.
         internal static string RunDir(string label) { var d = Path.Combine(Lab.Export, BuildName(label), RunName(label)); return Directory.Exists(d) ? d : null; }
-        public static string RunName(string label) { var m = Regex.Match(label, "-(warm|r\\d+)$"); return m.Success ? m.Groups[1].Value : "run"; }
+        public static string RunName(string label) { var m = Regex.Match(label, "-(warm|video|r\\d+)$"); return m.Success ? m.Groups[1].Value : "run"; }
 
         // A run's tools file as data: { "<tool id>": "on (why)" | "off (why)", "wpr_profiles": ... }.
         static Dictionary<string, object> ToolsOf(string[] lines)
@@ -149,11 +152,15 @@ namespace Ltl
             bool flown = route != "" || x.Locked;   // (the add-on moved the camera: a locked deck spin is one of its routes)
             var result = !flown ? null : RouteResult.Parse(status);
             var stats = x.Method != null ? x.FrameStats : !flown ? Frames.Stats(In("-presentmon.csv")) : result?.Stats();
+            Frames.CpuTotal(stats, U.Csv(In("-telemetry.csv")));
             bool title = status.Contains("timed from the game's window title");
             string method = x.Method ?? (flown ? "RouteBench" : title ? "Window title" : FrameTimer.Of(label));
             string start = status.Contains("from the deck") ? "on the deck starting at " : "starting at ";
             // (a flight timed by PresentMon too: its frames are the capture cut to the route's zones, FlightTrim)
             bool flightPm = flown && File.Exists(In("-presentmon.csv")) && new FileInfo(In("-presentmon.csv")).Length > 0;
+            var routeLog = flown ? U.Lines(File.Exists(In("-route.txt")) ? In("-route.txt") : In("-ztrx.err")) : new string[0];
+            var places = route != "" && flightPm && result != null ? FlightPlaces.Of(PmTable.Load(In("-presentmon.csv")), routeLog, System.Diagnostics.Stopwatch.Frequency) : null;
+            FlightPlaces.UpdateTime(stats, places, routeLog);
             string measured = flown
                 ? result == null ? "RouteBench, no complete result" : flightPm ? $"{FrameTimer.Of(label)} over {(route == "" ? "the deck spin" : "the camera flight " + route)}, {U.F(result.Seconds, "0.#")} s (the route benchmark's own count: {result.Frames} script ticks)" : $"RouteBench, {route}, {U.F(result.Seconds, "0.#")} s ({result.Frames} script ticks)"
                 : stats == null && !title ? "No complete timing"
@@ -173,19 +180,20 @@ namespace Ltl
                 ["test_lab_version"] = Version, ["preview"] = Preview ? true : null, ["build"] = b, ["run"] = rn, ["label"] = label,
                 ["benchmark_preset"] = U.Key(x.Lines, "BENCHMARK_PRESET"),
                 ["result_schema"] = x.Method == null ? null : (object)1,
-                ["benchmark_build"] = BuildProgram.Full(U.BuildName(x.Tree) ?? b, x.Exe), ["why"] = U.Key(x.Lines, "WHY") ?? "",
-                ["kind"] = rn == "warm" ? "warm-up (shaders made; not counted)" : "measured",
-                ["integrity_issue"] = x.Rejection, ["counted"] = x.Eligible ?? (x.Rejection == null && counted && rn != "warm" && !File.Exists(FrameGen.Marker(label)) && (!flown || result != null)), ["result"] = status, ["reached"] = x.Stage ?? "", ["memory"] = x.Memory ?? "", ["loading"] = x.StageTimes ?? "", ["shader_cache"] = x.Cache ?? "", ["windows"] = Os.Pc.SystemFacts(), ["built"] = BuiltFacts(x.Tree, x.Exe),
+                ["benchmark_build"] = BuildProgram.Full(U.BuildName(x.Tree) ?? b, x.Exe), ["build_id"] = BuildIds.IdOf(x.Tree), ["why"] = U.Key(x.Lines, "WHY") ?? "",
+                ["kind"] = rn == "warm" ? "warm-up (shaders made; not counted)" : rn == "video" ? "filmed (for its video; not counted)" : "measured",
+                ["integrity_issue"] = x.Rejection, ["fail_code"] = FailCode.Of(U.Read(In("-crash.txt")), status, x.Rejection)?.Code, ["counted"] = x.Eligible ?? (x.Rejection == null && counted && rn != "warm" && !File.Exists(FrameGen.Marker(label)) && (!flown || result != null)), ["result"] = status, ["reached"] = x.Stage ?? "", ["memory"] = x.Memory ?? "", ["loading"] = x.StageTimes ?? "", ["shader_cache"] = x.Cache ?? "", ["windows"] = Os.Pc.SystemFacts(), ["built"] = BuiltFacts(x.Tree, x.Exe),
                 ["console"] = mode, ["source"] = src, ["commit"] = commit, ["exe"] = x.Exe ?? "",
                 ["started"] = x.Started.ToString("s"), ["ended"] = DateTime.Now.ToString("s"), ["minutes"] = Math.Round((DateTime.Now - x.Started).TotalMinutes, 1),
-                ["measured"] = measured, ["method"] = method, ["route"] = route, ["locked"] = x.Locked, ["locked_try"] = x.LockedTry ? true : (object)null, ["shader_heap"] = x.ShaderHeap, ["motion_blur"] = x.Blur, ["motion_blur_confirmed"] = x.Blur == null ? null : (object)x.BlurSeen,
+                ["measured"] = measured, ["method"] = method, ["route"] = route, ["locked"] = x.Locked, ["locked_try"] = x.LockedTry ? true : (object)null, ["shader_heap"] = x.ShaderHeap, ["refused_at_start"] = x.LeftOut.Count > 0 ? x.LeftOut.ToArray() : null, ["motion_blur"] = x.Blur, ["motion_blur_confirmed"] = x.Blur == null ? null : (object)x.BlurSeen,
                 ["measurement"] = x.Measurement?.Describe(), ["save_fingerprint"] = x.Save, ["build_fingerprint"] = BuildPrint.Of(x.Exe), ["game_file"] = game, ["game_file_changed_since"] = other,
+                ["build_rules"] = x.Rules?.Told(),   // (what the rules for this build changed in this run: BuildRules.cs)
                 ["frames"] = stats,
                 // (how many cars and people a flight had in view: SceneLog; a trial's own files: Trial)
-                ["scene"] = !flown ? null : SceneLog.Counts(U.Lines(File.Exists(In("-route.txt")) ? In("-route.txt") : In("-ztrx.err"))), ["trial"] = Trial.Report(label, x.Lines),
+                ["scene"] = !flown ? null : SceneLog.Counts(routeLog), ["trial"] = Trial.Report(label, x.Lines),
                 // (a flight's own numbers from the route benchmark, beside PresentMon's: a cross-check)
                 ["route_bench"] = flightPm ? result?.Stats() : null,
-                ["places"] = route != "" && flightPm && result != null ? FlightPlaces.Of(PmTable.Load(In("-presentmon.csv")), U.Lines(File.Exists(In("-route.txt")) ? In("-route.txt") : In("-ztrx.err")), System.Diagnostics.Stopwatch.Frequency) : null,
+                ["places"] = places,
                 ["launcher"] = x.LaunchFrom ?? "", ["launcher_arguments"] = x.LaunchArgs ?? "",
                 ["launcher_settings"] = x.LaunchLines, ["extra_settings"] = settings,
                 // (COMMUNITY=1: a Community test, shared on its own; BOARD_WHY: why its changed settings were changed, for the board;
@@ -211,6 +219,7 @@ namespace Ltl
             };
             if (route == "" || flightPm) cp("-presentmon.csv", "frametimes.csv");
             if (route != "") cp("-route.txt", "route.txt");
+            cp("-video.txt", RunVideo.Note);
             cp("-gpu-crash.txt", "gpu-crash.txt"); cp("-telemetry.csv", "pc-activity.csv"); cp("-threads.csv", "game-threads.csv"); cp("-threads-by-second.csv", "game-threads-by-second.csv"); cp("-nvidia.csv", "nvidia.csv"); cp("-gpu.csv", "gpu.csv"); cp("-memory.csv", "memory.csv"); cp("-from-start.csv", "memory-from-start.csv"); cp("-start-threads.csv", "start-threads.csv"); cp("-shader-files.csv", "shader-files.csv"); cp("-thread-waits.csv", "thread-waits.csv"); cp("-crash.txt", "crash.txt"); cp("-after-cpu.txt", "after-cpu.txt"); cp("-after-threads.txt", "after-threads.txt"); cp("-state.csv", "states.csv");
             if (route == "" || flightPm)
                 try { Frames.WriteDetail(In("-presentmon.csv"), In("-telemetry.csv"), Data.CardCsv(label), dir, Json.L(run, "places")); } catch (Exception e) { U.Write(Path.Combine(dir, "frames-error.txt"), "frame detail: " + e); }
@@ -259,11 +268,12 @@ namespace Ltl
             }
             // what it asked for against what the game's log shows (settings-check.json; the bug report reads it)
             var check = SettingsCheck.Save(dir, SettingsCheck.AsGiven(U.Lines(In("-switches.txt")), U.Lines(In("-uncapped.txt")), U.Lines(In("-pack-settings.txt"))), Path.Combine(dir, "game-log.txt"), label);
+            foreach (var f in Noticed.OfRun(dir, label, SettingsCheck.AsGiven(U.Lines(In("-switches.txt")), U.Lines(In("-uncapped.txt")), U.Lines(In("-pack-settings.txt"))), check, AllRuns(Path.Combine(Lab.Export, b)).Where(r => Json.S(r, "label") != label && string.CompareOrdinal(Json.S(r, "started"), x.Started.ToString("s")) < 0).OrderByDescending(r => Json.S(r, "started"), StringComparer.Ordinal))) if (f.Sure) Runner.Event($"{label}: {f.Words} ({f.Proof})");
             if (BuildProgram.WasLeftOut(run, dir)) { run["path_tracing"] = BuildProgram.LeftOut; U.Write(Path.Combine(dir, "run.json"), Json.Write(run)); Runner.Event($"{label}: the build left path tracing out, though the test asked for it"); }
             // (is it a result at all: RunValid, the same rule every reader of saved runs uses)
             if ((bool)run["counted"] && RunValid.Reason(run, dir) is string invalid)
             {
-                run["counted"] = false; run["integrity_issue"] = invalid; U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
+                run["counted"] = false; run["integrity_issue"] = invalid; run["fail_code"] = FailCode.Of(null, "done", invalid)?.Code; U.Write(Path.Combine(dir, "run.json"), Json.Write(run));
                 U.Log(Lab.R("rejected-runs.txt"), $"{DateTime.Now:s} {label}: {invalid}"); Runner.Event($"{label}: not counted: {invalid}");
             }
             if (!Trial.Is(x.Lines))   // (a trial's faults are its own, nobody else's to hear of)
@@ -375,14 +385,14 @@ namespace Ltl
         public static void WriteLabReport()
         {
             var runs = AllRuns();
-            var cols = new[] { "build", "run", "console", "counted", "started", "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "frametime_p99_ms", "frametime_max_ms", "stutters", "cpu_busy_ms", "gpu_busy_ms", "limited_by", "commit", "source", "gpu_driver", "result", "tool_set", "method", "route", "workload", "hitches", "fps_slowest_1pct", "frames_over_100ms" };
+            var cols = new[] { "build", "run", "console", "counted", "started", "fps_median", "fps_average", "fps_1pct_low", "fps_01pct_low", "frametime_p99_ms", "frametime_max_ms", "stutters", "cpu_busy_ms", "cpu_total_ms", "update_ms", "gpu_busy_ms", "limited_by", "commit", "source", "gpu_driver", "result", "tool_set", "method", "route", "workload", "hitches", "fps_slowest_1pct", "frames_over_100ms" };
             var csv = new List<string> { string.Join(",", cols.Select(c => "\"" + c + "\"")) };
             foreach (var r in runs)
             {
                 var f = Json.At(r, "frames");
                 var vals = new[] { Json.S(r, "build"), Json.S(r, "run"), Json.S(r, "console"), Json.B(r, "counted") ? "True" : "False", Json.S(r, "started"),
                     Json.S(f, "fps_median"), Json.S(f, "fps_average"), Json.S(f, "fps_1pct_low"), Json.S(f, "fps_01pct_low"), Json.S(f, "frametime_p99_ms"), Json.S(f, "frametime_max_ms"), Json.S(f, "stutters"),
-                    Json.S(f, "cpu_busy_ms_median"), Json.S(f, "gpu_busy_ms_median"), Json.S(f, "limited_by"), Json.S(r, "commit"), Json.S(r, "source"), Json.S(Json.At(r, "pc"), "gpu_driver"), Json.S(r, "result"), SetOf(r), Json.S(r, "method"), Json.S(r, "route"), Json.S(Json.At(r, "measurement"), "key"), Json.S(f, "hitches"), Json.S(f, "fps_slowest_1pct"), Json.S(f, "frames_over_100ms") };
+                    Json.S(f, "cpu_busy_ms_median"), Json.S(f, "cpu_total_ms"), Json.S(f, "update_ms"), Json.S(f, "gpu_busy_ms_median"), Frames.LimitOf(f), Json.S(r, "commit"), Json.S(r, "source"), Json.S(Json.At(r, "pc"), "gpu_driver"), Json.S(r, "result"), SetOf(r), Json.S(r, "method"), Json.S(r, "route"), Json.S(Json.At(r, "measurement"), "key"), Json.S(f, "hitches"), Json.S(f, "fps_slowest_1pct"), Json.S(f, "frames_over_100ms") };
                 csv.Add(string.Join(",", vals.Select(v => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"")));
             }
             RunExport.WriteIndex(Path.Combine(Lab.Export, "results.csv"), string.Join("\r\n", csv) + "\r\n");
@@ -420,13 +430,13 @@ namespace Ltl
                 if (group.Key.Title) workload += " / timed from the window's title"; if (script.Length > 0) workload += " / input " + script.Substring(0, Math.Min(10, script.Length));
                 md.AddRange(new[] { "", "### " + RunTools.Shown(ts) + " / " + workload, "", "| Build | Console | Counted runs | Median fps | Average fps | 1% low | 0.1% low | p99 frame ms | stutters/run | CPU busy ms | GPU busy ms | Limited by | Commit |",
                     "|---|---|---|---|---|---|---|---|---|---|---|---|---|" });
-                foreach (var g in group.GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console")))
+                foreach (var g in group.GroupBy(r => Json.S(r, "build") + "|" + Json.S(r, "console") + "|" + RulesHere.PrintOf(r)))
                 {
                     var rs = g.ToList(); var f = rs.Select(r => Json.At(r, "frames")).ToList();
                     Func<string, string, string> m = (k, fmt) => { var v = OfRuns(f.Select(x => Json.At(x, k))); return v == null ? "" : v.Value.ToString(fmt, U.Inv); };
-                    var lim = f.Select(x => Json.S(x, "limited_by")).Where(x => !string.IsNullOrEmpty(x)).GroupBy(x => x).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault() ?? "";
+                    var lim = f.Select(x => Frames.LimitOf(x)).Where(x => !string.IsNullOrEmpty(x)).GroupBy(x => x).OrderByDescending(x => x.Count()).Select(x => x.Key).FirstOrDefault() ?? "";
                     var c0 = (Json.S(rs[rs.Count - 1], "commit") ?? "").Split(' ')[0];
-                    md.Add($"| {Json.S(rs[0], "build")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_average", "0.0")} | {m("fps_1pct_low", "0.0")} | {(m("fps_01pct_low", "0.0") is { Length: > 0 } low01 ? low01 : "–")} | {m("frametime_p99_ms", "0.0")} | {Fn(OfRuns(f.Select(x => (object)Frames.Stutters(x))), "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
+                    md.Add($"| {Json.S(rs[0], "build")}{(RulesHere.PrintOf(rs[0]) == "" ? "" : $" (build rules {Json.S(Json.At(rs[0], "build_rules"), "number")})")} | {Json.S(rs[0], "console")} | {rs.Count} | {m("fps_median", "0.0")} | {m("fps_average", "0.0")} | {m("fps_1pct_low", "0.0")} | {(m("fps_01pct_low", "0.0") is { Length: > 0 } low01 ? low01 : "–")} | {m("frametime_p99_ms", "0.0")} | {Fn(OfRuns(f.Select(x => (object)Frames.Stutters(x))), "0.0")} | {m("cpu_busy_ms_median", "0.00")} | {m("gpu_busy_ms_median", "0.00")} | {lim} | {c0.Substring(0, Math.Min(10, c0.Length))} |");
                 }
             }
             md.AddRange(new[] { "", "## Every run", "", "| Build | Run | Console | Capture tools | Started | Median fps | Average fps | 1% low | p99 ms | stutters | Counted | Got as far as | Result |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|" });
@@ -442,7 +452,7 @@ namespace Ltl
                 var set = Json.L(r, "launcher_settings").Concat(Json.L(r, "extra_settings")).Select(o => Convert.ToString(o));
                 md.AddRange(new[] { "### " + Json.S(r, "build"), "", "- Source: " + Json.S(r, "source"), "- Commit: " + Json.S(r, "commit"), $"- Launcher: {Json.S(r, "launcher")} {Json.S(r, "launcher_arguments")}", "- Settings: " + string.Join(" ", set), "" });
             }
-            var bad = runs.Where(r => Json.S(r, "run") != "warm" && !Json.B(r, "counted")).ToList();
+            var bad = runs.Where(r => Json.S(r, "run") is not ("warm" or "video") && !Json.B(r, "counted")).ToList();
             if (bad.Count > 0)
             {
                 md.AddRange(new[] { "## Problems", "" });

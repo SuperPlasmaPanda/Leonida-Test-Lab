@@ -7,9 +7,12 @@ namespace Ltl
     static class Screens
     {
         // The main screen's refresh rate now (Hz; 0 when Windows does not say).
-        internal static int PrimaryHz()
+        internal static int PrimaryHz() => Hz(null);
+        // Every screen's (one that is off or not plugged in tells nothing).
+        internal static int[] AllHz() { var l = new System.Collections.Generic.List<int>(); for (int i = 1; i <= 16; i++) if (Hz(@"\\.\DISPLAY" + i) is int hz && hz > 0) l.Add(hz); return l.ToArray(); }
+        static int Hz(string screen)
         {
-            try { var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) }; return EnumDisplaySettings(null, -1, ref dm) && dm.dmDisplayFrequency > 1 ? dm.dmDisplayFrequency : 0; }
+            try { var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) }; return EnumDisplaySettings(screen, -1, ref dm) && dm.dmDisplayFrequency > 1 ? dm.dmDisplayFrequency : 0; }
             catch { return 0; }
         }
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

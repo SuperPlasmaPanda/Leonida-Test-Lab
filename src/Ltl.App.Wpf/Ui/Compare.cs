@@ -11,7 +11,7 @@ namespace Ltl
 {
     public partial class MainUi
     {
-        const string ColA = "#F2709C", ColB = "#4FD1C5";
+        internal const string ColA = "#F2709C", ColB = "#4FD1C5";
         static bool Same(BoardRow x, BoardRow y) => x != null && y != null && x.Key == y.Key && x.Mode == y.Mode && x.Build == y.Build && (x.Tools ?? "") == (y.Tools ?? "");
         void SetSlot(int i, BoardRow row)
         {
@@ -66,7 +66,7 @@ namespace Ltl
                 Tuple.Create("median fps", (Func<RunFrames, double?>)(r => st(r, "fps_median")), true, "0.0"), Tuple.Create("average fps", (Func<RunFrames, double?>)(r => st(r, "fps_average")), true, "0.0"), Tuple.Create("1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_1pct_low")), true, "0.0"),
                 Tuple.Create("0.1% low fps", (Func<RunFrames, double?>)(r => st(r, "fps_01pct_low")), true, "0.0"), Tuple.Create("slowest 1% average", (Func<RunFrames, double?>)(r => st(r, "fps_slowest_1pct")), true, "0.0"), Tuple.Create("99% frame ms", (Func<RunFrames, double?>)(r => st(r, "frametime_p99_ms")), false, "0"),
                 Tuple.Create("stutters / run", (Func<RunFrames, double?>)(r => Frames.Stutters(r.Stats)), false, "0"), Tuple.Create("frames over 100 ms", (Func<RunFrames, double?>)(r => st(r, "frames_over_100ms")), false, "0"), Tuple.Create("CPU busy ms", (Func<RunFrames, double?>)(r => st(r, "cpu_busy_ms_median")), false, "0.0"),
-                Tuple.Create("GPU busy ms", (Func<RunFrames, double?>)(r => st(r, "gpu_busy_ms_median")), false, "0.0"), Tuple.Create("game memory GB", (Func<RunFrames, double?>)(r => r.Ram / 1024), false, "0.0") };
+                Tuple.Create("CPU total ms", (Func<RunFrames, double?>)(r => st(r, "cpu_total_ms")), false, "0"), Tuple.Create("game update ms", (Func<RunFrames, double?>)(r => st(r, "update_ms")), false, "0.0"), Tuple.Create("GPU busy ms", (Func<RunFrames, double?>)(r => st(r, "gpu_busy_ms_median")), false, "0.0"), Tuple.Create("game memory GB", (Func<RunFrames, double?>)(r => r.Ram / 1024), false, "0.0") };
             var rows = new List<CmpRow>();
             foreach (var d in defs)
             {

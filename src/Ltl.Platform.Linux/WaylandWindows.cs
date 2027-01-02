@@ -221,7 +221,8 @@ namespace Ltl
         // Whether LastInput goes by input alone, also while a program keeps the screen on.
         public bool TellsTouch => VersionOf("ext_idle_notifier_v1") >= 2 && Has("wl_seat");
         // Nobody uses the PC, but a program keeps the screen on.
-        public bool KeptOn() { w.Sync(); lock (w.Lock) return TellsTouch && idleSince >= 0 && Environment.TickCount64 - idleSince > 2000 && quietSince < 0; }
+        public bool KeptOn() { w.Sync(); lock (w.Lock) return TellsTouch && idleSince >= 0 && Environment.TickCount64 - idleSince > KeptAfterMs && quietSince < 0; }
+        internal int KeptAfterMs = 2000;   // (a check does not wait so long)
 
         // ---- pictures ----
         // The window's own content as a picture; null with the reason when there is none.

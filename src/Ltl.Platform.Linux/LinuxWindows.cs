@@ -93,7 +93,7 @@ namespace Ltl
 
         // When a person last touched the PC at all: by the desktop's notices (KDE, COSMIC, where they tell of input alone), GNOME's own clock, or
         // that of an X11 desktop. Elsewhere nobody says, and work for when the person is away isn't offered (Away.cs).
-        static bool OnX11 => X11Windows.Here && WaylandWire.SocketFile() == null; uint touched;
+        internal static bool OnX11 => X11Windows.Here && WaylandWire.SocketFile() == null; uint touched;
         public bool TellsTouch() { try { return Desktop?.TellsTouch == true || GnomeIdle.Ms() != null || OnX11 && x11.IdleMs() != null; } catch (Exception e) when (e is IOException || e is TimeoutException || e is InvalidOperationException) { Diagnostics.Skipped(e); return false; } }
         public uint LastTouch()
         {
@@ -148,6 +148,7 @@ namespace Ltl
             }
         }
         public int PrimaryHz() => (int)Math.Round(XScreens.Main()?.Hz ?? 0);
+        public int[] AllHz() => XScreens.All().Select(s => (int)Math.Round(s.Hz)).ToArray();
 
         public void SaveShot(int pid, string path, Action<Action> withoutOverlay, Action<string> say, Action<string> error)
         {

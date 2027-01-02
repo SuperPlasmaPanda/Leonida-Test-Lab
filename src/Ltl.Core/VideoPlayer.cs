@@ -41,6 +41,7 @@ namespace Ltl
 
         // The length of the test in the videos, and the moment shown: seconds.
         public double Length { get; } public double At { get; private set; }
+        public List<double> Parts => parts.Select(p => p.Long).ToList();   // (how long each part of the test is on the clock)
         public bool Playing { get { lock (gate) return playing; } }
 
         // shown, failed: called on the player's thread. After each shown it waits for Taken. hold: true while no video may be read (a test is running): it pauses.

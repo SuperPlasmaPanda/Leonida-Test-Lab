@@ -5,9 +5,9 @@
 <p align="center"><img src="docs/img/main.png" width="760" alt="The Play page: one card per build"></p>
 
 <p align="center">
-  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.7"><b>Download 4.0.7</b></a> ·
+  <a href="https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.1.0"><b>Download 4.1.0</b></a> ·
   <a href="docs/USER-GUIDE.md"><b>How to use it</b></a> ·
-  <a href="#new-in-40">New in 4.0</a> ·
+  <a href="#new-in-41">New in 4.1</a> ·
   <a href="#first-benchmark">First benchmark</a> ·
   <a href="#play">Play</a> ·
   <a href="#comparing-builds">Comparing builds</a> ·
@@ -26,7 +26,30 @@ time goes, what the CPU and the graphics card were doing, and what made it stutt
 It is also a launcher: every build you add is a card on the Play page, and Play starts it with your
 own save, your settings and your controller.
 
-## New in 4.0
+## New in 4.1
+
+- **Save backups.** The Test Lab copies your save before a game starts and after it closes. **Saves** on
+  the Play page goes back to one of the last copies.
+- **A page for each build:** the fps of every version you tested, its fps through the benchmark with a picture of each
+  part, and its film if you made one.
+- **Films of a test.** **Film one more run** films the game once more after the counted runs. Click a stutter in a
+  graph and the film plays from a second before it. **Make a video** in Compare puts two builds side by side. (Windows)
+- **Picture quality:** 4K pictures of the same spots in every build, laid over each other with a line to drag.
+- **CNF works** in the Test Lab: it gets through its start screens by itself and runs every test.
+- **The same cars and people in every build** the Test Lab supports, also in the Linux builds.
+- **Shaders are used again.** Add another version of a build and the Test Lab offers to copy the shaders you have, so only
+  the missing ones have to be made.
+- **CPU total:** the CPU work of one frame, added up over all threads of the game. **Game update:** how long the game's
+  own update of a frame takes.
+- **Fairer places.** The leaderboards rank a build only against builds with the same resolution, upscaler mode and
+  Ray Reconstruction setting.
+- **An update can be taken back,** also when the new version doesn't open.
+- **Clean up space** shows what each build takes on your disk, and you pick what goes.
+- **It checks itself.** If a build ignored a setting or sat at an fps limit nobody chose, the Test Lab tells you.
+
+<details>
+<summary><b>New in 4.0</b></summary>
+<br>
 
 - **One benchmark.** One button runs five parts after each other: the camera flight, the same street
   at night, the deck spin, a road and the coast, in one start of the game. You get one result, the average of the five.
@@ -56,6 +79,8 @@ own save, your settings and your controller.
 
 Your earlier results stay on your PC, but they aren't on the leaderboard any more. It was another test:
 the streets were busier then and motion blur was mostly on, so they can't be compared with new ones.
+
+</details>
 
 <details>
 <summary><b>New in 3.0</b></summary>
@@ -111,17 +136,17 @@ Every change is in the [changelog](CHANGELOG.md).
 
 ## Download
 
-Get the file for your system from the [4.0.7 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.0.7).
+Get the file for your system from the [4.1.0 release page](https://github.com/SuperPlasmaPanda/Leonida-Test-Lab/releases/tag/v4.1.0).
 
 **Windows 10 or 11**
 
-1. Download `Leonida-Test-Lab-4.0.7.zip`.
+1. Download `Leonida-Test-Lab-4.1.0.zip`.
 2. Unpack it anywhere and open `Leonida Test Lab.exe`. Nothing gets installed.
 3. The first start asks where your game is (your own dump; no game files are in here).
 
 **Linux (64-bit)**
 
-1. Download `leonida-test-lab-4.0.7-linux-x64.tar.gz`.
+1. Download `leonida-test-lab-4.1.0-linux-x64.tar.gz`.
 2. Unpack it anywhere and start `leonida-test-lab`. It is one file with everything inside.
 3. The first start asks where your game is.
 
@@ -160,7 +185,7 @@ Settings > General > **Benchmark page: Full** shows it all at once.
 
 After that, **Run a test** has every option. It is always the same test, the **Benchmark**: about 5 minutes a run, in one
 start of the game. The result is the average of the five parts, each counting the same, and each part's own fps and 1% low
-are shown below it. Everything in the scene is the same in every run (see [New in 4.0](#new-in-40) for where it isn't yet).
+are shown below it. Everything in the scene is the same in every run.
 
 A build that can't run the whole Benchmark is timed on the deck alone, and the window says so. Such a result is never ranked
 with the others.
@@ -306,7 +331,8 @@ The map of every analysis feature is [FEATURES.md](FEATURES.md).
   results, after your first Community test. Each question shows an example of what is sent, and Settings changes all three any time. Bug reports are public, on this page's Issues; one about a crash also holds the game's
   settings, the last 60 lines of its log and its first errors, how far it got, its last 30 seconds (memory, card, fps), what
   changed since the build last worked, your free space and kind of drive, and which known overlays are open. None of them carries your name, your PC's name, folders, saves or pictures. Apart from
-  that the Test Lab only goes online to add or update a build or a build pack, compile one, get a tool,
+  that the Test Lab only goes online to add or update a build or a build pack, read its small file of fixes for single builds when it opens (Settings turns this off),
+  compile one, get a tool,
   check for its own update, show the community board, look whether a bug you reported is fixed, and fetch the list of names for
   the graphics card's work once a day.
 - **One permission prompt (Windows).** The first benchmark of a session asks once, for a small helper
@@ -339,8 +365,8 @@ The map of every analysis feature is [FEATURES.md](FEATURES.md).
 - **The game closed with "device removed".** The graphics card's driver dropped the game, most often
   because its video memory ran out. The run's crash record says which. Lower the build's settings or
   resolution, or close other programs that use the card.
-- **You can't see the Stop button during a test.** With one screen, the game covers the Test Lab. Click the
-  Test Lab in the taskbar, then press Stop.
+- **You can't see the Stop button during a test.** With one screen, the game covers the Test Lab. Hold Esc
+  for 2 seconds, or click the Test Lab in the taskbar and press Stop.
 - **A build will not start or compile.** The run's folder has the game's log and the build log, and
   Analysis > Problems lists the errors it found.
 - **Found a bug in the Test Lab?** Press the bug button in the title bar.

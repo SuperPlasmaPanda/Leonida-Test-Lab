@@ -64,7 +64,7 @@ namespace Ltl
                 {
                     if (!File.Exists(RouteFile(route))) result.Errors.Add("Route file is missing for " + route);
                     // (a build that is fetched first is not known yet: the runner asks again)
-                    else if (Directory.Exists(tree) || File.Exists(exe)) { if (RouteBench.NotYet(Os.Name, RouteFile(route), Engine.OfTree(tree, exe: exe), lines) is string notYet) result.Errors.Add(notYet + "."); }
+                    else if (Directory.Exists(tree) || File.Exists(exe)) { if (RouteBench.CantFly(RouteFile(route), Engine.OfTree(tree, exe: exe), lines, exe != "" ? exe : Engine.FindExe(tree)) is string cant) result.Errors.Add(cant + "."); }
                     if (string.IsNullOrEmpty(Engine.OfTree(tree, exe: exe).Flight) && ((Os.Processes.FlightHost() ?? RouteBench.Host()) == null || !RouteBench.HasProfiles()))
                         result.Warnings.Add("The camera-flight benchmark (ltl-route-bench.dll and VISE's game profiles) is missing from " + Words.Folder("Data\\App\\RouteBench") + ". This route needs a build with its own script host or a compatible VISE plugin. The deck spin (Run a test > More options) works without it.");
                 }
@@ -89,6 +89,7 @@ namespace Ltl
                 var hurt = Os.Crashes.DriverHurt(U.PcStarted()); if (hurt != null) result.Warnings.Add(hurt + ".");   // (since the PC was started)
                 var program = exe != "" ? exe : Directory.Exists(tree) ? Engine.FindExe(tree) : null;
                 if (CardUpscaler.Note(CardUpscaler.OnAmd(Os.Cards.Main(), Os.Cards.All()), w => File.Exists(program) && ExeWords.Has(program, w, true), lines.Skip(1)) is string noDlss) result.Warnings.Add(noDlss);
+                if (File.Exists(program) && DlssFile.Note(program, Engine.OfTree(tree, exe: program)?.Env, wait: true) is string noFile) result.Warnings.Add(noFile + ".");
                 var detour = Os.Cards.Detour(); if (detour != null) result.Warnings.Add(detour);
                 if (Os.Windows.Locked()) result.Warnings.Add(LockedNote);
                 var plan = PlanTools(r, report: false);

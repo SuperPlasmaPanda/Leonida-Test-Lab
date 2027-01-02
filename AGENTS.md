@@ -132,6 +132,7 @@ runs on this PC's graphics card and lowers the fps of a run: have the person unl
 | `try_version` | try a new version of the Lab beside this one: self-checks in a copy, one short test, its result against this Lab's, closed again |
 | `full_check` | check a new version from front to back, in a copy: self-checks, window and pages, a tick in Settings, and with a build both tests, a trial flight, a standstill after a result and a minute of Play; with a Hustler build its shaders too. One list: passed, failed, not checked. Goes on by itself; call again with the name |
 | `lab_window` | use the window without it coming to the front: list what can be pressed, press it, take pictures, open and close its windows. Use this, not UI Automation or the mouse |
+| `fps_limit` | whether the fps of a recording were held at a limit (a cap or V-Sync), judged by its frames; reads files only |
 | `shader_jobs` | make the shaders of several builds one after another, in the window, at low priority; gives way to Play, games, the person's tests and timed jobs. Only for shaders the person asked for |
 | `cancel_queued` | take queued tests out (by run, by setup, or all) |
 | `pause_queue` | pause or resume the queue |
@@ -286,7 +287,10 @@ already under way waits the same way before it starts its game. The Test Lab onl
 **A run's own numbers** (`frames` in run.json): `hitches` is the stutter count shown everywhere (a frame over twice the
 median of the 60 before it and 8 ms over it; neighbours are one); `stutters` is the older count (over twice the whole
 run's median), kept for older runs and the community board. `fps_1pct_low` is the 99th percentile frame, `fps_slowest_1pct`
-the average of the slowest 1%. `places`: the same numbers for each place of a flight through several. `game_file` is the
+the average of the slowest 1%. `cpu_total_ms`: the CPU time of one frame over all the game's threads (lower = needs less CPU; same PC only; spinning
+threads and shaders being made count, a build's helper programs don't), where `cpu_busy_ms_median` is the drawing thread's alone. `update_ms` (also
+in `places`): how long the game's own update of a frame took, without its wait for the drawing; near the frame time = the update holds the fps back.
+Only in flights by the Lab's flight add-on since 4.1, and left out where a build's frame loop doesn't fit the frames timed. `places`: the same numbers for each place of a flight through several. `game_file` is the
 program's own fingerprint, `game_file_changed_since` the runs of the same setup made with another one.
 `<run>-game-settings.txt`: the settings the game held in its memory while timed (`HeldSettings.cs`; not there when the
 build does not keep them where the game does). Builds are not made alike for a test: `compare` says what the game held
@@ -408,11 +412,12 @@ The keys:
 | `RETRY=1` | set by the runner on the one extra try of a run whose game closed by itself before it was timed. The first try's log, crash note and tables are in `first-try` in the run's folder |
 | `PRELOAD=1` | run the build's own `victory preload` (all shaders translated, pipelines made) before the game, with the same victory.exe and home; `PRELOAD_MINUTES=<n>` caps it (default 120); output in `<run>-preload.log/.err`. `PRELOAD_SETTINGS=1` also passes the run's own `VICTORY_*` lines to the preload |
 | `WPR=<profiles>` | a Windows Performance Recorder trace of the whole run (wpr.exe, part of Windows, run by the helper): `<run>-wpr.etl` by default. Set `WPR_CSV=1` to also create `<run>-wpr.csv` with tracerpt. Profiles: `VirtualAllocation` (every VirtualAlloc/VirtualFree with its call stack: who holds the big blocks), `ReferenceSet`, `ResidentSet`, `Pool`, `CPU`, `GPU`, `DiskIO`, `FileIO`; a comma list. `WPR=0`: no WPR trace, whatever Settings says |
+| `VIDEO=1` | the run is filmed, for its video: the game's window only, up to 75 pictures a second, no sound, by FFmpeg (gotten the first time) with the card's own encoder. **The run never counts** (filming costs some fps): the Benchmark window's "Film one more run" makes `<name>-video` after the counted runs. The timed seconds become `Data\Videos\<build> - <test> - <when>.mp4`, the run's folder gets `video.txt`. Not filmed with less than 23 GB free; the newest 3 of each build and test stay, 15 GB in all (`VideosGB=` in Settings.txt). Windows only |
 | `RGP=1` / `RGP=0` | an AMD Radeon GPU Profiler capture of one frame, taken after the timed seconds (`<run>.rgp`; AMD cards, RX 5000 and newer; AMD's Radeon Developer Tool Suite, "Get it" in the Tools window) / none, whatever Settings says. Its own leaderboard (RGP) |
 | `CARDTIMES=1` | the build's own timer of each pass on the card (`<PREFIX>_CARD_TIMES`, every larp-family build has it, no shader rebuild): the analysis gets "Where the card's time goes, pass by pass" and `card-times.csv`; the passes join `best_of_builds`, `guard` and `update_changes` as "card: <pass>". Such a run goes on a list of its own ("Card times") |
 | `TRIAL=1` | a try of a new flight or add-on (`trial_test` writes it): on no leaderboard, never shared or reported. With it: `ADDON=<file>` uses this flight add-on for the run in place of the Lab's own, `TRIAL_STOP=1` stops the flight at the first fault its route tells of (`bench route: trial: ...`) |
 | `AFTER=1` (or seconds, up to 60) | a diagnostic recording made after the timed seconds while the game still runs, so the timed numbers never pay for it: Windows' recorder (CPU, card, disk; any card) to `<run>-after-wpr.etl`. On Linux the Lab's own recorder does it (`<run>-after-recording.perf`: perf, Hotspot and Firefox' profiler open it), and the system asks for administrator rights the first time in a session. The run stays on the plain leaderboard |
-| `INI=<key> = <value>; ...` | options written into this run's own copy of the save's settings file (`7952987A\settings.ini`; an existing key is set in place, a new one added; the events list them). For builds that read options only from that file (CNF 1.0.9 dropped its LARP_ upscaler, frame-rate and frame-generation switches). The benchmark save itself is never changed. Every test gets `motion_blur = off` there without asking, and `<PREFIX>MOTION_BLUR=0` where the build has a switch of its own (`TestBlur.cs`); a test that names motion blur, here or by the switch, keeps its own value and is ranked apart |
+| `INI=<key> = <value>; ...` | options written into this run's own copy of the save's settings file (`7952987A\settings.ini`; an existing key is set in place, a new one added; the events list them). For builds that read options only from that file (CNF 1.0.9 dropped its LARP_ upscaler, frame-rate and frame-generation switches). A build with a home of its own in tests (a pack's `home`, CNF) gets them in its settings file there, over the pack's `ini` lines; `[section] key = value` names a section. The benchmark save itself is never changed. Every test gets `motion_blur = off` there without asking, and `<PREFIX>MOTION_BLUR=0` where the build has a switch of its own (`TestBlur.cs`); a test that names motion blur, here or by the switch, keeps its own value and is ranked apart |
 | `PRESS=0` | the Test Lab sends no key presses to the game's window (it presses Enter every 2 s until the world by default, and Space too after a quiet minute); the game's start screens are shown as they are |
 | `OWNWAY=0` | the game's "press" screen and its second black after the first picture stay, and keys are pressed all the way (else both are left out and only the account's choice gets a key: src/Ltl.Core/OwnWayIn.cs) |
 | any `NAME_SOMETHING=value` the Test Lab does not know | passed to the game as written, with one event line (a new build's new setting works without a change to the Test Lab) |
@@ -428,9 +433,10 @@ The keys:
 | `GUARD=0` | no controller block (do not use for benchmarks) |
 | `WHEN=now` | an agent's test that doesn't wait until the person is away (they asked for it now) |
 | `HOOK=0` | do not ask a Lab-ready build for anything (the Lab hook, `hook/SPEC.md`); for measuring what the hook costs. `HOOK=2`: ask it for its timings by pass and job too (detail; costs a few percent of fps, so not for fps comparisons). Default: frames and shader state only |
-| `LOCKED=0` | the older version of the deck spin or camera flight. Without it both are locked (`LockedTest.cs`): cars, people, traffic lights, wind, clouds, time, weather, camera and starting moment are the same in every run, by the Lab's add-on and the routes `*-locked.txt`. Locked only as they come (44 s, the Lab's own input), on Windows in every VIctory or Hustler build, also one with a script host or loader of its own (the add-on goes in front of its hook; two tries that never reach the world, and the older version runs: `LockedTest.GaveUp`), and elsewhere in a kind of build whose pack says `locked_tests=1` (seen to work there: nativ64 and PengVIn on Linux). `LOCKED=1` tries it in any other: such a run is never shared; `run.json` says `locked`. One that started late, had to begin again or flew without its city loaded is not counted and says why (`LockedTest.Missed`). A locked result and one of the older version are never compared or averaged. **A test that would fall back to the older version without `LOCKED=0` is refused before the game is started** (`LockedTest.WhyOlder`; also `ROUTE=benchmark` with `PRESS=0`, `GUARD=0`, `ADDON=` or an input script of its own), by the tools at once and by the runner for a queue file; warm-ups and trials are not. Only a person's own test goes on (`FROM=window`, which the window writes after it has asked them: never write it yourself). In the tools: `older_version`. |
+| `LOCKED=0` | the older version of the deck spin or camera flight. Without it both are locked (`LockedTest.cs`): cars, people, traffic lights, wind, clouds, time, weather, camera and starting moment are the same in every run, by the Lab's add-on and the routes `*-locked.txt`. Locked only as they come (44 s, the Lab's own input), in every kind of build on Windows and Linux except PS5 ones, also one with a script host or loader of its own (the add-on goes in front of its hook). Nobody has to have seen it work there: a run counts only when its own log proves it (`LockedTest.Unproven`), and one that doesn't is a bug to look into. In a build with a host of its own, or of a kind whose pack has no `locked_tests=1`, two tries that never reach the world end it until the program changes (`LockedTest.GaveUp`). `LOCKED=1` tries it once more: such a run is never shared; `run.json` says `locked`. One that started late, had to begin again or flew without its city loaded is not counted and says why (`LockedTest.Missed`). A locked result and one of the older version are never compared or averaged. **A test that would fall back to the older version without `LOCKED=0` is refused before the game is started** (`LockedTest.WhyOlder`; also `ROUTE=benchmark` with `PRESS=0`, `GUARD=0`, `ADDON=` or an input script of its own), by the tools at once and by the runner for a queue file; warm-ups and trials are not. Only a person's own test goes on (`FROM=window`, which the window writes after it has asked them: never write it yourself). In the tools: `older_version`. |
 | `ROUTE=benchmark` | the benchmark: the camera flight, the same street at night, the deck spin, a road and the coast, in one start of the game (`routes\benchmark.txt`, `benchmark-locked.txt`; made from the files of the two tests and of Four places by `tools\ltl-route-bench\places\benchmark.py`, whose list `PARTS` says which; the last three have cars and people of their own, `own` in the route). run.json `places` has each part's numbers; the run's own fps and lows are their average, each part counting the same (`FlightPlaces.Overall`). A run timed in other parts is another test |
-| `ROUTE=four-places` | the flight through four places (city, the same street at night, island road, coast), a result for each; about 7 minutes a run. The same cars, people, weather and time in every run. On Linux, like the locked tests, only where the pack says `locked_tests=1` (nativ64, PengVIn) or as a try with `LOCKED=1`. Its places share 160 cars, so its city is not the camera flight's: never compare the two. Never shared: the board has one camera flight. To change a place: `places/head.txt`, `python tools/ltl-route-bench/places/make.py record <file>`, that file flown once with `trial_test`, then `make.py route <the run's -route.txt>` |
+| `ROUTE=picture-spots-locked` | the picture test (`PictureTest.cs`; the window "Picture quality" under More queues it, with the build at 3840x2160 and DLAA, or without an upscaler where the card or build has none): fixed spots in one start of the game, cars, people, hour and weather the same in every run, a picture of each as in the benchmark's parts (`PartPictures.cs`). Nothing is timed: never counted, ranked or shared, and there is no score. Spots: `places/spots.txt`, then `places/spots.py`. `spots.py <list> picture-<name>-locked.txt` makes a route of candidate places; put into `Data\Tools\RouteBench`, `ROUTE=picture-<name>-locked` takes their pictures the same way |
+| `ROUTE=four-places` | the flight through four places (city, the same street at night, island road, coast), a result for each; about 7 minutes a run. The same cars, people, weather and time in every run. In the same builds as the locked tests. Its places share 160 cars, so its city is not the camera flight's: never compare the two. Never shared: the board has one camera flight. To change a place: `places/head.txt`, `python tools/ltl-route-bench/places/make.py record <file>`, that file flown once with `trial_test`, then `make.py route <the run's -route.txt>` |
 | `TIMER=0` | leave out the Lab's card timer (`timer/cardtimer.cpp`), which is in every run by default and costs about 2% of the fps, all of it the crash breadcrumbs, one where the card's work changes kind (Hustler 5, deck spin, two runs each, 26 Dec 2026: 44.2 and 44.3 fps with it, 45.5 and 45.2 with `DRED=0`; before 4.0 there was one after every draw: 42.4 and 42.4). Where Direct3D is too old for the lighter ones it still writes one after every draw (the timer's log says which). So compare a run with it only with runs with it. It reads, in any build: the card's time by pass, the render and output size, ray tracing, video memory by kind, shaders built, waits, stutters and what happened in them, and the card's crash (Windows' DRED breadcrumbs; on Linux the Lab's own, `timer/linux/SPEC.md`; into `<run>-gpu-crash.txt`). Community board runs leave it out. `DRED=0`: the timer without crash breadcrumbs. `GPUCRASHTEST=<seconds>`: the timer removes the card from the game at that time, as a card crash does (harmless to the PC), to test the crash report. |
 | `CAP=keep` | keep this test's own frame cap, V-sync and pacing lines. Without it every timed run is uncapped (20 Dec 2026): the build's no-cap lines (frame rate unlimited, or 1000 where the build takes no "unlimited"; V-sync off; frame pacing off where the build has it) go over the launcher's and the test's, and other cap keys are left out; `<run>-uncapped.txt` lists what was put in. Warm-ups (`<setup>-warm`) keep their caps. `queue_benchmark` and `explore_setting` add it when a cap setting is asked for |
 | `COMMUNITY=1` | a Community test (Run a test > Community test writes it): shared on its own when Share my benchmark results is on. Other runs go only with `community_share` |
@@ -505,6 +511,7 @@ build tested before, so its launcher's settings are known); then `KEY=value` lin
 - `Benchmark save\`: the save every run starts from. Do not change it.
 - `Cache\<build>\`: each build's shader caches. `Tools\`: Rust and Microsoft's C++ files for compiling.
 - `My save\`: the person's own save for Play. Do not touch.
+- `Save backups\`: its last versions, one .zip each (the window's Saves on the Play page). Do not touch: they may be all that is left of a save.
 
 ## Rules
 
@@ -520,6 +527,8 @@ VIctory and its forks are built into the Test Lab. Every other kind of build is 
 file in the Test Lab's GitHub repo (`packs/<name>.txt`), downloaded into `Data\App\packs` only when a build of
 that kind is added and the user agrees. `list_packs` lists every pack, whether it is on this PC and what it
 needs; `list_engines` (or `Data\App\engines.txt`) lists what is usable now.
+
+**Rules for single builds** (`rules/builds.txt`, `src/Ltl.Core/BuildRules.cs`): settings one build must or must not get, read from public `main` each time the Lab opens. The lines, what they can't do and how a change goes online: `rules/README.md`. `run.json` `build_rules`: what they changed in a run. Runs of one build with different rules are never averaged together. `set_option BuildRules 0` turns the reading off.
 
 **Builds that are the game's own program (Hustler and what comes of it)** need no pack and no steps by hand (`src/Ltl.Core/Hustler.cs`, Windows only).
 Told by what the files are, never by a name: the program has a section `.pcdata` that begins with `HUSTLER` and names the library beside it,
@@ -568,9 +577,9 @@ C# on .NET 10, in parts (each a folder in `src`). Everything that is the same on
 - `Ltl.Cli`: `ltl`, the agent commands on Linux without the window. `timer/linux`: the frame timer (C); build it with `timer/linux/build.sh`.
   `timer/linux/ffmpeg.sh` builds the small FFmpeg (LGPL) the Linux Lab shows videos with; its source has to lie beside every Linux download.
   The camera flight for Linux (`app/linux/libltl-flight.so`) is not in the repository: building the Lab on Linux builds it (Rust and g++ needed) when it is missing or its source has changed.
-- Linux checks: `ltl selftest` (all, about a minute) or `ltl selftest <words>` (only the checks with these words in their name, under a second: while you work on one part); `xvfb-run src/bin/Lab-linux/leonida-test-lab --selftest [words]` (the window and its dialogs too, no Windows and no game needed; it writes `Data/Results/Internal/selftest.txt` beside the program); `ltl windowcheck <program> <arguments> <pictures folder>` (every job with a game's window, on `tests/linux-game`);
-  `python3 tests/parity.py` (every command, key and setting has a row in `docs/linux-parity.md`). `build-linux.sh` makes the download.
-  The card timers without a game: `tests/card-timer-linux.cpp` (Linux), `tests/card-timer-parts.cpp` and `tests/card-timer-hooks.cpp` (Windows, or wine); each says on top how to build it.
+- Linux checks: `ltl selftest` (all, by several processes at once, under half a minute) or `ltl selftest <words>` (only the checks with these words in their name, under a second: while you work on one part); `ltl selftest --one` makes all in one process, one after another, and `ltl selftest --part 2/4` only what the second of four does, to look for a fault (`src/Ltl.Core/Checks/CheckParts.cs`; every check makes what it needs itself, so that it runs in any part or alone); `xvfb-run src/bin/Lab-linux/leonida-test-lab --selftest [words]` (the window and its dialogs too, no Windows and no game needed; it writes `Data/Results/Internal/selftest.txt` beside the program); `ltl windowcheck <program> <arguments> <pictures folder>` (every job with a game's window, on `tests/linux-game`);
+  `python3 tests/frame_timer_soft.py` (the kept frame timer in a small game, on Mesa's software card), `python3 tests/parity.py` (every command, key and setting has a row in `docs/linux-parity.md`). `build-linux.sh` makes the download.
+  The card timers without a game: `tests/card-timer-linux.cpp` (Linux), `tests/card-timer-parts.cpp` and `tests/card-timer-hooks.cpp` and `tests/card-timer-picture.cpp` (the game's own frame saved, `timer/picture.h`) (Windows, or wine); each says on top how to build it.
   The camera flights on Linux without a game: `python3 tests/flight-linux.py <route file> ...` flies them through `libltl-flight.so` in a stand-in
   (`tests/flight-game-linux.cpp`): the locked benchmark and Four places in 1 to 2 minutes, or with `--real-time` as long as they really take. GitHub flies the locked benchmark so.
   The results website: `node tools/report-relay/test.mjs` (its numbers, and example uploads the Lab makes) and `node tests/website.mjs`
@@ -579,6 +588,10 @@ C# on .NET 10, in parts (each a folder in `src`). Everything that is the same on
 
 Windows: build with `build.cmd`; the result is `src\bin\Lab\Leonida Test Lab.exe`, one file with .NET inside.
 
+**Every reported bug has a test that stays.** `tests/reported-bugs.txt` lists each report (GitHub, testers, Max) with the check that keeps it from
+coming back. Fixing a report means adding its lines there, with a check that fails without the fix. `python3 tests/reported-bugs.py` (Linux, under 3
+minutes) runs all of them; neither download can be packed before it passed on the committed source. Never put a person's name, folder or a PC's ids in a test.
+
 The Windows download of a release is packed by `tools/pack-windows` alone (how: the top of its `Pack.cs`), never by hand;
 `pack-windows check <zip>` checks a finished one.
 
@@ -586,7 +599,18 @@ The locked routes' cars and people come from recordings of the game's own traffi
 (8 s; `check` only compares; its top says how a new recording gets in, `places/sources.txt` which recording each place has), and runs the route tools'
 tests. `places/check.py <route>` looks for faults in a route before it is flown, `places/after.py` goes through a run that was watched.
 
+What each build accepts, refuses and caps at its start is in `tools/build-sheets` (how a new version is studied: its README.md). `tools/fake-builds` makes stand-ins from
+that, and the self-checks named `stand-in builds` start them with what the Lab gives in Play and in a benchmark. Change how a build is started: run those.
+
 `sh tools/trial-merge.sh <branch> ...` joins branches in a folder of its own and says what clashes and which checks fail. It pushes nothing.
+
+**The next version is always put together.** A finished part goes in with `python3 tools/together/ready.py <branch>` (private copy only): it is joined with
+`next` and everything else that is ready, checked on Linux and Windows and packed, and only then `next` moves. Nobody merges into `next` by hand. What
+fails or clashes comes back in words. When GitHub starts no jobs, `tools/together/together.py here` does the same without it (how: its top).
+
+**A release is made by one command**, `tools/release/release.py` (how: its top), on the PC that is signed in to GitHub and Cloudflare: it packs
+(`.github/workflows/pack.yml`), waits for the checks, tries the packed Lab, has every build tried, scans, publishes, updates the website and presses Update in a copy. Without
+the owner's yes for that very version it puts nothing online. `--dry` is a practice. After changing it: `python3 tests/release.py`.
 
 **Publishing a release: "Set as the latest release" is ON** (API: `"make_latest": "true"`), so that GitHub's page shows the newest one.
 2.0.13 carried that mark until 4.0.0, as a step for older Labs: a Lab before 2.0.13 asks GitHub for the "Latest" release alone and
@@ -621,6 +645,8 @@ Where a decision lives:
 | `src/Ltl.Core/AgentTrials.cs` | The tools for whoever works on the tests: trial_test, same_runs, memory_from_start, pc_turn, crash_info, try_version, full_check |
 | `src/Ltl.Core/Away.cs` | Agents' tests only while the person is away: when that is, and which tests wait |
 | `src/Ltl.Core/AgentWindow.cs` | The tools that use the window: lab_window, shader_jobs |
+| `src/Ltl.Core/BuildSpace.cs` | What each build takes on the disk, for Clean up space: what may go, and what always stays (saves, a person's own folder, what a link leads to) |
+| `src/Ltl.Core/SavePlaces.cs` | Which files are saves, for everything that deletes; clearing a build's shaders without the saves beside them |
 | `src/Ltl.Core/ShaderThreads.cs` | How many threads a shader warm-up may use: by the processor and the free memory; the builds' own settings for it |
 | `src/Ltl.Core/ShaderLine.cs` | The line of builds whose shaders are to be made, and what it gives way to |
 | `src/Ltl.Core/FullCheck.cs` | A new version checked from front to back: its steps, the program that goes through them, the list |
@@ -646,12 +672,16 @@ Where a decision lives:
 | `src/Ltl.Core/Data.cs` | What the window and the agent read about runs: their settings, pictures, PresentMon numbers, frames, and the builds tested before |
 | `src/Ltl.Core/deck.cs` | Leonida Test Lab: is this picture the benchmark's spot (the close view on the deck after loading, before the camera pulls back)? It is compared wit... |
 | `src/Ltl.Core/Engine.cs` | The programs that run GTA VI on a PC ("engines") |
+| `src/Ltl.Core/SaveBackups.cs` | The person's save: copied before and after Play, which copies stay, and the way back to one (the window: `Ui/Saves.cs`) |
 | `src/Ltl.Core/KeptDownloads.cs` | The file each build came as, kept in the Lab's folder to put the build back: the limit, what is kept, why one was not |
+| `src/Ltl.Core/TakeOver.cs` | What another version of a build takes over from the one that is here: a copy of its shaders, Play settings and note, and how far that is. No tool of its own: `lab_window` presses its button |
+| `src/Ltl.Core/ShaderPlaces.cs` | Where a build's shaders can be besides its cache in the Lab: its own folders, its launcher's, a version no longer in the Lab. Only read; `TakeOver.Begin` copies from them before Play, a warm-up or a test. What the driver and Windows keep (DXCache, D3DSCache) is never copied, the driver finds it by itself |
 | `src/Ltl.Core/Hustler.cs` | Builds that are the game's own program made for Windows: known by what they are, made from the player's game, their settings files |
 | `src/Ltl.Core/FlightPlaces.cs` | A camera flight through more than one place: a result for each, and the whole's as their average |
 | `src/Ltl.Core/TestBlur.cs` | Motion blur off in every test, what the game really had, and which finished runs had it off |
 | `src/Ltl.Core/HeldSettings.cs` | The settings the game itself holds while it is timed, read from its memory (never written). A new version of the game needs a new Version in it |
 | `src/Ltl.Core/PartPictures.cs` | One picture of each part of the benchmark (`part-<n>-<name>.png` in the run's folder), taken 3 s of the game's clock before that part is timed, so the same moment in every build, in the size the game draws (a screen of another shape stretches it: `ShotCrop.Shown`). A new version of the game needs its clock's place in it (the size's is in `HeldSettings.cs`). Never uploaded; the oldest go above 2 GB |
+| `src/Ltl.Core/PictureTest.cs` | The picture test: its queue lines and the build's settings for it, its runs, what a picture was really drawn with, and the marking of what differs |
 | `src/Ltl.Core/PlayTimeline.cs` | What a game did while it was played, one line a second, and its last two minutes for a crash record |
 | `src/Ltl.Core/StutterPlaces.cs` | Where on a camera flight the stutters are, and whether they come back in every run |
 | `src/Ltl.Core/Frames.cs` | A run's frames (PresentMon's file), its statistics, the PC's activity, and the frame breakdown (frames.md, frametimes.png, pc-activity.png) |
@@ -693,10 +723,11 @@ Where a decision lives:
 | `src/Ltl.App.Wpf/Ui/FirstTestChecks.cs` | The self-checks of the first test and of what the Benchmark page shows when |
 | `src/Ltl.Core/CompileProgress.cs` | How far a build is with its shaders, from its own output, its cache folders and its process: steps, counts, time left in a step |
 | `src/Ltl.App.Wpf/Ui/BenchTable.cs` | Benchmark mode's table (see Bench.cs): a row per build with its best setup, its columns, menu and badge, and its runs under it |
+| `src/Ltl.App.Wpf/Ui/BuildPage.cs` | One build's page: its newest film, the fps of each of its versions, its fps through the benchmark with a picture of each part, and the click on that graph that shows the place in the film; its checks are in `BuildPageChecks.cs` |
 | `src/Ltl.App.Wpf/Ui/PickedBuild.cs` | The leaderboard before advanced mode is on: the short list and the build picked in it, its fps through the benchmark beside another build's, its runs; and where the running test's row stands |
 | `src/Ltl.App.Wpf/Ui/ChartView.cs` | The Analysis window's own charts: drawn from the numbers (Analysis.ChartSpec), so they answer the mouse |
 | `src/Ltl.App.Wpf/Ui/AllSettings.cs` | "Settings of all builds" (Play page): every build's common settings side by side, and one pick for all of them, written into each build's own Play settings and filled into the Benchmark window (`SameForTests` in Settings.txt); what each build calls a setting is in `src/Ltl.Core/SameSettings.cs` |
-| `src/Ltl.App.Wpf/Ui/Cleanup.cs` | The window's own message boxes (in its look), and "Free up space": what the Test Lab keeps on the disk that can be made again, to delete after a se... |
+| `src/Ltl.App.Wpf/Ui/Cleanup.cs` | The window's own message boxes (in its look), and "Clean up space": a page with what each build takes on the disk (BuildSpace.cs); the person picks what goes |
 | `src/Ltl.App.Wpf/Ui/Compare.cs` | Compare: A and B, marked on the leaderboard (a click: A, then B; again: out), their numbers side by side, and the export |
 | `src/Ltl.App.Wpf/Ui/Crop.cs` | Pictures are shown as the game alone: the game window's title bar and any black bars round the picture are cut off when a picture is shown |
 | `src/Ltl.App.Wpf/Ui/Dash.cs` | Benchmark: memory (RAM, VRAM), what holds a build back (CPU or GPU), the test's conditions, and the tools under the leaderboard: frame times, bottl... |
@@ -709,12 +740,14 @@ Where a decision lives:
 | `src/Ltl.App.Wpf/Ui/MainWindow.cs` | The Test Lab window: what is running, what is next; Play, Benchmark, add... |
 | `src/Ltl.App.Wpf/Ui/MainPlay.cs` | Play as the window does it (see MainWindow.cs): starting a build, what is watched while it runs, and how it ended |
 | `src/Ltl.App.Wpf/Ui/MainRequests.cs` | What an AI agent asks of the window (Results\Internal\agent-requests, written by Agent.AskWindow): only the window can do it |
+| `src/Ltl.Core/WayBack.cs`, `src/Ltl.App.Wpf/Ui/GoBack.cs` | Going back to the version before an update: what is kept, and who asks. A new list of the Lab goes in `WayBack.Lists` |
 | `src/Ltl.App.Wpf/Ui/SwapProgram.cs` | The Lab starting itself again, and a newer Lab program put in this one's place (see Update.cs) |
 | `src/Ltl.App.Wpf/Ui/More.cs` | What helps when optimizing: is a gap real or noise, the fair A/B test (A and B again in turns), "Benchmark again", the check for busy background pr... |
 | `src/Ltl.App.Wpf/Ui/Pad.cs` | A controller in Play: the D-pad or left stick moves between the library cards (the card under the ring is picked), Cross / A plays it, Options / St... |
 | `src/Ltl.App.Wpf/Ui/PlayMore.cs` | Play, the launcher side: what other launchers show next to Play (DESIGN.md has the list) |
 | `src/Ltl.App.Wpf/Ui/PlayBuild.cs` | What the Play page can do with one build beside playing it: its changelog, and what its own launcher offers (controls, the NVIDIA fix, zipped logs) |
 | `src/Ltl.App.Wpf/Ui/PlayShaders.cs` | A build's shader cache on the Play page: its size, warming it up, clearing it; and the runtimes a build needs |
+| `src/Ltl.App.Wpf/Ui/Versions.cs` | The question whether a new version takes over the shaders, and, once it works, whether the other one goes |
 | `src/Ltl.App.Wpf/Ui/ShaderJobs.cs` | The line of shader jobs worked through, one build after another |
 | `src/Ltl.App.Wpf/Behind.cs` | The Lab's windows stay behind the person's while an agent uses them (Windows) |
 | `src/Ltl.App.Wpf/Ui/PlaySettings.cs` | Play mode's own settings for a build: what Play passes to the game, editable, kept in Data\PlaySettings\<build>.txt (KEY=value lines, on top of the... |
@@ -723,12 +756,15 @@ Where a decision lives:
 | `src/Ltl.App.Wpf/Ui/Polish.cs` | Toasts (bottom right, inside the window) and the small motions (DESIGN.md: 120 to 200 ms, eased, off when Windows turns animations off) |
 | `src/Ltl.App.Wpf/Ui/Reading.cs` | What the window reads in the background: the results, made into the leaderboards for Series S and X and the newest tests, and the builds of the BUILD menu |
 | `src/Ltl.App.Wpf/Ui/Rows.cs` |  |
+| `src/Ltl.Core/LeftOut.cs` | What a run did not draw: effects and shaders left out by a setting, by the build itself or for the driver, and its draws a frame. Only what is known, never blame; a new build's wording goes in here, by shape |
 | `src/Ltl.Core/SettingsInfo.cs` | What a setting is, for Play mode's Advanced list: a plain name, a one-line hint, a group, the kind of value and the values it takes |
 | `src/Ltl.App.Wpf/Ui/Share.cs` | Share: a picture of a result (one setup, or A against B) to post anywhere: the fps and lows, where the frame time goes, this PC's parts, and the se... |
-| `src/Ltl.App.Wpf/Ui/Slider.cs` | Compare pictures: A and B's picture of each part of the benchmark (`PartPictures.cs`; older runs: of the deck) on top of each other, with a divider to drag, zoomed and moved together: left of it is A, right of it is B |
+| `src/Ltl.App.Wpf/Ui/Slider.cs` | Compare pictures: A and B's picture of each part of the benchmark (`PartPictures.cs`; older runs: of the deck) on top of each other, with a divider to drag, zoomed and moved together: left of it is A, right of it is B. Or B with everything grey that is the same ("Show changes") |
+| `src/Ltl.App.Wpf/Ui/PictureQuality.cs` | The window "Picture quality": the picture test's runs in that same slider, two builds to pick, and the start of a new run |
 | `src/Ltl.App.Wpf/Ui/Videos.cs` | The videos of runs: a build's newest one in its picture's place, and the player's window for one or two. Out of sight while no run has a video |
 | `src/Ltl.App.Wpf/Ui/SplitView.cs` | One picture, or two over each other with a line to drag; zoomed and moved together |
-| `src/Ltl.Core/RunVideo.cs` | Which video belongs to a run: `video.txt` beside its run.json (`FILE=`, `START=`, `SECONDS=`, `ZONES=`). The Lab makes no videos itself |
+| `src/Ltl.Core/RunVideo.cs` | Which video belongs to a run: `video.txt` beside its run.json (`FILE=`, `START=`, `SECONDS=`, `ZONES=`) |
+| `src/Ltl.Core/Film.cs` | Films a run (`VIDEO=1`): FFmpeg on the game's window while it is timed, the timed seconds cut out afterwards, the oldest videos deleted |
 | `src/Ltl.Core/VideoPlayer.cs` | Plays one or two videos on one clock, the seconds of the test, so two stay in step |
 | `src/Ltl.Platform.Windows/WindowsVideo.cs` | Reads an .mp4 with Windows' own decoder (Media Foundation), on the graphics card when it can |
 | `src/Ltl.App.Wpf/Ui/WindowChecks.cs` | The self-checks of what the window makes from the results (part of --selftest): on a made-up history in folders of its own |

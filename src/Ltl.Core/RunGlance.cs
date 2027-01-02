@@ -27,7 +27,7 @@ namespace Ltl
             var run = SavedResult.ReadReport(label); var g = new RunGlance();
             if (Data.FramesOf(label) is { } frames) g.Time(frames.Ms, frames.Places);
             if (g.Seconds > 0) g.Steady = InWords(g.Stutters, g.Seconds);
-            g.Held(Json.S(Json.At(run, "frames"), "limited_by"));
+            g.Held(Frames.LimitOf(Json.At(run, "frames")));
             g.Memory(dir, Json.At(run, "pc"));
             g.Settings(SettingsRows.Load(dir, label));
             g.Pictures = TimedPictures(dir, U.Lines(Lab.R(label + "-timed.txt")));
@@ -62,7 +62,7 @@ namespace Ltl
         void Add(string name, string says, string tip = null, bool wrong = false) => Facts.Add(new Fact { Name = name, Says = says, Tip = tip, Wrong = wrong });
         internal void Held(string by)
         {
-            var says = by == "CPU" ? "The processor" : by == "GPU" ? "The graphics card" : by == "both about equal" ? "Graphics card and processor equally" : null;
+            var says = by == "CPU" ? "The processor" : by == "GPU" ? "The graphics card" : by == "both" ? "Graphics card and processor equally" : null;
             if (says != null) Add("What limits the fps", says, "The part that needs the longest for each frame. A faster one, or less work for it, gives more fps");
         }
         internal void Memory(string dir, object pc)
@@ -87,6 +87,7 @@ namespace Ltl
                 if (string.IsNullOrEmpty(r.Got) || r.Got == SettingsRows.Silent) continue; bool wrong = r.State == "bad";
                 switch (r.Name)
                 {
+                    case LeftOut.Name: if (r.State == "warn") Add(r.Name, r.Got, r.Tip); break;   // (only when there is something to tell)
                     case "Resolution": Add("Resolution", r.Got, r.Tip, wrong); break;
                     case "Upscaler":
                         // ("DLSS, 0.50 (1920×1088)": the kind, the share of the output, the size it draws at. No kind: the size is the game's own word)
@@ -102,9 +103,16 @@ namespace Ltl
         }
 
         // ---------------- its pictures ----------------
-        // Three from the timed seconds, else the one of the moment the timing began or ended.
         // The second of the run a picture was taken at; -1: its name doesn't tell.
         static double AtOf(string file) => Regex.Match(Path.GetFileName(file), @"-at-(\d+)s") is { Success: true } m ? U.D(m.Groups[1].Value) : -1;
+        // One picture of each part of a benchmark, taken while it was timed, the nearest to the part's middle; null where a part has none.
+        internal static List<string> PictureOfEachPart(string dir, IEnumerable<string> timed)
+        {
+            var lines = timed.ToArray(); var parts = FlightTrim.Zones(lines, "zones"); if (parts.Count < 2 || !U.TryD(U.Key(lines, "from_s"), out var from) || !Directory.Exists(dir)) return new List<string>();
+            var all = Directory.GetFiles(dir, "screenshot-at-*s.jpg").Select(f => (File: f, At: AtOf(f) - from)).ToList();
+            return parts.Select(z => all.Where(f => f.At >= z.From && f.At <= z.To).OrderBy(f => Math.Abs(f.At - (z.From + z.To) / 2)).FirstOrDefault().File).ToList();
+        }
+        // Three from the timed seconds, else the one of the moment the timing began or ended.
         internal static List<string> TimedPictures(string dir, IEnumerable<string> timed)
         {
             if (PartPictures.InFolder(dir) is { Count: >= 3 } own) return new List<string> { own[0].File, own[own.Count / 2].File, own[^1].File };

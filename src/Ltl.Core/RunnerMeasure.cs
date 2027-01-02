@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -19,7 +20,7 @@ namespace Ltl
             var tools = RunTools.SetName(new[] { r.Has("DEEP=1") ? "Deep" : null, session.Wpr ? RunTools.Recorder : null, session.Rgp != null ? "RGP" : null, session.Environment.ContainsKey("VICTORY_CARD_TIMES") ? "Card times" : null });
             if (!r.Has("PRESS=0") && !r.Has("OWNWAY=0")) OwnWayIn.Follow(pid, session.Facts.Exe, line => Event(r.Label + ": " + line), session.RouteLog != null ? OwnWayIn.Way.InTest : 0, () => game.Press(game.Window(), false), on => game.ByItself = on);
             try { return new MeasureLoop(game, session.Facts, session.RouteLog != null, EnterFrom(r, 8), tools).Play(); }
-            finally { ForAway = false; }   // (its game is over: whoever comes back now takes nothing from it)
+            finally { game.FilmOver(); ForAway = false; }   // (its game is over: whoever comes back now takes nothing from it)
         }
         // A flight's outcome (RunJudging), under the name its checks know it by.
         internal static void FlightOutcome(string finished, bool person, ref RouteResult result, ref double[] ms, ref string why) => RunJudging.FlightOutcome(finished, person, ref result, ref ms, ref why);
@@ -100,7 +101,7 @@ namespace Ltl
                 try
                 {
                     int drawing = Os.Processes.Drawing(pid); if (drawing != pid) { using var d = Process.GetProcessById(drawing); Adopt(drawing); NameOf(d); return d.ProcessName; }
-                    foreach (var n in Engine.ProcNames) foreach (var p in Os.Processes.Named(n)) using (p)
+                    foreach (var (_, p) in Os.Processes.NamedAny(Engine.ProcNames)) using (p)
                     {
                         // (only a game of the runner's own: one started by the build's program, in the runner's job; never the person's)
                         if (p.Id == pid || p.StartTime < started.AddSeconds(-2) || !U.GameProc(p) || !Os.OwnGames.Is(p.Id) || Os.Windows.Largest((uint)p.Id) == IntPtr.Zero) continue;
@@ -126,7 +127,11 @@ namespace Ltl
             public bool Covered() { try { return Os.Windows.Over(Os.Windows.Front(), Window()); } catch { return false; } }
             public string ShownOn() { try { return Os.Windows.ShownOn(Window()); } catch { return null; } }
             volatile bool byItself; public bool ByItself { get => byItself; set => byItself = value; }
-            public void Press(IntPtr window, bool space) { Os.Windows.PressEnter(window); if (space) Os.Windows.PressKey(window, 0x20, 0x39); }
+            public void Press(IntPtr window, bool space)
+            {
+                Os.Windows.PressEnter(window); if (space) Os.Windows.PressKey(window, 0x20, 0x39);
+                if (session.Prefix != null && session.Environment.TryGetValue(session.Prefix + KeyScripts.KeysFile, out var keys)) try { KeyScripts.Press(keys); } catch (IOException) { }   // (the game reads it just now: the next press is two seconds away)
+            }
             public void KeepInView(IntPtr window, bool onTop)
             {
                 Os.Windows.KeepAwake();   // (the PC and its screen stay awake while a game is tested: system + display required)
@@ -169,10 +174,22 @@ namespace Ltl
             // ---- the frame timer ----
             public string StartTiming(int seconds, bool flight)
             {
-                File.Delete(In("presentmon.done"));
+                File.Delete(In("presentmon.done")); if (r.Has("VIDEO=1")) StartFilm(flight);
                 // (a flight's capture has each frame's start on Windows' performance counter, to be cut to the zones: FlightTrim)
                 return Os.Helper.Request("time", flight ? new[] { pid.ToString(), seconds.ToString(), label, "qpc" } : new[] { pid.ToString(), seconds.ToString(), label }, 15000);
             }
+            Film film;
+            // (a flight's timing begins long before it flies, so its film has time to begin; the deck spin's is waited for)
+            void StartFilm(bool flight)
+            {
+                if (Os.Name != "Windows") return;   // (said before the game was started: GetFfmpeg)
+                var drawn = Size.Empty; try { using var m = Os.GameMemory.Open(pid); if (m != null && StraightIn.Image(m, true) is var image && image != 0) drawn = HeldSettings.Drawn(m, image); } catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+                var route = session.RouteFile; var test = route == null ? "deck spin" : LockedTest.IsBenchmark(FlightName(route)) ? "whole benchmark" : RouteBench.Shown(FlightName(route)).ToLowerInvariant();
+                film = new Film(label, U.BuildName(r.Tree) ?? Report.BuildName(label), test, (Os.Cards.GameCard(pid) ?? Os.Cards.Main())?.Vendor ?? "", Window, drawn, AddTool, Event); if (!flight) film.Wait(10000);
+            }
+            static string FlightName(string file) { var n = Path.GetFileNameWithoutExtension(file); return n.EndsWith("-locked") ? n.Substring(0, n.Length - 7) : n; }
+            // The run is over, however it ended: nothing films on, and a recording nobody kept goes.
+            public void FilmOver() => film?.Discard();
             public string EndTiming() => Os.Helper.Request("time_end", new string[0], 20000);
             public bool TimingDone() => File.Exists(In("presentmon.done"));
             public string TimingSaid() => U.Read(In("presentmon.done")).Trim();
@@ -251,7 +268,14 @@ namespace Ltl
             {
                 try { if (file.EndsWith(".txt")) U.Write(In(file), string.Join("\r\n", lines) + "\r\n"); else File.WriteAllLines(In(file), lines); } catch (Exception ex) { Err($"{label}: could not save {file}: {ex.Message}"); }
             }
-            public void Crashed(GameSample last, double memoryPct, bool ended) => Crash.Collect(In("crash.txt"), label, exe, r.Tree, started, new[] { In("ztrx.err"), In("ztrx.log") }, last, memoryPct, ended ? Os.Processes.ExitCode(pid) : null);
+            public void Crashed(GameSample last, double memoryPct, bool ended)
+            {
+                int? code = ended ? Os.Processes.ExitCode(pid) : null; var logs = new[] { In("ztrx.err"), In("ztrx.log") };
+                // (its own words say it refused an option or a setting: the test's second try, which comes anyway, goes without it)
+                var refused = RefusedAtStart.In(code, Secs, Volatile.Read(ref timed), logs.SelectMany(f => Crash.Tail(f, 12)), r.Given.Args, r.Given.Settings);
+                bool again = RefusedAtStart.Remember(exe, refused) && !r.Has("RETRY=1"); if (refused != null) Event($"{label}: {RefusedAtStart.Said(refused, again)}");
+                Crash.Collect(In("crash.txt"), label, exe, r.Tree, started, logs, last, memoryPct, code, refused == null ? null : new[] { RefusedAtStart.Line + refused });
+            }
             public bool HasCrashRecord => File.Exists(In("crash.txt"));
             public bool CardLost() => Crash.CardLost(label, started);
             public void Problem(string step, string what) { if (!Trial.Is(r.Lines)) Ltl.Stats.Problem(step, what, U.BuildName(r.Tree) ?? Report.BuildName(label)); }
@@ -274,7 +298,11 @@ namespace Ltl
                 var cancelled = Os.Helper.Request("cancel_capture", new[] { label }, 65000);
                 Event($"{label}: cancelled captures ({cancelled})");
             }
-            public void Finish() => FinishCaptures(r, session.Wpr, session.RouteLog != null);
+            public void Finish()
+            {
+                film?.Stop(); FinishCaptures(r, session.Wpr, session.RouteLog != null);
+                if (film != null) { r.Progress("Saving the video", 99); film.Keep(U.Lines(In("timed.txt")).ToArray()); }
+            }
             public void ToolsUsed()
             {
                 // (what the run really had: a capture that did not start cost nothing, so it is not in the run's set of tools)

@@ -1,0 +1,63 @@
+{
+ "about": "Public issue 70, Lab 4.0.0: LMB closed because its own DirectX file was missing, and the Lab only said that it crashed",
+ "lab": "4.0.0",
+ "added_with": null,
+ "builds": [
+  {
+   "folder": "larp-more-better-v0.8.1",
+   "programs": [
+    "bin/larp"
+   ],
+   "pick": null,
+   "prefix": "LARP",
+   "how": "folder",
+   "shown": "larp-more-better-v0.8.1"
+  }
+ ],
+ "tests": [
+  {
+   "build": 0,
+   "settings": [
+    "LARP_HUD_SPECS=0",
+    "LARP_PERF_ALERTS=0",
+    "LARP_PERF_OVERLAY=0",
+    "LARP_SKIP_BINK=1",
+    "VICTORY_HUD_SPECS=0",
+    "VICTORY_PERF_ALERTS=0",
+    "VICTORY_PERF_OVERLAY=0"
+   ],
+   "say": [
+    "2026-12-29T17:04:26.351585Z  INFO larp_gpu::perf_flags: perf: P78 builds on dedicated compute (LARP_T4_P78_BUILDS, default off) on=false",
+    "2026-12-29T17:04:26.352005Z  INFO larp_gpu::frame: frame interval: asked by the title interval=33.333ms asked_us=33333",
+    "2026-12-29T17:04:26.352031Z  INFO larp_hle::modules::xmem: xmem: physical sections use lazy commit-on-map (LARP_XMEM_LAZY_COMMIT=1)",
+    "2026-12-29T17:04:26.353659Z  INFO larp_gpu::descriptor::v2_fast: descriptors: v2 fast descriptor copy path (LARP_V2_DESC_FAST) enabled=true",
+    "2026-12-29T17:04:26.357717Z  INFO larp::poolfix: poolfix: grew GPU slabs R3 47 -> 51 MiB, R4 100 -> 104 MiB",
+    "2026-12-29T17:04:26.360319Z  INFO larp_gpu::perf_flags: perf: zero-Arc placed buffer view writes (LARP_PLACED_BUFFER_FAST, default off) on=false",
+    "2026-12-29T17:04:26.360328Z  INFO larp_gpu::perf_flags: perf: single-hash placed view record words (LARP_PLACED_WORDS_FAST, default on) on=true",
+    "2026-12-29T17:04:26.360336Z  INFO larp_gpu::descriptor::setnames: views: placed buffer views of per-frame memory named by a ring of up to 1048576 views (a slot taken again after 300 idle frames) instead of a shape kept for the run (LARP_VIEW_SHAPES) on=true",
+    "2026-12-29T17:04:26.393936Z  INFO title: ",
+    "2026-12-29T17:04:26.393944Z  INFO title: D3D12 XDXR Error:",
+    "2026-12-29T17:04:26.393945Z  INFO title: ",
+    "larp: unhandled exception 0xe06d7363 at KERNELBASE.dll+0x25369 (C++ .J = 0x887e0003 thrown)",
+    "  rax 0x0 rbx 0x7ff8c29c2538 rcx 0x0 rdx 0x0 rsi 0x37853fead0 rdi 0x19930520 rsp 0x37853fe960 rbp 0x37853fec50",
+    "  r8 0x0 r9 0x0 r10 0x0 r11 0x0 r12 0x1f45b6f35c0 r13 0x1f45b6f35a8 r14 0x7ff78c810bc0 r15 0x1f45b6f35b8",
+    "  #0  KERNELBASE.dll+0x25369",
+    "  #1  VCRUNTIME140.dll+0x55f2",
+    "  #13 larp.exe+0xcd56f0",
+    "  #14 KERNEL32.DLL+0x17124",
+    "  #15 ntdll.dll+0x4cc91",
+    "",
+    "Ended after 0:03 with exit code -529697949 (the game threw an error nothing caught). Windows had 14.8 of 67.1 GB committed and 52.0 GB of RAM free."
+   ],
+   "exit": -529697949,
+   "ended": null,
+   "check": "crash: the game crashed, by its own crash report"
+  }
+ ],
+ "was": {
+  "names": false,
+  "tests": [
+   0
+  ]
+ }
+}

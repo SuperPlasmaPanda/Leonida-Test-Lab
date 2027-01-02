@@ -75,7 +75,7 @@ namespace Ltl
         static readonly Regex bareToken = new Regex(@"\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|eyJ[\w-]{10,}\.[\w-]+(?:\.[\w-]+)?)", RegexOptions.Compiled);
         static readonly Regex linkUser = new Regex(@"(?<=://)[^\s/@""'<>]+@", RegexOptions.Compiled);   // (https://name:password@site)
         static readonly Regex email = new Regex(@"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b", RegexOptions.Compiled);
-        static readonly Regex ipv4 = new Regex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
+        static readonly Regex ipv4 = new Regex(@"(?<!driver(?:[ _]version)?[\s:=""]{1,4})(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])", RegexOptions.Compiled);
         // IPv6, the relay's rules in the relay's order (tools/report-relay/worker.js scrub): one with an IPv4 tail (::ffff:192.168.1.20),
         // a whole one, one with :: inside, one starting with :: (::1), one ending in ::. A time, a ratio and a C++ name are none.
         static readonly Regex[] ipv6 = new[] {
@@ -161,7 +161,7 @@ namespace Ltl
                 ["schema"] = 1, ["kind"] = kind, ["created"] = DateTime.UtcNow.ToString("s") + "Z", ["lab_version"] = Report.Version, ["lab_id"] = LabId(),
                 ["build"] = Say(build, 120), ["build_name"] = Say(p[0], 120), ["build_version"] = p[1].Length > 60 ? Say(p[1], 60) : ScrubVersion(p[1]), ["build_fingerprint"] = BuildPrint.Of(exe),
                 ["check"] = check, ["asked"] = Say(asked, 1000), ["log_says"] = Say(logSays, 1000), ["proof"] = (proof ?? new string[0]).Take(5).Select(x => (object)Say(x, 300)).ToList(),
-                ["gpu"] = Say(hw("gpu"), 200), ["driver"] = Say(hw("gpu_driver"), 60), ["windows"] = Say(Words.SystemOf(h), 200), ["self_test"] = Say(StartupCheck.Last(), 500), ["note"] = Say(note ?? "", 1000),
+                ["gpu"] = Say(hw("gpu"), 200), ["driver"] = hw("gpu_driver") is { Length: > 0 } driver ? ScrubVersion(driver.Length > 60 ? driver.Substring(0, 60) : driver) : null, ["windows"] = Say(Words.SystemOf(h), 200), ["self_test"] = Say(StartupCheck.Last(), 500), ["note"] = Say(note ?? "", 1000),
             };
             if (Full || kind.StartsWith("user-")) { r["cpu"] = Say(hw("cpu"), 200); r["ram"] = string.IsNullOrEmpty(hw("ram_gb")) ? null : hw("ram_gb") + " GB"; }
             r["fingerprint"] = Fingerprint(Report.Version, check, build);
@@ -250,10 +250,12 @@ namespace Ltl
             if (!On || !File.Exists(crashFile)) return;
             asked = asked.ToList(); var lines = Without(asked, U.Lines(crashFile)).ToArray(); var cause = CrashCause(lines);
             if (!Worth(lines)) return;
-            var r = Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim(), build, exe, "", cause, Signs(lines));
+            var r = Make("crash", "crash: " + Regex.Replace(cause, @"\(.*", "").Trim() + Named(FailCode.Of(string.Join("\n", lines), "", "")), build, exe, "", cause, Signs(lines));
             if (Full) r["logs"] = AsSent((More ? LedUp(LedUpName, Path.GetDirectoryName(crashFile), build, exe, asked, ReportExtras.Pc(), log) : new List<KeyValuePair<string, string>>()).Concat(CrashLogs(lines, asked, log)));
             Queue(Fit(r));
         }
+        // The failure's code, at the end of a report's title: the same failure is found by it on GitHub, whatever its words are.
+        static string Named(FailCode code) => code == null ? "" : $" [{code.Code}]";
         public static void FromLabError(string what)
         {
             if (!On || string.IsNullOrEmpty(what)) return;
@@ -276,13 +278,16 @@ namespace Ltl
             var crash = Lab.R(x.Label + "-crash.txt"); if (File.Exists(crash) && U.Lines(crash) is var record && (Worth(record) || NoFault(record))) return;
             // (what the Lab wrote about this test: each try and why it was run again)
             var said = U.Tail(Lab.R("runner-events.txt"), 200).Where(l => l.Contains(x.Label + ":")).Reverse().Take(5).Reverse();
-            Queue(Make("lab-error", "no result: " + why, U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
+            Queue(Make("lab-error", "no result: " + why + Named(FailCode.Of(null, x.Result, x.Rejection)), U.BuildName(x.Tree) ?? Report.BuildName(x.Label), x.Exe, "", x.Rejection, said));
         }
 
+        // (a file missing from the person's copy is no bug to send: the test itself says it)
+        internal static bool PrepWorth(string why) => !why.StartsWith(Crash.NoDirectX);
         // A test that did not run because the build's shader preparation failed or refused how it was called: with what its program said.
         internal static void FromPrep(string label, string build, string exe, string args, string why)
         {
-            if (!On) return; var r = Make("lab-error", "no result: shader preparation failed", build, exe, args, why, ToolSaid(PrepAt(label)).TakeLast(5));
+            if (!On || !PrepWorth(why)) return;
+            var r = Make("lab-error", "no result: shader preparation failed" + Named(FailCode.Of(null, "not run: shader preparation", "")), build, exe, args, why, ToolSaid(PrepAt(label)).TakeLast(5));
             if (Full) { var o = new List<KeyValuePair<string, string>>(); Add(o, "The shader preparation, the end of what it said", PrepLog()); r["logs"] = AsSent(o); }
             Queue(Fit(r));
         }
@@ -376,18 +381,20 @@ namespace Ltl
         static bool IsUser(string file) => Path.GetFileName(file).StartsWith("user-");
         // Recent logs, scrubbed, the newest part of each: all about the graphics card (CardReport), the Lab's events and window errors, the build's last Play session
         // (its settings check and the end of the game's log), the end of the last benchmark's game log, the start-up self-test, the PC's state, the last buttons pressed.
-        public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks)
+        public static List<KeyValuePair<string, string>> RecentLogs(string build, string clicks, string about = null)
         {
+            // (about: the one test the report is of. Its own files go in, instead of the last test's and the last Play's)
             var o = new List<KeyValuePair<string, string>>();
             void add(string name, IEnumerable<string> lines) => Add(o, name, lines);
             add(CardReport.Name, CardReport.Lines()); add(ReportState.Name, ReportState.Lines());
             try
             {
+                if (about != null) add("The test this is about", ReportState.OfTest(about));
                 add("Lab events (last 40 lines)", U.Tail(Lab.R("runner-events.txt"), 40));
                 add("Lab errors and tests not counted", U.Tail(Lab.R("runner-errors.txt"), 30).Concat(new[] { "", "Tests not counted:" }).Concat(U.Tail(Lab.R("rejected-runs.txt"), 15)).Concat(new[] { "", "Errors the Lab went on after:" }).Concat(U.Tail(Lab.R("skipped-errors.txt"), 20)).Concat(new[] { "", "Window errors and freezes:" }).Concat(U.Tail(Lab.R("window-errors.txt"), 20)).Concat(U.Tail(Lab.R("window-freezes.txt"), 12)));   // (in one part: the relay takes twelve)
                 add(StoppedName, ToolLogs().Concat(ReportState.OwnCrashLog()));
                 var play = Lab.R("play");
-                var last = string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").Where(d => Regex.IsMatch(Path.GetFileName(d).Substring(build.Length), @"^-\d{8}-\d{6}$")).OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();   // (its own sessions: "vodka-*" is vodka-0.9.0's folder too)
+                var last = about != null || string.IsNullOrEmpty(build) || !Directory.Exists(play) ? null : Directory.GetDirectories(play, build + "-*").Where(d => Regex.IsMatch(Path.GetFileName(d).Substring(build.Length), @"^-\d{8}-\d{6}$")).OrderByDescending(Directory.GetLastWriteTime).FirstOrDefault();   // (its own sessions: "vodka-*" is vodka-0.9.0's folder too)
                 if (last != null)
                 {
                     var with = U.Lines(Path.Combine(last, "settings.txt"));
@@ -397,7 +404,7 @@ namespace Ltl
                     add("Last Play: end of the game's log (60 lines)", Without(with, U.Tail(last + ".log", 60)));
                 }
                 // (the game's own log of the last benchmark, whatever became of it: what it printed, then its error stream)
-                var test = new DirectoryInfo(Lab.Results).EnumerateFiles("*-ztrx.*").Where(f => f.Extension == ".log" || f.Extension == ".err").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                var test = new DirectoryInfo(Lab.Results).EnumerateFiles("*-ztrx.*").Where(f => (f.Extension == ".log" || f.Extension == ".err") && (about == null || Path.GetFileNameWithoutExtension(f.Name) == about + "-ztrx")).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
                 if (test != null)
                 {
                     var label = Path.GetFileNameWithoutExtension(test.Name); label = label.Substring(0, label.Length - "-ztrx".Length);
@@ -467,6 +474,13 @@ namespace Ltl
             catch (Exception e) { Diagnostics.Log("bug report", e); return null; }
         }
 
+        // Whether a report of this build went by itself (or waits to go) since then.
+        internal static bool WentByItself(string build, DateTime since)
+        {
+            try { return new[] { Outbox, Sent }.Where(Directory.Exists).SelectMany(d => new DirectoryInfo(d).EnumerateFiles("*.json")).Any(f => !IsUser(f.Name) && f.LastWriteTime >= since && Json.S(Json.Parse(U.Read(f.FullName)), "build") is { } b && string.Equals(b, Say(build, 120), StringComparison.OrdinalIgnoreCase)); }
+            catch (Exception skipped) { Diagnostics.Skipped(skipped); return false; }
+        }
+
         // A copy of a preview's report that could not be sent, as text to hand over: the file, or null.
         public static string SaveForHand(Dictionary<string, object> r)
         {
@@ -482,7 +496,7 @@ namespace Ltl
         }
 
         // ---------------- what GitHub knows ----------------
-        public class Issue { public int Number; public string Title, State, Body, FixedIn; public List<string> Labels = new List<string>(); }
+        public class Issue { public int Number; public string Title, State, Body, FixedIn; public bool NotFixed; public List<string> Labels = new List<string>(); }
         static string IssuesFile => Path.Combine(Dir, "issues.json");
         // The cached list (read from GitHub at most every 6 hours, by Refresh). Never touches the network.
         static List<Issue> issues; static DateTime issuesAt;
@@ -496,7 +510,7 @@ namespace Ltl
             foreach (var i in Json.Parse(json) as List<object> ?? new List<object>())
             {
                 if (Json.At(i, "pull_request") != null) continue;
-                var it = new Issue { Number = (int)(Json.N(i, "number") ?? 0), Title = Json.S(i, "title") ?? "", State = Json.S(i, "state") ?? "", Body = Json.S(i, "body") ?? "" };
+                var it = new Issue { Number = (int)(Json.N(i, "number") ?? 0), Title = Json.S(i, "title") ?? "", State = Json.S(i, "state") ?? "", NotFixed = Json.S(i, "state_reason") is "not_planned" or "duplicate", Body = Json.S(i, "body") ?? "" };
                 foreach (var l in Json.L(i, "labels")) { var n = Json.S(l, "name"); if (n != null) it.Labels.Add(n); }
                 it.FixedIn = it.Labels.Select(l => Regex.Match(l, @"^fixed-in-(.+)$")).FirstOrDefault(m => m.Success)?.Groups[1].Value ?? Json.S(Json.At(i, "milestone"), "title");
                 o.Add(it);
@@ -509,25 +523,42 @@ namespace Ltl
             try
             {
                 if (!On && !Directory.Exists(Sent)) return;   // (reports are off and none was ever sent: nothing to look up)
-                if (File.Exists(IssuesFile) && (DateTime.Now - File.GetLastWriteTime(IssuesFile)).TotalHours < 6) return;
+                if (File.Exists(IssuesFile) && Lab.Get("IssuesReadBy", "") == Report.Version && (DateTime.Now - File.GetLastWriteTime(IssuesFile)).TotalHours < 6) return;
                 // (100 a page: this PC's own can be on a later one)
                 var pages = new List<string>(); for (int page = 1; page <= 10; page++) { var one = Net.Get($"https://api.github.com/repos/{Repo}/issues?labels=auto-report&state=all&per_page=100&page={page}").Trim(); if (Parse(one).Count == 0) break; pages.Add(one.Substring(1, one.Length - 2)); }
                 var json = "[" + string.Join(",", pages) + "]";
-                Parse(json); U.Write(IssuesFile, json);
+                Parse(json); U.Write(IssuesFile, json); if (Lab.Get("IssuesReadBy", "") != Report.Version) Lab.Set("IssuesReadBy", Report.Version);   // (read anew right after an update: what it fixed is told then)
             }
             catch { try { if (File.Exists(IssuesFile)) File.SetLastWriteTime(IssuesFile, DateTime.Now.AddHours(-5)); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }   // (offline: try again in an hour)
         }
-        // This PC's sent reports whose issue is closed: (issue, fixed-in or null). Each is told once (FixedTold in Settings.txt).
-        public static List<Issue> FixedNews()
+        // The version whose patch notes name this issue, as "(#75)"; null: none does.
+        internal static string FixedByNotes(string notes, int number)
+        {
+            string version = null;
+            foreach (var l in (notes ?? "").Split('\n')) { var head = Regex.Match(l, @"^## v?(\d+(\.\d+)+)"); if (head.Success) version = head.Groups[1].Value; else if (version != null && Regex.IsMatch(l, $@"#{number}(?!\d)")) return version; }
+            return null;
+        }
+        static string Notes() => U.Read(Path.Combine(AppContext.BaseDirectory, "CHANGELOG.md"));
+        // What to say of a reported problem that is fixed (FixedNews).
+        internal static (string Head, string Text) FixedWords(Issue i) => i.FixedIn == null ? ("A problem you reported is fixed", i.Title)
+            : Later(i.FixedIn) ? ($"A problem you reported is fixed in {i.FixedIn}", i.Title + ". Update the Lab to get it") : ($"{i.FixedIn} should fix a problem you reported", i.Title + ". Try it again");
+        static bool Later(string version) => Version.TryParse(version, out var v) && Version.TryParse(Report.Version, out var mine) && v > mine;
+        // This PC's sent reports whose issue is closed as fixed, with the version that fixes it (its label, or the patch notes; null: not known). Each is told
+        // once (FixedTold in Settings.txt), and one fixed in a version this Lab isn't yet, once more after that update ("75>": told of only so far).
+        public static List<Issue> FixedNews() => FixedNews(Notes());
+        internal static List<Issue> FixedNews(string notes)
         {
             var o = new List<Issue>();
             try
             {
                 var mine = Directory.Exists(Sent) ? Directory.GetFiles(Sent, "*.json").Select(f => Path.GetFileName(f).Split('-')[IsUser(f) ? 1 : 0]).Distinct().ToList() : new List<string>();
                 var told = Lab.Get("FixedTold", "").Split(',').ToList();
-                foreach (var i in Issues().Where(x => x.State == "closed" && !told.Contains(x.Number.ToString())))
-                    if (mine.Any(fp => i.Body.Contains(fp))) o.Add(i);
-                if (o.Count > 0) Lab.Set("FixedTold", string.Join(",", told.Concat(o.Select(x => x.Number.ToString())).Where(x => x != "").Distinct()));
+                foreach (var i in Issues().Where(x => x.State == "closed" && !x.NotFixed && !told.Contains(x.Number.ToString())))
+                {
+                    if (!mine.Any(fp => i.Body.Contains(fp))) continue; i.FixedIn = i.FixedIn ?? FixedByNotes(notes, i.Number);
+                    var mark = i.Number + (i.FixedIn != null && Later(i.FixedIn) ? ">" : ""); if (told.Contains(mark)) continue; told.Remove(i.Number + ">"); told.Add(mark); o.Add(i);
+                }
+                if (o.Count > 0) Lab.Set("FixedTold", string.Join(",", told.Where(x => x != "").Distinct()));
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
             return o;

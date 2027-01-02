@@ -203,7 +203,7 @@ namespace Ltl
             yield return ("It unpacks, and its own checks pass", SelfChecks);
             yield return ("Its window opens without an error", WindowOpens);
             yield return ("It answers agents' questions", Answers);
-            foreach (var (what, page) in new[] { ("Add a build", "add"), ("Benchmark", "benchmark"), ("Settings", "settings"), ("Free up space", "cleanup"), ("Tools", "tools"), ("Events", "events"), ("This PC", "thispc"), ("Bug report", "bug-form"), ("Every report", "reports") }) yield return ("The page opens: " + what, () => Page(page));
+            foreach (var (what, page) in new[] { ("Add a build", "add"), ("Benchmark", "benchmark"), ("Settings", "settings"), ("Clean up space", "cleanup"), ("Tools", "tools"), ("Events", "events"), ("This PC", "thispc"), ("Bug report", "bug-form"), ("Every report", "reports") }) yield return ("The page opens: " + what, () => Page(page));
             yield return ("A tick in Settings is saved at once", ClickToSave);
             foreach (var (b, kind) in new[] { (build, ""), (hustler, " (Hustler)") }.Where(x => x.Item1 != null))
             {

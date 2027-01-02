@@ -82,13 +82,27 @@ namespace Ltl
                 var dir = Lab.R("selftest-timeline-" + Guid.NewGuid().ToString("N"));
                 try
                 {
-                    var (exe, args) = OperatingSystem.IsWindows() ? ("ping", "-n 5 127.0.0.1") : ("sleep", "3.5");
+                    var (exe, args) = OperatingSystem.IsWindows() ? ("ping", "-n 100 127.0.0.1") : ("sleep", "100");
                     using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }))
-                    { PlayTimeline.Start(p.Id, dir); p.WaitForExit(); }
-                    System.Threading.Thread.Sleep(400); var rows = PlayTimeline.Rows(dir);
-                    Must(rows.Count >= 2 && rows.Count <= 4 && rows.All(r => r.Ram > 0 && r.RamFree > 0 && double.IsNaN(r.Fps)), "lines: " + U.Read(PlayTimeline.FileOf(dir)) + "\n" + string.Join("\n", U.Tail(Lab.R("runner-errors.txt"), 40).Where(l => l.Contains("play timeline"))));
+                        // (until it has two lines, however long a busy PC takes for them; then it ends with the program)
+                        try { var writes = PlayTimeline.Start(p.Id, dir); CoreChecks.Soon(() => PlayTimeline.Rows(dir).Count >= 2); p.Kill(); Must(writes.Join(20000), "it goes on without the program"); } finally { if (!p.HasExited) p.Kill(); }
+                    var rows = PlayTimeline.Rows(dir);
+                    Must(rows.Count >= 2 && rows[0].At >= 1 && rows.Zip(rows.Skip(1)).All(r => r.Second.At > r.First.At) && rows.All(r => r.Ram > 0 && r.RamFree > 0 && double.IsNaN(r.Fps)), "lines: " + U.Read(PlayTimeline.FileOf(dir)) + "\n" + string.Join("\n", U.Tail(Lab.R("runner-errors.txt"), 40).Where(l => l.Contains("play timeline"))));
                 }
                 finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            });
+            step("a session's timeline goes on in the new program of a build that started itself anew", () =>
+            {
+                var dir = Lab.R("selftest-timeline-" + Guid.NewGuid().ToString("N")); var (exe, args) = OperatingSystem.IsWindows() ? ("ping", "-n 100 127.0.0.1") : ("sleep", "100");
+                System.Diagnostics.Process Go() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+                using var one = Go(); using var two = Go();
+                try
+                {
+                    var writes = PlayTimeline.Start(one.Id, dir, gone => gone == one.Id ? two.Id : null); CoreChecks.Soon(() => PlayTimeline.Rows(dir).Count >= 1); one.Kill(); one.WaitForExit(); int then = PlayTimeline.Rows(dir).Count;
+                    CoreChecks.Soon(() => PlayTimeline.Rows(dir).Count >= then + 2); var rows = PlayTimeline.Rows(dir); Must(rows.Count >= then + 2 && rows.Zip(rows.Skip(1)).All(r => r.Second.At > r.First.At) && rows.Last().Ram > 0, "it ended with the first program: " + rows.Count + " lines, " + then + " of them before");
+                    two.Kill(); Must(writes.Join(20000), "it goes on without the second program");
+                }
+                finally { foreach (var p in new[] { one, two }) if (!p.HasExited) p.Kill(); if (Directory.Exists(dir)) Directory.Delete(dir, true); }
             });
             step("a crash record says what the two minutes before it looked like, and names full video memory", () =>
             {
@@ -118,10 +132,12 @@ namespace Ltl
                 // (a made-up game: its image at another place than usual, its manager and settings where the real one keeps them)
                 const long image = 0x7FF610000000, holder = 0x20000000, manager = 0x20010000; var m = new FakeGame(image); long block = manager + 0x848;
                 m.Put(image + 0xAAD3CE0, BitConverter.GetBytes(holder)); m.Put(holder + 8, BitConverter.GetBytes(manager)); m.Put(manager, BitConverter.GetBytes(image + 0x6194CC0));
-                m.Put(manager + 0x848, new byte[0x6F8]); m.Put(block, BitConverter.GetBytes(image + 0x655B9A0)); m.Put(block + 0x4D4, new byte[] { 3 }); m.Put(block + 0x594, new byte[] { 2 }); m.Put(block + 0x524, BitConverter.GetBytes(1.25f));
+                m.Put(manager + 0x848, new byte[0x6F8]); m.Put(block, BitConverter.GetBytes(image + 0x655B9A0)); m.Put(block + 0x4D4, new byte[] { 3 }); m.Put(block + 0x594, new byte[] { 2 }); m.Put(block + 0x524, BitConverter.GetBytes(1.25f)); m.Put(block + 0x50C, BitConverter.GetBytes(2f)); m.Put(block + 0x5E8, new byte[] { 1 }); m.Put(block + 0x620, BitConverter.GetBytes(-0.5f));
                 m.Put(image + 0xA9438CC, BitConverter.GetBytes(2560).Concat(BitConverter.GetBytes(1440)).ToArray()); m.Put(image + 0x99FECF8, BitConverter.GetBytes(1707).Concat(BitConverter.GetBytes(960)).ToArray());
+                m.Put(image + 0xA15E200, BitConverter.GetBytes(1.5f));
                 var s = HeldSettings.Read(m, out var why); Must(s != null, why);
                 Must(s["picture size"] == "2560x1440" && s["drawn at"] == "1707x960" && s["motion blur"] == "off" && s["textures"] == "ultra" && s["scaling"] == "2/3" && s["level of detail"] == "1.25", string.Join(", ", s));
+                Must(s["contact shadows of the sun"] == "2" && s["fog at half the picture's size"] == "on" && s["texture level bias"] == "-0.5" && s["view distance in use"] == "1.5" && s.Count == 105, s.Count + ": " + string.Join(", ", s));
                 m.Put(manager, BitConverter.GetBytes(image + 0x6194CC8)); Must(HeldSettings.Read(m, out why) == null && why != null, "another version was read");
                 using (var own = Os.GameMemory.Open(Environment.ProcessId)) Must(own != null && own.Areas().Take(5).Count() == 5 && HeldSettings.Read(own, out _) == null && !own.Read(8, new byte[8]), "the Lab's own memory");
                 // what they confirm, and that a different value is no proof

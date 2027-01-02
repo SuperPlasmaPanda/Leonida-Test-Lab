@@ -290,7 +290,7 @@ namespace Ltl
                     if (Regex.IsMatch(l, @"^(fi|esac|done|\})\b?")) { depth = Math.Max(0, depth - 1); continue; }
                     bool opens = Regex.IsMatch(l, @"^(if|case|for|while|until)\b") || Regex.IsMatch(l, @"^(function\s+)?[\w-]+\s*(\(\))?\s*\{$"), closes = opens && Regex.IsMatch(l, @"\b(fi|esac|done)\s*;?$");
                     var unset = Regex.Match(l, @"^\[+\s+-z\s+""?\$\{?(\w+)(?::?-)?\}?""?\s+\]+\s*&&"); bool? runs = depth > 0 || opens ? null : Regex.IsMatch(l, @"^(\[|test\b)") ? unset.Success ? Env(unset.Groups[1].Value) == "" : null : true;
-                    foreach (var (k, v) in Runner.ShellSettings(l)) Put(k, v.Contains("$") ? null : v, runs);
+                    foreach (var (k, v) in Runner.ShellSettings(l, prefixes)) Put(k, v.Contains("$") ? null : v, runs);
                     if (Regex.Match(l, @"^unset\s+(.*)$") is { Success: true } u) foreach (var k in u.Groups[1].Value.Split(' ')) Put(k, "", runs);
                     if (opens && !closes) depth++;
                 }

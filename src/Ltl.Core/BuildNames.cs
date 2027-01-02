@@ -22,14 +22,21 @@ namespace Ltl
             {
                 if (names != null && readFrom == KeptIn) return names;
                 var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); readFrom = KeptIn;
-                foreach (var l in U.Lines(readFrom)) { int i = l.LastIndexOf('|'); if (i > 0 && l.Substring(i + 1).Trim() is { Length: > 0 } n) d[l.Substring(0, i)] = n; }
+                foreach (var l in U.Lines(readFrom)) { int i = l.LastIndexOf('|'); if (i > 0 && l.Substring(i + 1).Trim() is var n) if (n == "") d.Remove(l.Substring(0, i)); else d[l.Substring(0, i)] = n; }
                 return names = d;   // (never changed after this: a new one takes its place)
             }
         }
-        public static string Kept(string dir)
+        public static string Kept(string dir) => KeptFor(dir) is string folder ? All()[folder] : null;
+        // The folder whose name was written down.
+        internal static string KeptFor(string dir)
         {
             var all = All(); if (all.Count == 0 || string.IsNullOrEmpty(dir)) return null;
-            return all.Where(k => BuildSettings.Inside(dir, k.Key)).OrderByDescending(k => k.Key.Length).Select(k => k.Value).FirstOrDefault();
+            return all.Keys.Where(k => BuildSettings.Inside(dir, k)).OrderByDescending(k => k.Length).FirstOrDefault();
+        }
+        // A name of its own for the build in this folder, whatever it would be called by itself (BuildIds.cs).
+        internal static void Give(string folder, string name)
+        {
+            lock (gate) { var d = new Dictionary<string, string>(All(), StringComparer.OrdinalIgnoreCase) { [folder] = name }; U.Append(KeptIn, folder + "|" + name); names = d; }
         }
 
         public static string For(string picked) => For(picked, picked, Data.KnownBuilds, out _);

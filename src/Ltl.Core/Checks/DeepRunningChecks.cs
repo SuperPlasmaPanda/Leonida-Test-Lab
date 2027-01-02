@@ -107,19 +107,24 @@ namespace Ltl
             });
             if (Os.Name == "Linux") step("running: the game is not listed among the other programs that used the CPU", () =>
             {
-                var log = Lab.R("selftest-busy-" + Guid.NewGuid().ToString("N") + ".log"); int Busy(bool own) => Os.Processes.Start("/bin/sh", "-c \"while :; do :; done\"", Lab.Results, log, log + ".err", own: own);
+                var log = Lab.R("selftest-busy-" + Guid.NewGuid().ToString("N") + ".log");
+                // (a program of its own name: another shell at work on this PC is not counted with it)
+                var program = Lab.R("busy-" + Guid.NewGuid().ToString("N").Substring(0, 6)); File.Copy("/bin/sh", program); int Busy(bool own) => Os.Processes.Start(program, "-c \"while :; do :; done\"", Lab.Results, log, log + ".err", own: own);
                 int game = Busy(true), other = Busy(false);
                 try
                 {
-                    System.Threading.Thread.Sleep(200); var before = Runner.CpuTimes(); System.Threading.Thread.Sleep(1500); var after = Runner.CpuTimes();
-                    double Used(int pid) => after[pid] - before[pid]; string name = System.Diagnostics.Process.GetProcessById(other).ProcessName;
+                    // (until both had a second of the CPU, however long this PC takes for it)
+                    var before = Runner.CpuTimes(); var after = before; double Used(int pid) => after[pid] - before[pid]; var t = System.Diagnostics.Stopwatch.StartNew();
+                    while (Used(other) < 1 || Used(game) < 1) { if (t.ElapsedMilliseconds > 60000) throw new Exception("this PC gave two programs no second of its CPU in a minute"); System.Threading.Thread.Sleep(50); after = Runner.CpuTimes(); }
+                    double least = Used(other); string name = System.Diagnostics.Process.GetProcessById(other).ProcessName;
                     // (told for a time so short that both count, on a PC busy with other work too)
-                    var said = Runner.Background(before, 1); var line = said.Split("\r\n").FirstOrDefault(l => l.StartsWith("- " + name + ":"));
-                    if (Used(other) < 0.7) { notes?.Add("left out, not checked: what other programs use: this PC was too busy"); return; }   // (this PC gave them no time: nothing to tell)
+                    // (it names the five that used most: asked again while others are ahead of this one)
+                    string said = null, line = null; CoreChecks.Soon(() => (line = (said = Runner.Background(before, 1)).Split("\r\n").FirstOrDefault(l => l.StartsWith("- " + name + ":"))) != null);
+                    after = Runner.CpuTimes();   // (what it told lies between the two readings around it: the game's second would be far beyond)
                     double told = line == null ? 0 : U.D(System.Text.RegularExpressions.Regex.Match(line, @": ([\d.]+)%").Groups[1].Value) * Environment.ProcessorCount / 100;
-                    if (told < 0.6 || told > Used(other) + 0.6 * Used(game)) throw new Exception($"told: {said}; the other program used {U.F(Used(other), "0.0")} s, the game {U.F(Used(game), "0.0")} s");
+                    if (told < least - 0.1 || told > Used(other) + 0.1) throw new Exception($"told: {said}; the other program used {U.F(Used(other), "0.0")} s, the game {U.F(Used(game), "0.0")} s");
                 }
-                finally { Os.Processes.EndTree(game); Os.Processes.EndTree(other); foreach (var f in new[] { log, log + ".err" }) File.Delete(f); }
+                finally { Os.Processes.EndTree(game); Os.Processes.EndTree(other); foreach (var f in new[] { log, log + ".err", program }) File.Delete(f); }
             });
             step("running: the events have their time as the Events window reads it, in every language of Windows", () =>
             {
@@ -163,6 +168,20 @@ namespace Ltl
                     foreach (var (locked, want) in new[] { (true, "on"), (false, "off") }) { U.Write(Path.Combine(dir, "run.json"), Json.Write(new Dictionary<string, object> { ["label"] = label, ["locked"] = locked })); if (told() != want) throw new Exception($"locked {locked}: {told()}"); }
                 }
                 finally { File.Delete(sw); try { Directory.Delete(Path.GetDirectoryName(dir), true); } catch (DirectoryNotFoundException) { } }
+            });
+            step("settings check: DLSS at the size the world is drawn at, enlarged by the game afterwards, is the mode asked for and no DLAA (Water 3.1.0)", () =>
+            {
+                string set = @"settings       C:\x\settings.ini: 12 of 356 options set: resolution=2560x1440, display_mode=borderless, frame_rate=1000, upscaler=dlss, upscaler_mode=quality",
+                    world = "INFO hustler_pc::scale: the title draws its world at 0.6666667 (DLSS Quality matches title default 0.6666667)",
+                    made = "INFO hustler_pc::render::dlss_sr: DLSS 4 SR: SuperSampling feature created render=1706x960 output=1706x960 perf_quality=5 preset=K flags=0xb";
+                string told(string scale, params string[] log) { var items = SettingsCheck.Run(new[] { "LARP_RESOLUTION=2560x1440", "LARP_UPSCALER_SCALE=" + scale }, log).Items; bool? of(string n) => items.First(i => i.Name == n).Ok; return of("Picture size") + " " + of("Upscaler mode"); }
+                void Is(string got, string want, string what) { if (got != want) throw new Exception($"{what}: {got}, not {want}"); }
+                Is(told("0.6667", set, world, made), "True True", "Quality asked, the world at two thirds");
+                Is(told("0.5", set, world, made), "True False", "Performance asked, the world at two thirds");
+                Is(told("0.6667", set, made), "False False", "the build doesn't say what it draws at");
+                Is(told("0.6667", set.Replace("2560x1440", "1706x960"), world, made), "False False", "the game shows a smaller picture");
+                Is(told("0.6667", set, world, made.Replace("1706x960", "2560x1440")), "True False", "DLAA at the full size");
+                Is(told("0.58", set, "INFO hustler_pc::scale: the title draws its world at 0.58 of the output's width and height (its own: 0.6666667)", made.Replace("1706x960", "1484x835")), "True True", "Balanced");
             });
             //--next
         }

@@ -63,7 +63,7 @@ namespace Ltl
                 var asked = S(a, "settings_file") != null ? U.Lines(S(a, "settings_file")).ToList() : (S(a, "settings") ?? "").Split(new[] { ' ', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
                 var log = File.Exists(S(a, "log")) ? SettingsCheck.Window(SettingsCheck.Plain(File.ReadAllLines(S(a, "log")).Skip(I(a, "skip", 0)).ToArray())) : null;
                 if (log == null) return "No such log: " + S(a, "log");
-                var r = SettingsCheck.Run(asked, log); var j = SettingsCheck.ToJson(r);
+                var r = SettingsCheck.Run(asked, log); var j = SettingsCheck.ToJson(r); j["left_out"] = LeftOut.ToJson(LeftOut.Read(asked, log, null));
                 if (B(a, "report")) { var before = Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0; BugReport.FromCheck(r, S(a, "build"), null); j["reports_queued"] = (Directory.Exists(BugReport.Outbox) ? Directory.GetFiles(BugReport.Outbox).Length : 0) - before; j["reports_sent"] = BugReport.SendPending(); j["reports_on"] = BugReport.On; }
                 return j;
             });

@@ -76,8 +76,8 @@ namespace Ltl
                 ["cpu"] = hw("cpu"), ["cpu_threads"] = pc.TryGetValue("cpu_threads", out var ct) ? ct : null, ["ram_gb"] = pc.TryGetValue("ram_gb", out var rg) ? rg : null,
                 ["data"] = (data ?? new Dictionary<string, object>()).Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value is string s ? (object)BugReport.Scrub(s) : kv.Value),
             };
-            foreach (var k in new[] { "build_name", "gpu", "cpu", "driver" }) e[k] = BugReport.Scrub((string)e[k]);
-            e["build_version"] = BugReport.ScrubVersion((string)e["build_version"]);
+            foreach (var k in new[] { "build_name", "gpu", "cpu" }) e[k] = BugReport.Scrub((string)e[k]);
+            foreach (var k in new[] { "build_version", "driver" }) if (e[k] is string v) e[k] = BugReport.ScrubVersion(v);   // (AMD's driver versions have four numbers, as an address has)
             return e;
         }
         public static void Add(string kind, string build, Dictionary<string, object> data)

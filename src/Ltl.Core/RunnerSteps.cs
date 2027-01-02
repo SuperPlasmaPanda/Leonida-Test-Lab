@@ -189,7 +189,7 @@ namespace Ltl
                     var dllSrc = addon ?? RouteBench.Host() ?? throw new FileNotFoundException("The camera-flight benchmark (ltl-route-bench.dll) is not in this Test Lab: " + Path.Combine(RouteBench.Shipped, "ltl-route-bench.dll"));
                     if (!RouteBench.HasProfiles()) throw new FileNotFoundException("VISE's game profiles are missing: " + Path.Combine(RouteBench.Shipped, "script-host", "profiles"));
                     env["LARP_ROUTE_HOST_DIR"] = RouteBench.PrepareHost(exe); OnlyOurs();
-                    bool ownLoader = File.Exists(existingXinput); if (ownLoader || hasBuiltinHost) env["LTL_OTHER_HOST"] = "1";
+                    bool ownLoader = File.Exists(existingXinput) || LockedTest.LooksIntoIt(exe, eng); if (ownLoader || hasBuiltinHost) env["LTL_OTHER_HOST"] = "1";
                     if (ownLoader) beside = dllSrc;
                     else { StagedFile.Copy(dllSrc, existingXinput, StubList); BesideInner(exe, dllSrc); if (!r.Has("GUARD=0")) env["LTL_INPUT_GUARD"] = "1"; }
                     routeModeNote = addon != null ? "the trial's add-on " + Path.GetFileName(addon) : "universal ltl-route-bench.dll";
@@ -238,7 +238,7 @@ namespace Ltl
             var cacheDir = eng.CacheDir(Engine.CacheName(r.Tree), o => Event($"{r.Label}: {eng.Shown} cannot keep its files inside the game's folder; its cache was moved to {o}"));
             // A launcher that keeps its shaders in the player's own %LOCALAPPDATA%\victory (VIctoryLauncher): run with that
             // home, so the shaders and pipelines its players already warmed are used, as its launcher would.
-            bool userHome = UserHome(r);
+            bool userHome = UserHome(r) && eng.Home == "";   // (never the person's own folder for a build that gets a home of its own: its saves are in there too)
             // (never a disk filled by its shaders: not started with too little room where they go or where its results go)
             if (!prepare && DiskRoom.Short(new[] { userHome ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory") : cacheDir, Lab.Results }, DiskRoom.StartGb) is string noRoom) { r.Done("not run: " + noRoom); return null; }
             if (userHome) { cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory"); Event($"{r.Label}: uses the player's own victory folder ({cacheDir}), where its launcher keeps the warmed shaders"); }
@@ -251,6 +251,7 @@ namespace Ltl
                     var rtErr = Runtimes.Ensure(exeP, Lab.R(r.Label + "-runtimes.log"));
                     Event(rtErr == null ? $"{r.Label}: downloaded runtimes ({Runtimes.ComponentsFor(Os.Cards.Main())})" : $"{r.Label}: runtime download failed: {rtErr}");
                 }
+                var filledIn = Data.NameFrom((r.Key("REPO") ?? r.Tree).Trim().Trim('"'));   // (the name the window gives by itself, before the build is looked at)
                 BuildNames.Keep((r.Key("REPO") ?? r.Tree).Trim().Trim('"'), r.Tree);
                 var lr = LauncherSetup(r, true, cacheDir, out var whyNot);
                 if (lr == null) SaveLaunch(r.Tree, new Launch { From = "its own defaults (" + (whyNot ?? "no launcher found") + ")", Exe = exeP, Dir = Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep });
@@ -258,9 +259,10 @@ namespace Ltl
                 // which lists a build outside Builds\ only by its exe, would never show it.)
                 else if (string.IsNullOrEmpty(lr.Exe) && lr.From.IndexOf("(its text)", StringComparison.OrdinalIgnoreCase) >= 0 && File.Exists(exeP))
                     SaveLaunch(r.Tree, new Launch { From = lr.From, Exe = exeP, Args = lr.Args ?? "", Dir = string.IsNullOrEmpty(lr.Dir) ? Data.TreeOf(Path.GetDirectoryName(exeP)) + Paths.Sep : lr.Dir, Lines = lr.Lines ?? new string[0] });
-                if (ShownFor(r.Key("REPO"), r.Tree, r.Key("SHOWN")) is string shown)
+                bool known = BuildIds.Settle(added: r.Tree).Count > 0;   // (one the Lab knew at another place is that build again, and keeps its name)
+                if (!(known && filledIn.Equals((r.Key("SHOWN") ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) && ShownFor(r.Key("REPO"), r.Tree, r.Key("SHOWN")) is string shown)
                 { if (!Data.ShownAlready(shown, U.BuildName(r.Tree))) U.SetName(U.BuildName(r.Tree), shown); else Event($"{r.Label}: another build is called \"{shown}\" already, so this one is shown as {U.PrettyFull(U.BuildName(r.Tree))}"); }
-                if (Hustler.Lacks(exeP) is string parts) Event($"{U.BuildName(r.Tree)} was added but can't start yet: {parts}");
+                if ((Hustler.Lacks(exeP) ?? Os.Processes.Lacks(exeP)) is string parts) { Event($"{U.BuildName(r.Tree)} was added but can't start yet: {parts}"); BuildIds.Tell($"{U.PrettyFull(U.BuildName(r.Tree))} was added but can't start yet", char.ToUpper(parts[0]) + parts.Substring(1)); }
                 else if (Hustler.Lacks(exeP, warmUp: true, cache: Path.Combine(cacheDir, "hustler")) is string list) Event($"{U.BuildName(r.Tree)} was added and can be played, but its shaders can't be made beforehand: {list}");
                 r.Done($"done (added {U.BuildName(r.Tree)}{(lr != null ? ", started as " + lr.From : ", with its own defaults")})");
                 HiddenBuild.Back(U.BuildName(r.Tree));   // (one removed or hidden before, added again: to be seen again)
@@ -308,7 +310,7 @@ namespace Ltl
             // INI=key = value; key = value: options for builds that read them only from their settings file (settings.ini beside
             // the title's saves, e.g. CNF 1.0.9 dropped its LARP_ switches). Written into this run's own save copy, never the benchmark save.
             // (motion blur off is always among them: TestBlur.cs)
-            if (TestBlur.Options(r.Lines) is { Length: > 0 } options) Ini.Set(Path.Combine(data, "7952987A", "settings.ini"), options, Event);
+            if (TestBlur.Options(r.Lines) is { Length: > 0 } options) foreach (var file in Ini.InSave(data, rtExe)) Ini.Set(file, options, Event);
             // (put together in TestEnv.cs, step by step; what needs files is done here in between)
             var launcherLines = launch?.Lines ?? new string[0];
             var start = new TestEnv(eng, launcherLines, r.Lines.Skip(1)); var env = start.Env; string own = start.Own;
@@ -351,7 +353,9 @@ namespace Ltl
             // unlimited, V-sync and frame pacing off, by what its program knows) over its launcher's, and a launcher's other cap
             // keys left out, the test's own too unless it says CAP=keep (a cap explored on purpose). A warm-up (<setup>-warm) too: it
             // flies the same way with the same overlay, and Vodka Continued's 60 there was taken for the test's (a tester, 30 Dec 2026).
-            var uncapped = Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, env);
+            var rules = BuildRules.For(eng, exeLine != "" ? exeLine : rtExe); if (rules.Rules.Count > 0) Event($"{r.Label}: build rules number {rules.Number} for {string.Join(", ", rules.Rules.Select(x => x.Build).Distinct())}");
+            var withoutRule = new Dictionary<string, string>(env, env.Comparer); if (rules.NoCap != null) Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, withoutRule);
+            var uncapped = Uncapped(r, own ?? "VICTORY_", exeLine != "" ? exeLine : rtExe, env, rules.NoCap); rules.Capped(withoutRule, env);
             // (a build with its cap in a file of its own: a copy of it without a cap, unless the test names a file itself)
             try
             {
@@ -401,9 +405,10 @@ namespace Ltl
                 extraArgs.AddRange(lArgs);
             }
             if (!File.Exists(exe)) { r.Done($"not run: no {eng.Exe} at {exe}"); return null; }
-            var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Save = save, Tree = r.Tree, Exe = exe, Started = r.Start, ExternalAt = "0", Background = "",
+            var facts = new RunFacts { Label = r.Label, Lines = r.Lines.ToArray(), Save = save, Tree = r.Tree, Exe = exe, Rules = rules, Started = r.Start, ExternalAt = "0", Background = "",
                 LaunchFrom = launch?.From, LaunchArgs = launch?.Args, LaunchLines = launcherLines };
             if (Os.Helper.PresentMon() == null) GetPresentMon(r);
+            if (r.Has("VIDEO=1")) GetFfmpeg(r);
             var smiDeepFields = r.Has("DEEP=1") ? DeepSmiFields(r) : "";
             var smiLight = LightSmiFields();   // (throttle reasons and the PCIe link: checked once per driver, before the game starts)   // (before the game starts: not inside the timed seconds)
             WriteTools(r, plan, deep, plan.Wpr != "", plan.Rgp);
@@ -413,14 +418,10 @@ namespace Ltl
             if (LockedTest.FileOf(r.Label, r.Lines, routeFile) is string locked)
             {
                 var not = LockedTest.WhyNotHere(locked, r.Lines, Engine.OfExe(exe), exe, out var tried); facts.LockedTry = tried;
-                if (not == null) { routeFile = locked; facts.Locked = true; }
+                if (not == null) { routeFile = locked; facts.Locked = true; facts.Pictures = PictureTest.Is(locked); }
                 Event(not == null ? $"{r.Label}: everything in this test is the same as in every other run of it" : $"{r.Label}: the older version of this test, its cars, people, wind and clouds not the same every run: {not}");
             }
-            else if (routeFile != null)
-            {
-                if (RouteBench.NotYet(Os.Name, routeFile, Engine.OfExe(exe), r.Lines) is string notYet) { r.Done("not run: " + notYet); return null; }
-                facts.LockedTry = Os.Name != "Windows" && RouteBench.OwnTraffic(routeFile) && LockedTest.Trying(r.Lines);
-            }
+            else if (routeFile != null && RouteBench.CantFly(routeFile, Engine.OfExe(exe), r.Lines, exe) is string cant) { r.Done("not run: " + cant); return null; }
             if (routeFile != null && !facts.Locked && LockedTest.NoWay(Os.Name, exe, workDir, routeFile, Engine.OfExe(exe), r.Lines) is string noWay) { r.Done("not run: " + noWay); return null; }
             bool routeMode = routeFile != null;
             StageRoute(r, exe, workDir, routeDir, routeFile, env, out var routeResultsFile, out var scriptFlight, out var beside);
@@ -446,14 +447,24 @@ namespace Ltl
             if (!userHome) { var its = Data.KnownBuilds(); if (its.FirstOrDefault(b => string.Equals(b.Exe, exe, StringComparison.OrdinalIgnoreCase)) is { } me && TakeOver.MayBegin(me)) { using var ended = new System.Threading.CancellationTokenSource(); TakeOver.Begin(me, its, part => { if (stop) ended.Cancel(); r.Progress($"Copying shaders this PC has already, {part * 100:0}%", 10); }, stop: ended.Token); } }
             start.OwnProgram(exe, cacheDir, ConsoleArg(extraArgs), PlaySets.Of(U.BuildName(r.Tree)));
             if (!ForkTakes.Console(eng, exe)) extraArgs = extraArgs.Where((x, i) => !(x == "--console" || (i > 0 && extraArgs[i - 1] == "--console"))).ToList();   // (an argument not every kind of build knows)
+            extraArgs = rules.Without(extraArgs);
             var gameArgs = eng.Args(r.Key("RUN"), StraightIn.PastVideos(eng, exe, extraArgs));   // (no opening videos in a test, as in Play)
+            if (OwnHome.Make(eng, cacheDir, data, TestBlur.Options(r.Lines), part => r.Progress(part, 10), say => Event($"{r.Label}: {say}"), out var homeSettings) is string noHome) { r.Done("not run: " + noHome); return null; }
             if (SaveLayout.Make(eng, exe, data) is string noSave) { r.Done("not run: the benchmark save could not be given to this build"); Event($"{r.Label}: the benchmark save could not be put into this build's own layout: {noSave}"); return null; }
             string exactScreen = null;   // (the screen the pack's settings name to the game)
             start.ForBuild(data, uncapped, Runtimes.Folders(exe, eng.Env), size => exactScreen = U.Key(r.Lines, "SCREEN") is { Length: > 0 } chosen ? chosen : size.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var sw) && int.TryParse(wh[1], out var sh) ? Os.Desktop.ScreenOfSize(sw, sh) : null);
+            // (a pack that asks for DLSS where nobody else named an upscaler: the card may not have it)
+            foreach (var l in CardUpscaler.Put(CardUpscaler.OnAmd(Os.Cards.Main(), Os.Cards.All()), w => ExeWords.Has(exe, w, true), r.Lines.Skip(1), env)) { start.PackLines.RemoveAll(x => x.StartsWith(l.Split('=')[0] + "=")); start.PackLines.Add(l); }
+            if (DlssFile.Borrowed(exe, eng.Env, env) is string lent) Event($"{r.Label}: {lent}");
             ForkTakes.Home(eng, exe, env, data, userHome ? null : cacheDir, TestBlur.Asked(r.Lines.Skip(1)));
+            rules.PutTest(env, r.Lines.Skip(1), uncapped); rules.Folders(env, userHome ? null : cacheDir, data); rules.Without(env);
+            // (what this program refused before, of all that is put together so far; what is added later goes in LaunchGame)
+            facts.LeftOut = RefusedAtStart.For(exe);
+            if (facts.LeftOut.Count > 0) { gameArgs = RefusedAtStart.LeaveOut(facts.LeftOut, gameArgs, env); Event($"{r.Label}: left out, because this build refused it at an earlier start: {string.Join(", ", facts.LeftOut)}"); }
             facts.AskedScreen = exactScreen;
             if (exactScreen != null) Event($"{r.Label}: the game is asked to open on {exactScreen}, {(U.Key(r.Lines, "SCREEN") == exactScreen ? "the screen this test names" : exactScreen == Engine.MainScreen() ? "the main screen, or the largest where the desktop marks none" : "a screen of exactly the picture's size")} (SCREEN=<name> in a test names another)");
             start.NoBlur(name => ExeWords.Names(exe, name, true));
+            if (eng.Home != "") start.Home(OwnHome.Places(cacheDir), homeSettings);
             if (start.RuntimeKeys.Count > 0) Event($"{r.Label}: the game is told where its upscaler files are, as its own launcher tells it: {string.Join(", ", start.RuntimeKeys)}");
             // (written down beside the run, as the uncapped lines are: over a launcher's own choice of the same, such as nativ64's adaptive resolution)
             U.Write(Lab.R(r.Label + "-pack-settings.txt"), string.Join("\r\n", start.PackLines) + (start.PackLines.Count > 0 ? "\r\n" : ""));
@@ -473,6 +484,7 @@ namespace Ltl
                 env[eng.Env + "INPUT_SCRIPT"] = presetScript;
             }
             SetDefaultInput(r.Label, r.Key("EXTERNAL"), routeMode, !r.Has("PRESS=0"), eng.Env, env);
+            if (!r.Has("PRESS=0") && KeyScripts.GiveFile(exe, eng.Env, Lab.R(r.Label + "-keys.txt"), env)) Event($"{r.Label}: this build takes keys only in front, so it also gets the Test Lab's presses in a file");
             // The build's NVIDIA shader-heap setting (0x001abc0f) in the driver's profile, written by the helper (NvHeap.cs)
             // once per exe per session; every outcome but "already there" is an event.
             try
@@ -484,7 +496,7 @@ namespace Ltl
             catch (Exception ex) { Event($"{r.Label}: NVIDIA shader-heap profile: error: {ex.Message}"); }
             facts.ShaderHeap = ShaderHeapOf(exe);
             // (HOOK=0: not asked, what the hook costs when a build carries it and nothing reads it. HOOK=2 or CARDTIMES=1: read in detail)
-            start.Guards(!r.Has("GUARD=0"), !r.Has("HOOK=0"));
+            start.Guards(!r.Has("GUARD=0"), !r.Has("HOOK=0"), !r.Has("PRESS=0"));
             // WPR=<profiles>: a Windows Performance Recorder trace of the whole run (the helper runs wpr.exe, which comes
             // with Windows): Results\Internal\<run>-wpr.etl. VirtualAllocation records every VirtualAlloc/VirtualFree
             // with its call stack (who holds the big blocks); ReferenceSet/ResidentSet the pages in memory.
@@ -510,7 +522,7 @@ namespace Ltl
             // (no game: what records already is ended, nobody else would)
             void NothingToRecord() { if (rgpSession != null) Rgp.Stop(rgpSession); if (wprOn) Event($"{r.Label}: the recording was thrown away, the game did not start ({Os.Helper.Request("cancel_capture", new[] { r.Label }, 65000)})"); }
             if (r.Skipped) { NothingToRecord(); throw new SkipTest(); }
-            int? game; try { game = LaunchGame(r, exe, gameArgs, workDir, env, beside); } catch { NothingToRecord(); throw; }
+            int? game; try { game = LaunchGame(r, exe, gameArgs, workDir, env, rules, beside); } catch { NothingToRecord(); throw; }
             // (as Play does: a desktop that opens a full-screen game beside the Lab, whichever screen the game asked for; nothing on Windows)
             if (game is int started && exactScreen != null) { var fill = exactScreen; System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Os.Windows.FillScreen((uint)started, fill); } catch (Exception skipped) { Diagnostics.Skipped(skipped); } }); }
             if (!game.HasValue) { NothingToRecord(); return null; }
@@ -523,7 +535,7 @@ namespace Ltl
             };
             lifetime.Advance(RunLifetime.Phase.Capture);
             var measured = MeasureGame(session, game.Value);
-            if (facts.Locked && !r.Skipped && LockedTest.HostOfItsOwn(exe, workDir)) LockedTest.Flown(exe, U.Lines(routeResultsFile), r.Has("RETRY=1"), U.Lines(Lab.R(r.Label + "-crash.txt")));
+            if (facts.Locked && !r.Skipped && LockedTest.MayFail(Os.Name, exe, workDir, Engine.OfExe(exe))) LockedTest.Flown(exe, U.Lines(routeResultsFile), r.Has("RETRY=1"), U.Lines(Lab.R(r.Label + "-crash.txt")));
             return measured;
         }
 

@@ -207,7 +207,9 @@ extern "C" void ltl_game_at(uint64_t base)
     constexpr uint32_t OWNED = 0x07BC4FD8;
     g_base = uintptr_t(base); const auto* p = reinterpret_cast<const uint8_t*>(base);
     if (g_early && g_told == g_base) return;   // (told a second time: the lists are longer already)
-    g_early = p && at<uint32_t>(p + at<uint32_t>(p, 0x3C), 80) > OWNED + 8 && !at<uint64_t>(p, OWNED);
+    g_early = false;
+    GUARDED { g_early = p && at<uint32_t>(p + at<uint32_t>(p, 0x3C), 80) > OWNED + 8 && !at<uint64_t>(p, OWNED); }
+    ON_FAULT { return; }   // (a program that isn't the game, with pages nobody may read)
     if (g_early) { g_told = g_base; longer_list(); }
 }
 
@@ -256,6 +258,55 @@ extern "C" int32_t ltl_own_numbers(int32_t people, const uint64_t (*ids)[2], con
 {
     GUARDED { return own_numbers(people != 0, ids, numbers, n); }
     ON_FAULT { return -1; }
+}
+
+namespace {
+// The game's list of loose things (carts, bins, boxes, ...), where it goes through all of them for those of one origin. Origin: bits 1 to 5 at ORIGIN.
+constexpr int THINGS[] = {0x48, 0x8B, 0x3D, X, X, X, X, 0x8B, 0x5F, 0x0C, 0x85, 0xDB, 0x74, 0x2B, 0x48, 0x8B, 0x47, 0x28, 0x8B, 0x4F, 0x30, 0x45, 0x31, 0xF6};
+constexpr size_t ORIGIN = 0xB4;
+struct Thing { uint64_t id[2]; uint32_t origin; float at[3]; };
+
+int things(const Pool& pool, HandleFn handle, const float* near_to, float radius, Thing* out, int most)
+{
+    int n = 0;
+    for (uint32_t i = 0; i < pool.capacity && n < most; ++i) {
+        if (~pool.flags[i] & pool.in_use) continue;
+        const uint8_t* v = pool.first + size_t(i) * pool.stride;
+        if (!at<uint64_t>(v, 0x20)) continue;
+        const float p[3] = {at<float>(v, 0x70) + 32.0f * at<int16_t>(v, 0x7C), at<float>(v, 0x74) + 32.0f * at<int16_t>(v, 0x7E), at<float>(v, 0x78)};
+        float off = 0; for (int k = 0; k < 3; ++k) off += (p[k] - near_to[k]) * (p[k] - near_to[k]);
+        if (!(off <= radius * radius)) continue;
+        alignas(16) uint64_t id[2] = {};
+        handle(v, id, 2);
+        out[n++] = {{id[0], id[1]}, (at<uint32_t>(v, ORIGIN) >> 1) & 0x1F, {p[0], p[1], p[2]}};
+    }
+    return n;
+}
+
+int32_t locked_things(const float* near_to, float radius, Thing* out, int32_t most)
+{
+    static bool looked = false; static const Pool* const* list = nullptr;
+    if (!ready()) return -1;
+    if (!looked) { looked = true; const uint8_t* p = nullptr; if (places(THINGS, &p) == 1) list = reinterpret_cast<const Pool* const*>(target(p + 3)); }
+    if (!list) return -1;
+    const Pool* pool = *list; if (!pool || !pool->first || !pool->flags) return 0;
+    int n = 0;
+    g_game.lock(g_game.lock_at);
+    ltl::always([&] { n = things(*pool, g_game.handle, near_to, radius, out, most); }, [&] { g_game.unlock(g_game.lock_at); });
+    return n;
+}
+} // namespace
+
+// The loose things near a place: how many, -1 when this game's list is not known. Only for our own tests, to lay two runs side by side.
+extern "C" int32_t ltl_things(const float* near_to, float radius, Thing* out, int32_t most)
+{
+    GUARDED { return locked_things(near_to, radius, out, most); }
+    ON_FAULT { return -1; }
+}
+// (for the tests)
+extern "C" int32_t ltl_things_in(const Pool* pool, HandleFn handle, const float* near_to, float radius, Thing* out, int32_t most)
+{
+    return things(*pool, handle, near_to, radius, out, most);
 }
 
 namespace {
@@ -730,6 +781,18 @@ constexpr int SEA_B[] = {0xC4, 0xE3, 0x79, 0x08, 0xC2, 0x0B, 0xC5, 0xE8, 0xC2, 0
 // How many people the game may place in groups near the camera.
 constexpr int GROUPS[] = {0x89, 0x05, X, X, X, X, 0x89, 0x0D, X, X, X, X, 0x48, 0x83, 0xC4, 0x40, 0x5B};
 uint8_t* g_groups = nullptr;
+// The game's small ready-made scenes (people who talk in pairs, groups, animals: none of them is ours). Whether they may play, a byte of
+// what keeps them, is asked in one function: test al,al / jz / mov rax,[the keeper] / mov al,[rax+150h].
+constexpr int SCENES[] = {0x84, 0xC0, 0x74, 0x0F, 0x48, 0x8B, 0x05, X, X, X, X, 0x8A, 0x80, 0x50, 0x01, 0x00, 0x00, 0xEB, 0x02, 0x31, 0xC0, 0x48, 0x83, 0xC4, 0x28, 0xC3};
+constexpr size_t SCENES_PLAY = 0x150;
+const uint8_t* g_scenes = nullptr;
+uint8_t g_scenes_were = 0;
+// How far each of the four trains of waves at the shore is. They begin as the water is loaded, another moment in each run, all four at
+// WAVES_BEGIN: vbroadcastss xmm0,[that] / vmovups [the four],xmm0.
+constexpr int WAVES[] = {0x74, 0x31, 0xC4, 0xE2, 0x79, 0x18, 0x05, X, X, X, X, 0xC5, 0xF8, 0x11, 0x05, X, X, X, X, 0xE8, X, X, X, X, 0x48, 0x8D, 0x15, X, X, X, X, 0xB9, 0xFD, 0x01, 0x00, 0x00};
+constexpr float WAVES_BEGIN[4] = {2048.0f, 2048.0f, 2048.0f, 2048.0f};
+uint8_t* g_waves = nullptr;
+int32_t g_left = 0;   // (1: the scenes are left as the game has them, 2: the waves)
 int32_t g_groups_were = 0;
 constexpr float BREEZE = 1.0f;
 uint8_t* g_wind[2] = {};
@@ -944,6 +1007,16 @@ bool frame(float seconds)
 }
 
 // Where all of that is in this game's code, looked for once (some 100 ms).
+// When the game's main thread began to wait for the drawing of the frame before, and when that was done: the game keeps both (ticks of its
+// clock) and takes one from the other for its own fps counter: lea rax,[number of the frame]; mov ecx,[rax]; mov eax,CCCCCCCDh;
+// mov r8,[ended]; sub r8,[began]; lea rdx,[...]; imul rcx,rax; shr rcx,22h.
+constexpr int WAITED[] = {0x48, 0x8D, 0x05, X, X, X, X, 0x8B, 0x00, 0xB9, 0xCD, 0xCC, 0xCC, 0xCC, 0x4C, 0x8B, 0x05, X, X, X, X, 0x4C, 0x2B, 0x05, X, X, X, X, 0x48, 0x8D, 0x15, X, X, X, X, 0x48, 0x0F, 0xAF, 0xC8, 0x48, 0xC1, 0xE9, 0x22};
+const uint8_t* g_waited[2] = {};   // (began, ended)
+// Its update's own times, five in turn by the number of the frame: when it began, and once it is done how long it took instead:
+// mov rax,[rsi]; lea rcx,[times]; mov [rcx+rdi*8],rax; the function's end.
+constexpr int BEGUN[] = {0x48, 0x8B, 0x06, 0x48, 0x8D, 0x0D, X, X, X, X, 0x48, 0x89, 0x04, 0xF9, 0x48, 0x83, 0xC4, 0x28, 0x5F, 0x5E, 0xC3};
+const uint8_t *g_update_times = nullptr, *g_update_number = nullptr;
+
 void find_same()
 {
     if (!g_same_looked && g_base) {
@@ -964,12 +1037,77 @@ void find_same()
         if (places(UNREST_B, &p) == 1) g_drift[5].it = const_cast<uint8_t*>(target(p + 19));
         if (places(WIND, &p) == 1) { g_wind[0] = const_cast<uint8_t*>(target(p + 4)); g_wind[1] = const_cast<uint8_t*>(target(p + 12)); }
         if (places(GROUPS, &p) == 1) g_groups = const_cast<uint8_t*>(target(p + 8));
+        if (places(SCENES, &p) == 1) g_scenes = target(p + 7);
+        if (places(WAVES, &p) == 1 && at<float>(target(p + 7), 0) == WAVES_BEGIN[0]) g_waves = const_cast<uint8_t*>(target(p + 15));
         const uint8_t* clock = nullptr;
         if (places(LAST_TIME, &p) == 1 && places(GAME_CLOCK, &clock) == 1) {
             g_last_time = const_cast<uint8_t*>(target(p + 2)); g_game_clock = target(clock + 2);
         }
         find_frame();
+        const uint8_t* begun = nullptr;
+        if (places(WAITED, &p) == 1 && places(BEGUN, &begun) == 1) {
+            const uint8_t *number = target(p + 3), *ended = target(p + 17), *began = target(p + 24), *times = target(begun + 6);
+            if (data_end(number) && data_end(ended) && data_end(began) && data_end(times)) {
+                g_waited[0] = began; g_waited[1] = ended; g_update_times = times; g_update_number = number;
+            }
+        }
     }
+}
+
+// The C library's rand, which the game asks through its list of borrowed functions. The part that draws begins it from the PC's clock and
+// takes two numbers of it for the last step of each picture. Ours goes by the frame since the timing began: the same in two runs.
+using RandFn = MS int32_t (*)();
+uint8_t* g_rand = nullptr; RandFn g_rand_was = nullptr; bool g_rand_looked = false; uint32_t g_rand_from = 0; std::atomic<uint64_t> g_rand_at{0};
+
+MS int32_t our_rand()
+{
+    const uint32_t frame = g_frame_number ? at<uint32_t>(g_frame_number, 0) - g_rand_from : 0;
+    uint64_t was = g_rand_at.load(std::memory_order_relaxed), now;
+    do now = uint32_t(was >> 32) == frame ? was + 1 : uint64_t(frame) << 32; while (!g_rand_at.compare_exchange_weak(was, now, std::memory_order_relaxed));
+    uint64_t x = now + 0x9E3779B97F4A7C15ull; x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull; x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+    return int32_t((x ^ (x >> 31)) & 0x7FFF);
+}
+
+// Where the program keeps the borrowed function `name`; none: it borrows none of that name.
+uint8_t* borrowed(const char* name)
+{
+    auto* base = reinterpret_cast<uint8_t*>(g_base); if (!base || memcmp(base, "MZ", 2) != 0) return nullptr;
+    const uint32_t pe = at<uint32_t>(base, 0x3C); if (pe > 0xF00 || at<uint32_t>(base, pe) != 0x4550 || at<uint16_t>(base, pe + 24) != 0x20B) return nullptr;
+    const uint32_t size = at<uint32_t>(base, pe + 0x50), length = uint32_t(strlen(name)) + 1;
+    const auto in = [&](uint32_t from, uint32_t n) { return from && from < size && n <= size - from; };
+    for (uint32_t d = at<uint32_t>(base, pe + 0x90), most = 0; most < 1000 && in(d, 20) && at<uint32_t>(base, d + 16); d += 20, ++most) {
+        const uint32_t names = at<uint32_t>(base, d), slots = at<uint32_t>(base, d + 16); if (!names) continue;
+        for (uint32_t i = 0; i < 0x10000 && in(names + i, 8) && in(slots + i, 8); i += 8) {
+            const uint64_t it = at<uint64_t>(base, names + i); if (!it) break;
+            if (!(it >> 63) && in(uint32_t(it), 2 + length) && memcmp(base + uint32_t(it) + 2, name, length) == 0) return base + slots + i;
+        }
+    }
+    return nullptr;
+}
+
+bool noise(bool on)
+{
+    if (!g_rand_looked) { g_rand_looked = true; g_rand = g_frame_number ? borrowed("rand") : nullptr; }
+    if (!g_rand) return false;
+    if (on == (g_rand_was != nullptr)) return true;
+    const RandFn is = at<RandFn>(g_rand, 0), to = on ? &our_rand : g_rand_was;
+    if (!put_code(g_rand, reinterpret_cast<const uint8_t*>(&to), sizeof to)) return false;
+    g_rand_was = on ? is : nullptr; return true;
+}
+
+// (the game makes their keeper anew at times, with the byte at 1)
+void scenes(bool play)
+{
+    auto* keeper = g_scenes ? at<uint8_t*>(g_scenes, 0) : nullptr;
+    if (!keeper || (g_left & 1)) return;
+    uint8_t& may = keeper[SCENES_PLAY];
+    if (play) { if (g_scenes_were) may = g_scenes_were; g_scenes_were = 0; }
+    else if (may) { g_scenes_were = may; may = 0; }
+}
+
+void waves_begin()
+{
+    if (g_waves && !(g_left & 2)) memcpy(g_waves, WAVES_BEGIN, sizeof WAVES_BEGIN);
 }
 
 int32_t same(bool on, uint32_t seed)
@@ -1009,6 +1147,10 @@ int32_t same(bool on, uint32_t seed)
         if (on && !g_same) g_groups_were = at<int32_t>(g_groups, 0);
         if (on) memset(g_groups, 0, 4); else if (g_same) memcpy(g_groups, &g_groups_were, 4);
     }
+    if (g_scenes) known |= 1 << 20;
+    if (g_waves) known |= 1 << 21;
+    if (on) waves_begin();
+    if (on || g_same) scenes(!on);
     g_same = on;
     return known;
 }
@@ -1021,9 +1163,12 @@ void same_tick(bool waiting, bool making)
     if (g_makers[1]) *g_makers[1] = 0;
     if (g_last_time) memcpy(g_last_time, g_game_clock, 4);
     if (g_groups) memset(g_groups, 0, 4);
+    scenes(false);
     for (uint8_t* wind : g_wind) if (wind) memcpy(wind, &BREEZE, sizeof BREEZE);
     if (waiting) {
         for (const Drift& d : g_drift) if (d.it) memset(d.it, 0, d.size);
+        waves_begin();
+        if (g_frame_number) { g_rand_from = at<uint32_t>(g_frame_number, 0); g_rand_at.store(~uint64_t(0), std::memory_order_relaxed); }
         g_timed = false;
         return;
     }
@@ -1038,8 +1183,8 @@ void same_tick(bool waiting, bool making)
 // None of it is touched again.
 [[maybe_unused]] void forget()
 {
-    g_makers[0] = g_makers[1] = g_gust = g_chance[0] = g_chance[1] = g_last_time = g_wind[0] = g_wind[1] = g_groups = g_chance16 = nullptr;
-    g_chances_n = g_clocks_n = 0; g_frame_number = nullptr;
+    g_makers[0] = g_makers[1] = g_gust = g_chance[0] = g_chance[1] = g_last_time = g_wind[0] = g_wind[1] = g_groups = g_chance16 = g_waves = nullptr; g_scenes = nullptr;
+    g_chances_n = g_clocks_n = 0; g_frame_number = g_waited[0] = g_waited[1] = nullptr;
     for (Drift& d : g_drift) d.it = nullptr;
 }
 } // namespace
@@ -1059,6 +1204,16 @@ extern "C" int32_t ltl_frame(float seconds)
 {
     GUARDED { return frame(seconds); }
     ON_FAULT { return 0; }
+}
+
+// When the last wait for the drawing began and ended (ticks of the game's clock); 0: not known in this game. Only reads.
+extern "C" int32_t ltl_waited(int64_t out[8])
+{
+    if (!g_waited[0]) return 0;
+    for (int i = 0; i < 2; ++i) out[i] = at<int64_t>(g_waited[i], 0);
+    out[2] = at<uint32_t>(g_update_number, 0) % 5;
+    for (int i = 0; i < 5; ++i) out[3 + i] = at<int64_t>(g_update_times, i * 8);
+    return 1;
 }
 
 // The number of frames the shaders are told, by which they draw their noise; -1: not known.
@@ -1145,11 +1300,58 @@ extern "C" int32_t ltl_sound(int32_t on)
 // On: two makers of the game's own people and cars stopped, no new gust of wind, all generators of chance set from `seed`, and the
 // clouds and the sea at the start of their drift. Off: the makers and the gusts as they were. Which of them this game's code has, a
 // bit each in that order, and one for the third maker, three of the wind's, its strength, the groups of people, the other generators,
-// the one of 16 bytes, the clouds' other layers, the sea's second offset, the length of a frame and the clocks (1048575: all).
+// the one of 16 bytes, the clouds' other layers, the sea's second offset, the length of a frame, the clocks, the ready-made scenes and the waves
+// at the shore (4194303: all).
 extern "C" int32_t ltl_same(int32_t on, uint32_t seed)
 {
     GUARDED { return same(on != 0, seed); }
     ON_FAULT { forget(); return 0; }
+}
+
+// What of it is left as the game has it, for our own tests: 1 its ready-made scenes, 2 the waves at the shore, 16 the noise of the last picture step, 32 the poses at activities. Before ltl_same.
+extern "C" void ltl_same_leaves(int32_t what) { g_left = what; }
+
+// The numbers of chance for the last step of each picture held (1) or the C library's own again (0). 1: done, 0: this game's way to them is not known.
+extern "C" int32_t ltl_noise(int32_t on)
+{
+    GUARDED { return noise(on && !(g_left & 16)) ? 1 : 0; }
+    ON_FAULT { return 0; }
+}
+
+// Which of an activity's poses a person is at: its number among them, and its name's hash; -1: at none, or this game's way to it is not known.
+namespace {
+// (part of a person that knows, place for the number) -> the activity's poses. That part names the person at +8, and at +10h it says 1 where it
+// can answer without their task; 0, so that the task is asked, which has the number.
+constexpr int POSE[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x89, 0xCF, 0x48, 0x89, 0xD6, 0x48, 0x83, 0xE0, 0xF0, 0x8B, 0x88, 0x9C, 0x00,
+    0x00, 0x00, 0xE8, X, X, X, X, 0x48, 0x85, 0xC0, 0x75, X, 0xF6, 0x47, 0x10, 0x01};
+using PoseFn = MS const uint8_t* (*)(const uint64_t* part, uint32_t* number);
+PoseFn g_pose = nullptr; bool g_pose_looked = false;
+
+int32_t pose_of(const uint64_t (*id)[2], uint32_t* name)
+{
+    if (!g_pose_looked && g_base) {
+        g_pose_looked = true; const uint8_t* p = nullptr;
+        if (places(POSE, &p) == 1) g_pose = reinterpret_cast<PoseFn>(p);
+    }
+    uint8_t* person = nullptr; if (!g_pose || places_of(id, 1, &person, true) != 1) return -1;
+    alignas(16) uint64_t part[64] = {}; part[1] = reinterpret_cast<uint64_t>(person);
+    uint32_t number = ~0u; const uint8_t* poses = g_pose(part, &number);
+    if (!poses || number >= at<uint16_t>(poses, 0x10) || !at<const uint8_t*>(poses, 8)) return -1;
+    const uint8_t* it = at<const uint8_t*>(at<const uint8_t*>(poses, 8), size_t(number) * 8); if (!it) return -1;
+    *name = at<uint32_t>(it, 0); return int32_t(number);
+}
+}
+extern "C" int32_t ltl_person_pose(const uint64_t (*id)[2], uint32_t* name)
+{
+    GUARDED { return pose_of(id, name); }
+    ON_FAULT { g_pose = nullptr; return -1; }
+}
+
+// How far the four trains of waves at the shore are now; 0: not known.
+extern "C" int32_t ltl_waves(float out[4])
+{
+    GUARDED { if (!g_waves) return 0; memcpy(out, g_waves, sizeof WAVES_BEGIN); return 1; }
+    ON_FAULT { return 0; }
 }
 
 namespace {
@@ -1470,7 +1672,8 @@ MS void order_passes(uint8_t* order)
 }
 
 // rcx, rdx, r8, r9 and xmm0 to 3 kept; ours called with r9; then on to the game's own, which finds the stack as the caller left it.
-const uint8_t* between(const uint8_t* near_to, const uint8_t* games)
+// `first`: ours gets the first two (rcx, rdx) as they are instead, and where the others are kept: r9 at +68h, r8 at +70h, who called at +88h.
+const uint8_t* between(const uint8_t* near_to, const uint8_t* games, const void* ours, bool first = false)
 {
     uint8_t* p = near_pages(near_to); if (!p) return nullptr;
     uint8_t code[] = {
@@ -1480,7 +1683,8 @@ const uint8_t* between(const uint8_t* near_to, const uint8_t* games)
         0x0F, 0x10, 0x44, 0x24, 0x20, 0x0F, 0x10, 0x4C, 0x24, 0x30, 0x0F, 0x10, 0x54, 0x24, 0x40, 0x0F, 0x10, 0x5C, 0x24, 0x50,
         0x48, 0x83, 0xC4, 0x68, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59,                                            // add rsp,68h; pop r9, r8, rdx, rcx
         0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};                                                       // mov rax,the game's; jmp rax
-    const auto ours = &order_passes; memcpy(code + 35, &ours, 8); memcpy(code + 77, &games, 8);
+    if (first) { const uint8_t kept[] = {0x49, 0x89, 0xE0}; memcpy(code + 30, kept, 3); }   // mov r8,rsp
+    memcpy(code + 35, &ours, 8); memcpy(code + 77, &games, 8);
     memcpy(p, code, sizeof code);
 #if defined(_WIN32)
     DWORD was = 0; const bool runs = VirtualProtect(p, PAGE, PAGE_EXECUTE_READ, &was) != 0; FlushInstructionCache(GetCurrentProcess(), p, PAGE);
@@ -1492,22 +1696,23 @@ const uint8_t* between(const uint8_t* near_to, const uint8_t* games)
 
 // The call led to ours or to the game's own again. Only its four bytes are written, in one go: they do not cross 8 bytes (looked at
 // below), so another thread that comes by meets the one or the other.
-bool lead_order(bool to_ours)
+bool lead_call(uint8_t* call, const uint8_t* to, int32_t was, bool to_ours)
 {
-    const int32_t ours = int32_t(g_at.ours - (g_at.call + 5)), want = to_ours ? ours : g_at.was, other = to_ours ? g_at.was : ours;
-    const int32_t now = at<int32_t>(g_at.call, 1);
+    const int32_t ours = int32_t(to - (call + 5)), want = to_ours ? ours : was, other = to_ours ? was : ours;
+    const int32_t now = at<int32_t>(call, 1);
     if (now == want) return true;
     if (now != other) return false;   // (a build's own code)
 #if defined(_WIN32)
-    DWORD was = 0; uint8_t* to = g_at.call + 1;
-    if (!VirtualProtect(to, 4, PAGE_EXECUTE_READWRITE, &was)) return false;
-    InterlockedExchange(reinterpret_cast<volatile LONG*>(to), LONG(want)); VirtualProtect(to, 4, was, &was);
-    FlushInstructionCache(GetCurrentProcess(), to, 4);
+    DWORD before = 0; uint8_t* it = call + 1;
+    if (!VirtualProtect(it, 4, PAGE_EXECUTE_READWRITE, &before)) return false;
+    InterlockedExchange(reinterpret_cast<volatile LONG*>(it), LONG(want)); VirtualProtect(it, 4, before, &before);
+    FlushInstructionCache(GetCurrentProcess(), it, 4);
     return true;
 #else
-    return put_code(g_at.call + 1, reinterpret_cast<const uint8_t*>(&want), 4);
+    return put_code(call + 1, reinterpret_cast<const uint8_t*>(&want), 4);
 #endif
 }
+bool lead_order(bool to_ours) { return lead_call(g_at.call, g_at.ours, g_at.was, to_ours); }
 
 void look_for_orders()
 {
@@ -1516,7 +1721,7 @@ void look_for_orders()
     on += ORDER_ON_CALL; const uintptr_t in8 = reinterpret_cast<uintptr_t>(on + 1) & 7; if (in8 > 4) return;
     g_at.fit = reinterpret_cast<FitFn>(target(fill + ORDER_FILLED_FIT + 1)); g_at.activity_of = reinterpret_cast<ActivityFn>(target(name + 10));
     g_at.points = target(name + 29); g_at.point_of = reinterpret_cast<PointFn>(target(name + 45)); g_at.list = target(list + 10);
-    g_at.was = at<int32_t>(on, 1); g_at.ours = between(on, target(on + 1));
+    g_at.was = at<int32_t>(on, 1); g_at.ours = between(on, target(on + 1), reinterpret_cast<const void*>(&order_passes));
     if (g_at.ours) g_at.call = const_cast<uint8_t*>(on);
 }
 
@@ -1580,6 +1785,177 @@ extern "C" int32_t ltl_person_at_done()
     g_at.waits = false;
     if (g_at.call) lead_order(false);
     return g_at.came;
+}
+
+// Which of an activity's poses somebody takes is drawn from the main generator of chance, and each frame draws from that. All calls of the
+// function that picks one for the full kind (e3ba50: is the pose still right; e410c1: they begin; three more) are led by ours: it sets the generator
+// from the person's own number, the activity and the time (ten seconds each, that they do not keep one for ever). So the game picks as
+// it does, by its own rules and strengths, and the same in each run. (The simple kind get their number with the order.)
+namespace {
+constexpr int PICKS_AGAIN[] = {0x45, 0x31, 0xC9, 0x4D, 0x89, 0xE0, 0x41, 0xC7, 0x04, 0x24, 0xFF, 0xFF, 0xFF, 0xFF, 0xE8, X, X, X, X, 0x41, 0x8B, 0x2C, 0x24, 0x41, 0xBF, 0xFF, 0xFF, 0xFF, 0xFF};
+constexpr int PICKS_FIRST[] = {0x45, 0x31, 0xC9, 0x41, 0xC7, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xE8, X, X, X, X, 0x84, 0xC0, 0x74, X, 0x48, 0x89, 0x3E, 0x48, 0x8D, 0x0D};
+// Where that function asks who is within 2.5 m, to leave out the poses of those at the same activity (b9eaee).
+constexpr int PICKS_NEAR[] = {0x48, 0x89, 0x44, 0x24, 0x28, 0xC6, 0x44, 0x24, 0x38, 0x01, 0xC7, 0x44, 0x24, 0x20, 0x04, 0x00, 0x00, 0x00, 0xC5, 0xF8, 0x29, 0x02, 0xE8, X, X, X, X, 0x85, 0xC0, 0x0F, 0x8F};
+// Its one draw of chance (b9e938): the sum of all strengths into xmm1; call.
+constexpr int PICKS_DRAW[] = {0xC4, 0xC1, 0x7A, 0x10, 0x8F, 0x04, 0x04, 0x00, 0x00, 0xE8, X, X, X, X, 0x48, 0x8B, 0x44, 0x24, 0x70};
+constexpr size_t DRAW_CALL = 9, NEAR_CALL = 22, PICKER_SIZE = 0x600, FOURTH = 0x68, CALLER = 0x88;
+constexpr size_t AGAIN_CALL = 14, FIRST_CALL = 10, WHO = 0x20;   // (WHO: the person, in what the function is given)
+constexpr int PICKS = 8;
+uint8_t* g_picks[PICKS] = {}; int32_t g_picks_was[PICKS] = {}; int g_picks_n = 0; std::atomic<int32_t> g_picks_set{0}, g_picks_not{0};
+uint8_t* g_near_call = nullptr; int32_t g_near_was = 0; const uint8_t* g_near_ours = nullptr;
+using DrawFn = MS float (*)(float from, float to);
+uint8_t* g_draw_call = nullptr; int32_t g_draw_was = 0; const uint8_t* g_draw_ours = nullptr; DrawFn g_draw = nullptr;
+constexpr uint32_t TOLD = 64; std::atomic<uint32_t> g_told_n{0}; int32_t g_told_picks[TOLD][6] = {};
+struct Drawn { float part = 0.0f; bool ready = false; int32_t* told = nullptr; }; thread_local Drawn t_drawn; const uint8_t* g_picks_ours = nullptr; bool g_picks_looked = false;
+
+uint32_t pick_number(uint16_t own, uint32_t name, uint32_t seconds, bool timed)
+{
+    const uint32_t part = timed ? 1 + (seconds + own % 10) / 10 : 0;
+    return (own + 1u) * 0x9E3779B1u ^ name ^ part * 0x85EBCA77u;
+}
+
+int32_t* tell_pick(int32_t who, uint32_t name, int32_t of, uint32_t part, const uint8_t* kept)
+{
+    const int32_t told[6] = {who, int32_t(name), of, int32_t(part), int32_t(at<uintptr_t>(kept, CALLER) - g_base), 0};
+    return static_cast<int32_t*>(memcpy(g_told_picks[g_told_n++ % TOLD], told, sizeof told));
+}
+
+// Nobody is close by, as far as a pick goes, and the picks of the same frame (its fourth argument) don't count: both name the person
+// themselves too. A second pick left out the pose of the first, and how often the game picks is chance. (No two of ours at the same
+// activity are within 4 m, so nobody stands like their neighbor for it.)
+MS int32_t nobody_near() { return 0; }
+MS void nothing(const uint8_t*) {}
+
+// The draw itself. The game's goes by one generator for all its threads, so what is put into it may be drawn by another before the pick
+// gets there (a deck in six, two people of it). A pick set by ours has its own number, held for its thread.
+MS float own_draw(float from, float to)
+{
+    if (!t_drawn.ready) return g_draw(from, to);
+    t_drawn.ready = false; if (t_drawn.told) *t_drawn.told = int32_t(to * 1000.0f);
+    return from + (to - from) * t_drawn.part;
+}
+
+MS void pose_picked(const uint8_t* about, const uint8_t* poses, uint8_t* kept)
+{
+    t_drawn.ready = false;
+    GUARDED {
+        const uint8_t* person = at<const uint8_t*>(about, WHO); uint8_t* main = g_chance[0]; const int32_t of = poses ? at<uint16_t>(poses, 0x10) : 0;
+        const int32_t why = !main || !g_same ? 1 : !person ? 2 : person[0x30] != 3 ? 3 : at<uint16_t>(person, OWN_NUMBER) > 0x7FFF ? 4 : !of ? 5 : 0;
+        if (why) { ++g_picks_not; tell_pick(-why, 0, of, 0, kept); return; }
+        const uint8_t* first = at<const uint8_t*>(at<const uint8_t*>(poses, 8), 0); const uint32_t name = first ? at<uint32_t>(first, 0) : 0;
+        const uint32_t seconds = g_timed && g_game_clock ? (at<uint32_t>(g_game_clock, 0) - g_timed_from) / 1000 : 0; const uint16_t who = at<uint16_t>(person, OWN_NUMBER);
+        const uint64_t own = seeded(pick_number(who, name, seconds, g_timed));
+        memcpy(main, &own, sizeof own); kept[FOURTH] = 0; ++g_picks_set;
+        const uint32_t drawn = uint32_t(own) * 0x5CDCFAA7u + uint32_t(own >> 32);   // (as the game draws, to 15 bits)
+        t_drawn = {float(drawn & 0x7FFF) / 32768.0f, true, tell_pick(who, name, of, g_timed ? 1 + seconds : 0, kept) + 5};
+    }
+    ON_FAULT { ++g_picks_not; }
+}
+
+// Every call of `what` in the game's code, up to `most` written down: how many there are.
+int calls_of(const uint8_t* what, const uint8_t** out, int most)
+{
+    const auto* base = reinterpret_cast<const uint8_t*>(g_base); const auto* pe = base + at<uint32_t>(base, 0x3C);
+    const auto* section = pe + 24 + at<uint16_t>(pe, 20); int n = 0;
+    for (int s = at<uint16_t>(pe, 6); s > 0; --s, section += 40) {
+        if (!(at<uint32_t>(section, 36) & 0x20000000u) || at<uint32_t>(section, 8) < 5) continue;
+        const uint8_t* p = base + at<uint32_t>(section, 12); const uint8_t* last = p + at<uint32_t>(section, 8) - 5;
+        for (; p <= last && (p = static_cast<const uint8_t*>(memchr(p, 0xE8, size_t(last - p) + 1))); ++p)
+            if (target(p + 1) == what) { if (n < most) out[n] = p; ++n; }
+    }
+    return n;
+}
+
+// The two known calls say which function it is. All its calls are led, or none: one person of the full kind got their pose by a third
+// (rva b9c2c0's, as they come to an activity), so two runs could still differ (29 Dec 2026).
+void look_for_picks()
+{
+    const uint8_t *again = nullptr, *first = nullptr, *near_by = nullptr, *draw = nullptr;
+    if (places(PICKS_AGAIN, &again) != 1 || places(PICKS_FIRST, &first) != 1 || places(PICKS_NEAR, &near_by) != 1 || places(PICKS_DRAW, &draw) != 1) return;
+    again += AGAIN_CALL; first += FIRST_CALL;
+    const uint8_t* picker = target(again + 1); if (picker != target(first + 1)) return;
+    near_by += NEAR_CALL; draw += DRAW_CALL;
+    for (const uint8_t* p : {near_by, draw}) if (p < picker || p >= picker + PICKER_SIZE || (reinterpret_cast<uintptr_t>(p + 1) & 63) > 60) return;
+    const uint8_t* all[PICKS] = {}; const int n = calls_of(picker, all, PICKS); if (n > PICKS) return;
+    for (int i = 0; i < n; ++i) if ((reinterpret_cast<uintptr_t>(all[i] + 1) & 63) > 60) return;   // (written in one go: within one line of 64)
+    g_near_ours = between(near_by, reinterpret_cast<const uint8_t*>(&nobody_near), reinterpret_cast<const void*>(&nothing)); if (!g_near_ours) return;
+    g_draw = reinterpret_cast<DrawFn>(target(draw + 1)); g_draw_ours = between(draw, reinterpret_cast<const uint8_t*>(&own_draw), reinterpret_cast<const void*>(&nothing)); if (!g_draw_ours) return;
+    g_draw_call = const_cast<uint8_t*>(draw); g_draw_was = at<int32_t>(draw, 1);
+    g_near_call = const_cast<uint8_t*>(near_by); g_near_was = at<int32_t>(near_by, 1);
+    g_picks_ours = between(again, target(again + 1), reinterpret_cast<const void*>(&pose_picked), true); if (!g_picks_ours) return;
+    for (int i = 0; i < n; ++i) { g_picks_was[i] = at<int32_t>(all[i], 1); g_picks[i] = const_cast<uint8_t*>(all[i]); }
+    g_picks_n = n;
+}
+
+bool picks(bool on)
+{
+    if (!g_picks_looked && g_base) { g_picks_looked = true; look_for_picks(); }
+    if (!g_picks_ours) return false;
+    bool all = lead_call(g_near_call, g_near_ours, g_near_was, on); all &= lead_call(g_draw_call, g_draw_ours, g_draw_was, on);
+    for (int i = 0; i < g_picks_n; ++i) all &= lead_call(g_picks[i], g_picks_ours, g_picks_was[i], on);
+    if (on && !all) { lead_call(g_near_call, g_near_ours, g_near_was, false); lead_call(g_draw_call, g_draw_ours, g_draw_was, false); for (int i = 0; i < g_picks_n; ++i) lead_call(g_picks[i], g_picks_ours, g_picks_was[i], false); }
+    return all;
+}
+} // namespace
+
+// The poses at activities the same in every run (1) or by chance as the game has them (0). 1: done, 0: this game's way to them is not known.
+extern "C" int32_t ltl_poses(int32_t on)
+{
+    GUARDED { return picks(on && !(g_left & 32)) ? 1 : 0; }
+    ON_FAULT { return 0; }
+}
+
+// For our own tests: the calls that are led, the picks set by us since the start, and those left to chance. Behind them the picks since the
+// last time asked, 64 at most, six numbers each: whose (their own number; below 0: why it was left to chance), the activity's first pose, how
+// many it has, the second of the timing it was in and 1 (0: before it), where in the game it was asked from, and a thousand times the strengths of all it could choose from. How many of those.
+extern "C" int32_t ltl_poses_told(int32_t* out)
+{
+    static uint32_t before = 0;
+    out[0] = g_picks_n; out[1] = g_picks_set; out[2] = g_picks_not;
+    const uint32_t now = g_told_n; if (now - before > TOLD) before = now - TOLD;
+    int32_t n = 0; for (; before != now; ++before) memcpy(out + 3 + 6 * n++, g_told_picks[before % TOLD], sizeof g_told_picks[0]);
+    return n;
+}
+
+// The game keeps its activity places in a tree whose entries come from one list, and takes a lock of its own (875e4d0) wherever it changes
+// them, but for one way: a place that a script makes (33e4754 calls 5344470). Its thread that loads the world adds places at any time, and we
+// make hundreds: both took the same free entry, and the game closed (30 Dec 2026, 1377f6, two threads at once). That call goes through the lock.
+namespace {
+constexpr int PLACE_MADE[] = {0x44, 0x89, 0xC5, 0x49, 0x89, 0xCE, 0xC5, 0xF8, 0x29, 0x02, 0xE8, X, X, X, X, 0x48, 0x85, 0xC0, 0x0F, 0x84};
+// How the game does it elsewhere (111b81b): lea r15,[the lock]; take it; add; give it back.
+constexpr int PLACE_ADDED[] = {0x4C, 0x8D, 0x3D, X, X, X, X, 0x4C, 0x8D, 0x74, 0x24, 0x40, 0x4C, 0x89, 0xF9, 0xC4, 0xC1, 0x78, 0x29, 0x0E, 0xC4, 0xC1, 0x78, 0x29, 0x46, 0x10,
+    0xE8, X, X, X, X, 0x48, 0x8B, 0x4B, 0x38, 0x4C, 0x89, 0xF2, 0x49, 0x89, 0xF8, 0xE8, X, X, X, X, 0x4C, 0x89, 0xF9, 0x48, 0x89, 0xC7, 0xE8, X, X, X, X};
+constexpr size_t MADE_CALL = 10, TAKEN = 0x1B, GIVEN_BACK = 0x35;
+using PlaceFn = MS void* (*)(void* all, const void* where);
+struct Guarded { uint8_t* call = nullptr; int32_t was = 0; const uint8_t* ours = nullptr; PlaceFn made = nullptr; LockFn take = nullptr, give = nullptr; void* lock = nullptr; bool looked = false; } g_guarded;
+
+MS void* place_made(void* all, const void* where)
+{
+    g_guarded.take(g_guarded.lock); void* it = g_guarded.made(all, where); g_guarded.give(g_guarded.lock);
+    return it;
+}
+
+void look_for_places()
+{
+    const uint8_t *made = nullptr, *added = nullptr;
+    if (places(PLACE_MADE, &made) != 1 || places(PLACE_ADDED, &added) != 1) return;
+    made += MADE_CALL; if ((reinterpret_cast<uintptr_t>(made + 1) & 63) > 60) return;   // (written in one go: within one line of 64)
+    g_guarded.lock = const_cast<uint8_t*>(target(added + 3)); g_guarded.take = reinterpret_cast<LockFn>(target(added + TAKEN));
+    g_guarded.give = reinterpret_cast<LockFn>(target(added + GIVEN_BACK)); g_guarded.made = reinterpret_cast<PlaceFn>(target(made + 1));
+    g_guarded.was = at<int32_t>(made, 1);
+    g_guarded.ours = between(made, reinterpret_cast<const uint8_t*>(&place_made), reinterpret_cast<const void*>(&nothing));
+    if (g_guarded.ours) g_guarded.call = const_cast<uint8_t*>(made);
+}
+} // namespace
+
+// Places that scripts make go through the game's lock (1) or as the game has it (0). 1: done, 0: this game's way to it is not known.
+extern "C" int32_t ltl_places_guarded(int32_t on)
+{
+    GUARDED {
+        if (!g_guarded.looked && g_base) { g_guarded.looked = true; look_for_places(); }
+        return g_guarded.call && lead_call(g_guarded.call, g_guarded.ours, g_guarded.was, on != 0) ? 1 : 0;
+    }
+    ON_FAULT { return 0; }
 }
 
 // Gaps in the game: it fetches a part of somebody and uses it without looking whether they have one, as it does look elsewhere. Those of

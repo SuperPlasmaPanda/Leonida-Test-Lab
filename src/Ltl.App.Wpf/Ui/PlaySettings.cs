@@ -291,7 +291,8 @@ namespace Ltl
             return addItemTpl;
         }
 
-        // The screen sizes this monitor can show, at its own shape, largest first: { "2560x1440", "2560 × 1440 (native)" }.
+        // The screen sizes this monitor can show, at its own shape, largest first: { "2560x1440", "2560 × 1440 (native)" }. On a 4:3 screen the
+        // game's own 16:9 sizes: a 4:3 size is picked under Picture shape, in builds that draw one (PictureShape.cs).
         static List<KeyValuePair<string, string>> modesCache; static long modesAt;
         static List<KeyValuePair<string, string>> Win32Modes()
         {
@@ -305,6 +306,7 @@ namespace Ltl
                 foreach (var s in sizes.OrderByDescending(x => x.Item1)) l.Add(new KeyValuePair<string, string>($"{s.Item1}x{s.Item2}", $"{s.Item1} × {s.Item2}" + (s.Item1 == nw && s.Item2 == nh ? " (native)" : "")));
             }
             catch (Exception skipped) { Diagnostics.Skipped(skipped); }
+            if (l.Any(m => PictureShape.Of(m.Key) == "4:3")) l = new[] { "2560x1440", "1920x1080", "1280x720" }.Select(x => new KeyValuePair<string, string>(x, x.Replace("x", " × "))).ToList();
             modesAt = Environment.TickCount64; modesCache = l.Count > 0 ? l : null; return l;
         }
         string blurKey; bool blurForced;

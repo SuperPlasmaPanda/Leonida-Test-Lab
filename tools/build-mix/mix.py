@@ -2,7 +2,7 @@
 # Also: lets an OLDER Lab add them first, then opens its folder with the new one (an update).
 #   python3 mix.py <new ltl> [--from <older ltl>]... [--seeds N]
 # The builds are made up: folders as the real ones have them, programs that only look like a game's. Nothing is started.
-import json,os,random,re,shutil,subprocess,sys,tempfile,zipfile,argparse
+import json,os,random,re,shutil,subprocess,sys,tempfile,time,zipfile,argparse
 # (folder of the release, its programs, how it is added: folder, program (picked itself) or zip)
 KNOWN=[('Coroq-1.6.1-windows-x64',['native/coroq-engine']),('vodka-continued-win64',['native/larp']),
  ('LarpSandwich-Native-v0.2.0-experimental-2-win64_2',['bin/larp']),('LarpSandwich-Native-v0.1.9-win64',['bin/larp']),
@@ -57,17 +57,57 @@ def main():
             order=all_[:]; rnd.shuffle(order)
             for rel,progs in order: lab.queue(rel,progs,rnd.choice(['folder','folder','program','zip']),games)
             out=lab.ltl(old or o.ltl,'run'); res=lab.root+'/Data/Results/Internal'
-            if old: sets=play_settings(lab,old); out+=lab.ltl(o.ltl,'run')
+            if old: sets=play_settings(lab,old); time.sleep(11); out+=lab.ltl(o.ltl,'run')   # (a folder made in the last seconds counts as still being copied)
             said=[json.loads(l) for l in lab.ltl(o.ltl,'builds').splitlines() if l.startswith('{')]
             faults=check(lab,said,out,res)
             if old: faults+=settings_kept(lab,said,sets)
             if snapshot(games)!=before: faults.append('a build folder was changed')
+            if not faults: faults=moved(lab,o.ltl,games,rnd)
             print(('ok   ' if not faults else 'BAD  ')+('update from %s'%old if old else 'new Lab')+', order %d: %d added'%(seed,len(all_)));
             for f in faults: print('     '+f)
             bad+=bool(faults)
             if o.keep or faults: print('     '+top)
             else: shutil.rmtree(top)
     sys.exit(bad>0)
+# What a person does with the folders later: renamed, moved, two names swapped, another build put beside with a name that is taken. Every
+# build must keep its ID, and with it the name shown, Play settings, shaders and results.
+def moved(lab,ltl,games,rnd):
+    faults=[]; data=lab.root+'/Data'; res=data+'/Results/Internal'; own=data+'/Builds'
+    def now(): return [json.loads(l) for l in lab.ltl(ltl,'builds').splitlines() if l.startswith('{')]
+    def key(b): return made_for(b['exe'])+'|'+os.path.basename(b['exe'])+('|zip' if '/Data/Builds/' in b['exe'] else '')
+    old={key(b):b for b in now()}; ids={}
+    for k,b in old.items(): ids.setdefault(b['id'],[]).append(k)
+    if None in ids: return ['no ID: '+', '.join(ids[None])]
+    for i,ks in ids.items():
+        if len({k.split('|')[0]+k[-4:] for k in ks})>1: faults.append('one ID for several builds: '+', '.join(ks))
+    os.makedirs(data+'/PlaySettings',exist_ok=True)
+    for b in old.values():
+        base=b['tested_as'].split(' (')[0]; os.makedirs(data+'/Cache/'+b['cache'],exist_ok=True); open(data+'/Cache/'+b['cache']+'/mark.txt','w').write(b['id']); open(data+'/PlaySettings/'+base+'.txt','w').write('MARK='+b['id'])
+    mine=sorted({b['dir'].split('/Data/Builds/')[1].split('/')[0] for b in old.values() if '/Data/Builds/' in b['dir']}); rnd.shuffle(mine)
+    a,b,c=mine[:3]; os.rename(own+'/'+a,own+'/renamed by hand')                                           # one renamed
+    os.rename(own+'/'+b,own+'/x'); os.rename(own+'/'+c,own+'/'+b); os.rename(own+'/x',own+'/'+c)            # two names swapped
+    where={rel:how for _,rel,_,how,_ in lab.where}; theirs=[r for r in where if where[r]!='zip' and r.count('/')==0]; rnd.shuffle(theirs)
+    os.rename(games+'/'+theirs[0],games+'/'+theirs[0]+' new')                                               # one of the person's renamed where it is
+    os.makedirs(games+'/deep/er'); os.rename(games+'/'+theirs[1],games+'/deep/er/other name'); progs=dict(KNOWN+SAME)[theirs[1]]   # one moved far away, then added again
+    taken=[x for k,x in old.items() if k.split('|')[0]==theirs[2] and not k.endswith('zip')][0]['tested_as'].split(' (')[0]; program(own+'/'+taken+'/bin/larp','bin/larp','by hand '+taken)   # another build with a name that is taken
+    time.sleep(11); lab.ltl(ltl,'run'); said=now()
+    if any('/'+theirs[1]+'/' in x['exe'] for x in said): faults.append('listed though it is gone: '+theirs[1])
+    lab.rnd=type('R',(),{'choice':lambda s,l:'other-name'})(); lab.queue('deep/er/other name',progs,'folder',games); lab.ltl(ltl,'run'); said=now()
+    hand=lambda x: b'\0by hand ' in open(x['exe'],'rb').read()
+    new={key(x):x for x in said if not hand(x)}
+    for k,x in old.items():
+        n=new.get(k) or next((x for j,x in new.items() if j.split('|')[0]==k.split('|')[0]==theirs[1] and not j.endswith('zip')),None)   # (added again by its folder: listed by its first program)
+        if not n: faults.append('gone after the move: '+k); continue
+        if n['id']!=x['id']: faults.append('another ID: %s, %s was %s'%(k,n['name'],x['name']))
+        for f in ('Cache/'+n['cache']+'/mark.txt','PlaySettings/'+n['tested_as'].split(' (')[0]+'.txt'):
+            got=open(data+'/'+f).read() if os.path.exists(data+'/'+f) else 'nothing'
+            if got.replace('MARK=','')!=x['id']: faults.append('not its own %s: %s (%s) has %s'%(f,k,n['name'],got))
+        if x['shown'].startswith('Mine') and n['shown']!=x['shown']: faults.append('the name given is lost: %s is %s'%(x['shown'],n['shown']))
+    if not any(x['name'].split(' (')[0]==taken and x not in new.values() for x in said): faults.append('the build put in Builds by hand is not listed: '+taken)
+    if len({x['name'].lower() for x in said})!=len(said): faults.append('a name twice after the move')
+    ids=open(res+'/build-ids.json').read(); lab.ltl(ltl,'run')
+    if open(res+'/build-ids.json').read()!=ids or now()!=said: faults.append('something changed again though nothing was moved')
+    return faults
 # Play settings saved in the older Lab, one file for each name: they must go with the build. A name that several builds had can't tell whose they were
 def play_file(lab,name): return lab.root+'/Data/PlaySettings/'+re.sub(r'[\\/:*?"<>|]','_',name)+'.txt'
 def play_settings(lab,old):
@@ -113,4 +153,4 @@ def check(lab,said,out,res):
         for n,w in d.items():
             if len(w)>1: faults.append('one %s for several builds: %s: %s'%(what,n,', '.join(sorted(x.split('/Games/')[-1] for x in w))))
     return faults
-main()
+if __name__=='__main__': main()
